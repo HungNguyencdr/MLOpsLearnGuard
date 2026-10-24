@@ -1,0 +1,14 @@
+.env
+.venv
+__pycache__
+*.pyc
+*.db
+*.egg-info
+.docker-local
+data/raw
+data/interim
+data/processed
+artifacts/models
+tests
+*.docx
+architecture

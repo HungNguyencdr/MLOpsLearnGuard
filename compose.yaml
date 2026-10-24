@@ -1,0 +1,29 @@
+services:
+  backend:
+    build: .
+    environment:
+      LEARNGUARD_DB: /state/learnguard.db
+      LEARNGUARD_HOST: 0.0.0.0
+      LEARNGUARD_ADMIN_TOKEN: ${LEARNGUARD_ADMIN_TOKEN:-change-me-admin}
+      LEARNGUARD_ADVISOR_TOKEN: ${LEARNGUARD_ADVISOR_TOKEN:-change-me-advisor}
+      LEARNGUARD_LLM_PROVIDER: ${LEARNGUARD_LLM_PROVIDER:-none}
+      LEARNGUARD_OPENAI_API_KEY: ${LEARNGUARD_OPENAI_API_KEY:-}
+      LEARNGUARD_OPENAI_MODEL: ${LEARNGUARD_OPENAI_MODEL:-}
+    volumes:
+      - state:/state
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+    ports:
+      - "127.0.0.1:5000:5000"
+  dashboard:
+    build: .
+    command: ["streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0"]
+    environment:
+      LEARNGUARD_API_URL: http://backend:5000
+      LEARNGUARD_API_TOKEN: ${LEARNGUARD_ADVISOR_TOKEN:-change-me-advisor}
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:8501:8501"
+volumes:
+  state:

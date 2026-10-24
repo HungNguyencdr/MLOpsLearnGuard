@@ -1,0 +1,158 @@
+"""Shared API/data contracts. No target or future fields belong in FEATURES."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+CUTOFF_DAY = 27
+FEATURE_SCHEMA_VERSION = "vle-day27-v1"
+FEATURES = (
+    "vle_clicks_days_0_27",
+    "vle_active_days_0_27",
+    "vle_clicks_week_1",
+    "vle_clicks_week_2",
+    "vle_clicks_week_3",
+    "vle_clicks_week_4",
+)
+PREDICTION_STATUSES = {"READY", "INSUFFICIENT_DATA", "PREDICTION_FAILED"}
+BRIEF_STATUSES = {"BRIEF_VALIDATED", "BRIEF_FALLBACK", "BRIEF_FAILED"}
+
+
+@dataclass(frozen=True)
+class StudentKey:
+    id_student: str
+    code_module: str
+    code_presentation: str
+
+    def __post_init__(self) -> None:
+        if not all((self.id_student, self.code_module, self.code_presentation)):
+            raise ValueError("student key fields are required")
+
+
+@dataclass(frozen=True)
+class FeatureSnapshot:
+    snapshot_id: str
+    student_key: StudentKey
+    cutoff_day: int
+    schema_version: str
+    features: dict[str, int]
+    source_refs: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.cutoff_day != CUTOFF_DAY or self.schema_version != FEATURE_SCHEMA_VERSION:
+            raise ValueError("cutoff/schema mismatch")
+        if set(self.features) != set(FEATURES):
+            raise ValueError("feature allowlist mismatch")
+        if any(not isinstance(value, int) or value < 0 for value in self.features.values()):
+            raise ValueError("features must be non-negative integers")
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class RiskFactor:
+    feature: str
+    observed_value: int
+    shap_value: float
+    evidence_id: str
+    source_refs: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.feature not in FEATURES or not self.evidence_id:
+            raise ValueError("invalid risk factor")
+
+
+@dataclass(frozen=True)
+class RiskPrediction:
+    prediction_id: str
+    student_key: StudentKey
+    cutoff_day: int
+    status: str
+    model_version: str
+    feature_snapshot_id: str
+    risk_score: float | None = None
+    predicted_label: int | None = None
+    threshold: float | None = None
+    risk_factors: list[RiskFactor] = field(default_factory=list)
+    limitations: list[str] = field(default_factory=list)
+    is_demo: bool = False
+
+    def __post_init__(self) -> None:
+        if self.cutoff_day != CUTOFF_DAY or self.status not in PREDICTION_STATUSES:
+            raise ValueError("invalid cutoff/status")
+        if not self.model_version or not self.feature_snapshot_id:
+            raise ValueError("version and snapshot are required")
+        if self.status == "READY":
+            if self.risk_score is None or self.threshold is None:
+                raise ValueError("READY requires score and threshold")
+            if not 0 <= self.risk_score <= 1 or not 0 <= self.threshold <= 1:
+                raise ValueError("score/threshold out of range")
+            if self.predicted_label != int(self.risk_score >= self.threshold):
+                raise ValueError("label must derive from threshold")
+        elif any(x is not None for x in (self.risk_score, self.threshold, self.predicted_label)):
+            raise ValueError("non-READY prediction cannot carry a score")
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class AdvisorBrief:
+    brief_id: str
+    prediction_id: str
+    status: str
+    summary: str
+    observations: list[dict[str, Any]]
+    uncertainties: list[str]
+    suggested_support_options: list[str]
+    requires_human_review: bool
+    prompt_version: str
+    guidelines_version: str
+    generation_method: str
+    version: int = 1
+    provider_model: str | None = None
+    latency_ms: int | None = None
+    validation_status: str = "not_checked"
+
+    def __post_init__(self) -> None:
+        if self.status not in BRIEF_STATUSES or not self.requires_human_review:
+            raise ValueError("invalid brief status/review flag")
+        if self.status == "BRIEF_FALLBACK" and self.generation_method != "rule_template":
+            raise ValueError("fallback must be labeled")
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class AdvisorReview:
+    brief_id: str
+    base_version: int
+    decision: str
+    actor_id: str
+    reason: str
+    edited_text: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.decision not in {"approve", "edit", "reject"}:
+            raise ValueError("invalid review decision")
+        if self.decision == "edit" and not self.edited_text:
+            raise ValueError("edit requires edited_text")
+
+
+@dataclass(frozen=True)
+class CaseDecision:
+    prediction_id: str
+    disposition: str
+    actor_id: str
+    reason: str
+    action_owner: str | None = None
+    follow_up_day: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.disposition not in {"intervene", "monitor", "dismiss"} or not self.reason:
+            raise ValueError("invalid case decision")
+        if self.disposition == "intervene" and not self.action_owner:
+            raise ValueError("intervention requires owner")

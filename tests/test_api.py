@@ -1,0 +1,199 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from learnguard.api import create_app
+from learnguard.contracts import (
+    CUTOFF_DAY,
+    FEATURE_SCHEMA_VERSION,
+    RiskFactor,
+    RiskPrediction,
+    StudentKey,
+)
+from learnguard.db import connect, insert_predictions
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "test.db"
+        self.app = create_app(
+            {
+                "TESTING": True,
+                "DB_PATH": str(self.db_path),
+                "ADMIN_TOKEN": "admin-test",
+                "ADVISOR_TOKEN": "advisor-test",
+            }
+        )
+        self.client = self.app.test_client()
+        self.advisor = {"Authorization": "Bearer advisor-test"}
+        self.admin = {"Authorization": "Bearer admin-test"}
+        prediction = RiskPrediction(
+            prediction_id="pred-1",
+            student_key=StudentKey("s-1", "AAA", "2014J"),
+            cutoff_day=CUTOFF_DAY,
+            status="READY",
+            model_version="test-v1",
+            feature_snapshot_id="snap-1",
+            risk_score=0.7,
+            threshold=0.5,
+            predicted_label=1,
+            risk_factors=[RiskFactor("vle_clicks_days_0_27", 12, 0.2, "ev-1")],
+            limitations=["Day 27 only"],
+        )
+        with connect(self.db_path) as db:
+            insert_predictions(
+                db,
+                [prediction],
+                {"model_version": "test-v1", "feature_schema_version": FEATURE_SCHEMA_VERSION},
+                "run-1",
+                "run-key-1",
+                "request-1",
+            )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_auth_and_brief_review_case_audit(self):
+        path = "/api/v1/risk-predictions/pred-1"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(
+            self.client.get("/api/v1/audit-events", headers=self.advisor).status_code, 403
+        )
+        self.assertEqual(self.client.get(path, headers=self.advisor).json["risk_score"], 0.7)
+        create = self.client.post(path + "/advisor-briefs", headers=self.advisor)
+        self.assertEqual(create.status_code, 201)
+        brief = create.json
+        self.assertEqual(brief["status"], "BRIEF_FALLBACK")
+        self.assertEqual(
+            self.client.post(path + "/advisor-briefs", headers=self.advisor).status_code, 200
+        )
+        brief_id = brief["brief_id"]
+        review_path = f"/api/v1/advisor-briefs/{brief_id}/reviews"
+        body = {
+            "base_version": 1,
+            "decision": "edit",
+            "reason": "clarify",
+            "edited_text": "Edited by advisor",
+        }
+        self.assertEqual(
+            self.client.post(review_path, json=body, headers=self.advisor).status_code, 201
+        )
+        self.assertEqual(
+            self.client.post(review_path, json=body, headers=self.advisor).status_code, 409
+        )
+        refreshed = self.client.get(path + "/advisor-briefs", headers=self.advisor).json
+        self.assertEqual(refreshed["version"], 2)
+        self.assertEqual(
+            self.client.post(
+                review_path,
+                json={"base_version": 2, "decision": "approve", "reason": "checked"},
+                headers=self.advisor,
+            ).status_code,
+            201,
+        )
+        case_path = path + "/case-decisions"
+        self.assertEqual(
+            self.client.post(
+                case_path,
+                json={"disposition": "intervene", "reason": "review"},
+                headers=self.advisor,
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                case_path, json={"disposition": "monitor", "reason": "review"}, headers=self.advisor
+            ).status_code,
+            201,
+        )
+        events = self.client.get("/api/v1/audit-events", headers=self.admin).json["items"]
+        self.assertEqual(len(events), 5)
+        metrics = self.client.get("/api/v1/metrics", headers=self.admin).json
+        self.assertEqual(metrics["predictions"]["READY"], 1)
+        self.assertEqual(metrics["briefs"]["BRIEF_FALLBACK"], 1)
+        self.assertEqual(metrics["reviews"]["edit"], 1)
+        self.assertEqual(metrics["reviews"]["approve"], 1)
+        history = self.client.get(case_path, headers=self.advisor).json["items"]
+        self.assertEqual(history[0]["disposition"], "monitor")
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/case-decisions/{history[0]['decision_id']}/interventions",
+                json={"action": "Contact advisor", "owner": "advisor"},
+                headers=self.advisor,
+            ).status_code,
+            422,
+        )
+        intervene = self.client.post(
+            case_path,
+            json={
+                "disposition": "intervene",
+                "reason": "advisor reviewed",
+                "action_owner": "advisor",
+            },
+            headers=self.advisor,
+        )
+        self.assertEqual(intervene.status_code, 201)
+        created = self.client.post(
+            f"/api/v1/case-decisions/{intervene.json['decision_id']}/interventions",
+            json={"action": "Offer office hours", "owner": "advisor"},
+            headers=self.advisor,
+        )
+        self.assertEqual(created.status_code, 201)
+        intervention_id = created.json["intervention_id"]
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/interventions/{intervention_id}/follow-ups",
+                json={"note": "Meeting planned"},
+                headers=self.advisor,
+            ).status_code,
+            201,
+        )
+        interventions = self.client.get(path + "/interventions", headers=self.advisor).json["items"]
+        self.assertEqual(interventions[0]["intervention_id"], intervention_id)
+        refreshed = self.client.get(path + "/advisor-briefs", headers=self.advisor).json
+        self.assertEqual(refreshed["latest_review"]["decision"], "approve")
+        self.assertEqual(refreshed["revised_text"], "Edited by advisor")
+        with connect(self.db_path) as db, self.assertRaises(sqlite3.DatabaseError):
+            db.execute("DELETE FROM audit_events")
+        self.assertEqual(self.client.get("/health").status_code, 200)
+
+    def test_malformed_request_and_idempotency(self):
+        with connect(self.db_path) as db:
+            self.assertTrue(
+                db.execute(
+                    "SELECT 1 FROM prediction_runs WHERE idempotency_key='run-key-1'"
+                ).fetchone()
+            )
+            self.assertFalse(
+                insert_predictions(
+                    db, [], {"model_version": "test-v1"}, "run-retry", "run-key-1", "request-retry"
+                )
+            )
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM prediction_runs").fetchone()[0], 1)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/risk-predictions/pred-1/case-decisions", json={}, headers=self.advisor
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/risk-predictions/pred-1/case-decisions",
+                data="not json",
+                headers=self.advisor,
+            ).status_code,
+            400,
+        )
+
+    def test_database_incident_and_recovery(self):
+        original = self.app.config["DB_PATH"]
+        self.app.config["DB_PATH"] = str(Path(self.temp.name) / "missing-directory" / "db.sqlite")
+        self.assertEqual(self.client.get("/health").status_code, 503)
+        self.app.config["DB_PATH"] = original
+        self.assertEqual(self.client.get("/health").status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

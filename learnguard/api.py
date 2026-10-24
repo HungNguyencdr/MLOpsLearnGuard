@@ -1,0 +1,419 @@
+"""Flask application factory and advisor workflow API."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import statistics
+import time
+from functools import wraps
+from uuid import uuid4
+
+from dotenv import load_dotenv
+from flask import Flask, g, jsonify, request
+
+from .advisor import configured_provider, generate_brief
+from .contracts import AdvisorReview, CaseDecision
+from .db import (
+    audit,
+    connect,
+    get_brief,
+    get_prediction,
+    init_db,
+    insert_brief,
+    list_predictions,
+    utc_now,
+)
+
+
+class MalformedJSON(ValueError):
+    pass
+
+
+def create_app(config: dict | None = None) -> Flask:
+    load_dotenv()
+    app = Flask(__name__)
+    app.config.update(
+        DB_PATH=os.getenv("LEARNGUARD_DB", "learnguard.db"),
+        ADMIN_TOKEN=os.getenv("LEARNGUARD_ADMIN_TOKEN", "change-me-admin"),
+        ADVISOR_TOKEN=os.getenv("LEARNGUARD_ADVISOR_TOKEN", "change-me-advisor"),
+    )
+    if config:
+        app.config.update(config)
+    init_db(app.config["DB_PATH"])
+
+    @app.before_request
+    def identify():
+        g.started_at = time.perf_counter()
+        g.request_id = request.headers.get("X-Request-ID") or uuid4().hex
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        if token and token == app.config["ADMIN_TOKEN"]:
+            g.actor_id, g.actor_role = "local-admin", "admin"
+        elif token and token == app.config["ADVISOR_TOKEN"]:
+            g.actor_id, g.actor_role = "local-advisor", "advisor"
+        else:
+            g.actor_id, g.actor_role = "anonymous", "anonymous"
+
+    @app.after_request
+    def request_header(response):
+        response.headers["X-Request-ID"] = g.request_id
+        app.logger.info(
+            json.dumps(
+                {
+                    "request_id": g.request_id,
+                    "component": "api",
+                    "endpoint": request.endpoint,
+                    "method": request.method,
+                    "status": response.status_code,
+                    "actor_role": g.actor_role,
+                    "latency_ms": round((time.perf_counter() - g.started_at) * 1000),
+                }
+            )
+        )
+        return response
+
+    def roles(*allowed):
+        def decorate(function):
+            @wraps(function)
+            def wrapped(*args, **kwargs):
+                if g.actor_role == "anonymous":
+                    return jsonify(error="authentication_required", request_id=g.request_id), 401
+                if g.actor_role not in allowed:
+                    return jsonify(error="forbidden", request_id=g.request_id), 403
+                return function(*args, **kwargs)
+
+            return wrapped
+
+        return decorate
+
+    def payload():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise MalformedJSON("JSON object required")
+        return body
+
+    def required(body: dict, *keys: str):
+        missing = [key for key in keys if key not in body]
+        if missing:
+            raise ValueError(f"missing fields: {', '.join(missing)}")
+
+    @app.errorhandler(ValueError)
+    def invalid(error):
+        return jsonify(error="invalid_request", detail=str(error), request_id=g.request_id), 422
+
+    app.register_error_handler(TypeError, invalid)
+
+    @app.errorhandler(MalformedJSON)
+    def malformed(error):
+        return jsonify(error="malformed_json", detail=str(error), request_id=g.request_id), 400
+
+    @app.errorhandler(sqlite3.Error)
+    def database_error(error):
+        app.logger.exception("database_error request_id=%s", g.request_id)
+        return jsonify(error="database_unavailable", request_id=g.request_id), 503
+
+    @app.get("/health")
+    def health():
+        try:
+            with connect(app.config["DB_PATH"]) as db:
+                db.execute("SELECT 1 FROM risk_predictions LIMIT 1").fetchone()
+        except sqlite3.Error:
+            return jsonify(status="unavailable"), 503
+        return jsonify(status="ok")
+
+    @app.get("/api/v1/cohorts/<cohort_id>/predictions")
+    @roles("advisor", "admin")
+    def cohort_predictions(cohort_id):
+        with connect(app.config["DB_PATH"]) as db:
+            items = list_predictions(db, cohort_id)
+        return jsonify(items=items, count=len(items))
+
+    @app.get("/api/v1/risk-predictions/<prediction_id>")
+    @roles("advisor", "admin")
+    def prediction_detail(prediction_id):
+        with connect(app.config["DB_PATH"]) as db:
+            record = get_prediction(db, prediction_id)
+        return (jsonify(record), 200) if record else (jsonify(error="not_found"), 404)
+
+    @app.get("/api/v1/risk-predictions/<prediction_id>/evidence")
+    @roles("advisor", "admin")
+    def evidence(prediction_id):
+        with connect(app.config["DB_PATH"]) as db:
+            record = get_prediction(db, prediction_id)
+        if not record:
+            return jsonify(error="not_found"), 404
+        return jsonify(prediction_id=prediction_id, items=record["risk_factors"])
+
+    @app.post("/api/v1/risk-predictions/<prediction_id>/advisor-briefs")
+    @roles("advisor", "admin")
+    def make_brief(prediction_id):
+        with connect(app.config["DB_PATH"]) as db:
+            prediction = get_prediction(db, prediction_id)
+            if not prediction:
+                return jsonify(error="not_found"), 404
+            existing = get_brief(db, prediction_id)
+            if existing:
+                return jsonify(existing), 200
+            if prediction["status"] != "READY":
+                raise ValueError("cannot generate brief from abstained/failed prediction")
+            brief = generate_brief(prediction, configured_provider())
+            insert_brief(
+                db, brief, g.request_id, g.actor_id, g.actor_role, prediction["model_version"]
+            )
+        return jsonify(brief.to_dict()), 201
+
+    @app.get("/api/v1/risk-predictions/<prediction_id>/advisor-briefs")
+    @roles("advisor", "admin")
+    def read_brief(prediction_id):
+        with connect(app.config["DB_PATH"]) as db:
+            brief = get_brief(db, prediction_id)
+        return (jsonify(brief), 200) if brief else (jsonify(error="not_found"), 404)
+
+    @app.post("/api/v1/advisor-briefs/<brief_id>/reviews")
+    @roles("advisor", "admin")
+    def review_brief(brief_id):
+        body = payload()
+        required(body, "base_version", "decision")
+        review = AdvisorReview(
+            brief_id=brief_id,
+            base_version=int(body["base_version"]),
+            decision=body["decision"],
+            actor_id=g.actor_id,
+            reason=body.get("reason", ""),
+            edited_text=body.get("edited_text"),
+        )
+        if not review.reason.strip():
+            raise ValueError("reason required")
+        with connect(app.config["DB_PATH"]) as db:
+            row = db.execute(
+                "SELECT * FROM advisor_briefs WHERE brief_id=?", (brief_id,)
+            ).fetchone()
+            if not row:
+                return jsonify(error="not_found"), 404
+            if row["version"] != review.base_version:
+                return jsonify(error="stale_version", current_version=row["version"]), 409
+            previous = db.execute(
+                "SELECT decision FROM advisor_reviews WHERE brief_id=? ORDER BY created_at DESC LIMIT 1",
+                (brief_id,),
+            ).fetchone()
+            if previous and previous[0] in {"approve", "reject"}:
+                return jsonify(error="review_already_final"), 409
+            review_id = f"review-{uuid4().hex[:20]}"
+            db.execute(
+                "INSERT INTO advisor_reviews VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    review_id,
+                    brief_id,
+                    review.base_version,
+                    review.decision,
+                    review.actor_id,
+                    review.reason,
+                    review.edited_text,
+                    utc_now(),
+                ),
+            )
+            db.execute(
+                "UPDATE advisor_briefs SET version=? WHERE brief_id=?",
+                (review.base_version + 1, brief_id),
+            )
+            brief = json.loads(row["payload_json"])
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="brief.reviewed",
+                entity_type="advisor_brief",
+                entity_id=brief_id,
+                request_id=g.request_id,
+                previous_status="pending" if not previous else previous[0],
+                new_status=review.decision,
+                prompt_version=brief["prompt_version"],
+            )
+        return jsonify(
+            review_id=review_id, decision=review.decision, version=review.base_version + 1
+        ), 201
+
+    @app.post("/api/v1/risk-predictions/<prediction_id>/case-decisions")
+    @roles("advisor", "admin")
+    def case_decision(prediction_id):
+        body = payload()
+        required(body, "disposition", "reason")
+        decision = CaseDecision(
+            prediction_id=prediction_id,
+            disposition=body["disposition"],
+            actor_id=g.actor_id,
+            reason=body["reason"],
+            action_owner=body.get("action_owner"),
+            follow_up_day=body.get("follow_up_day"),
+        )
+        with connect(app.config["DB_PATH"]) as db:
+            prediction = get_prediction(db, prediction_id)
+            if not prediction:
+                return jsonify(error="not_found"), 404
+            previous = db.execute(
+                "SELECT disposition FROM case_decisions WHERE prediction_id=? ORDER BY created_at DESC LIMIT 1",
+                (prediction_id,),
+            ).fetchone()
+            decision_id = f"case-{uuid4().hex[:20]}"
+            db.execute(
+                "INSERT INTO case_decisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    decision_id,
+                    prediction_id,
+                    decision.disposition,
+                    decision.actor_id,
+                    decision.reason,
+                    decision.action_owner,
+                    decision.follow_up_day,
+                    utc_now(),
+                ),
+            )
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="case.decided",
+                entity_type="risk_prediction",
+                entity_id=prediction_id,
+                request_id=g.request_id,
+                previous_status=previous[0] if previous else "unreviewed",
+                new_status=decision.disposition,
+                model_version=prediction["model_version"],
+            )
+        return jsonify(decision_id=decision_id, disposition=decision.disposition), 201
+
+    @app.get("/api/v1/risk-predictions/<prediction_id>/case-decisions")
+    @roles("advisor", "admin")
+    def case_decisions(prediction_id):
+        with connect(app.config["DB_PATH"]) as db:
+            if not get_prediction(db, prediction_id):
+                return jsonify(error="not_found"), 404
+            rows = db.execute(
+                "SELECT * FROM case_decisions WHERE prediction_id=? ORDER BY created_at DESC",
+                (prediction_id,),
+            ).fetchall()
+        return jsonify(items=[dict(row) for row in rows])
+
+    @app.post("/api/v1/case-decisions/<decision_id>/interventions")
+    @roles("advisor", "admin")
+    def create_intervention(decision_id):
+        body = payload()
+        required(body, "action", "owner")
+        action = str(body["action"]).strip()
+        owner = str(body["owner"]).strip()
+        if not action or not owner:
+            raise ValueError("action and owner required")
+        with connect(app.config["DB_PATH"]) as db:
+            decision = db.execute(
+                "SELECT * FROM case_decisions WHERE decision_id=?", (decision_id,)
+            ).fetchone()
+            if not decision:
+                return jsonify(error="not_found"), 404
+            if decision["disposition"] != "intervene":
+                raise ValueError("intervention requires an intervene decision")
+            intervention_id = f"int-{uuid4().hex[:20]}"
+            db.execute(
+                "INSERT INTO interventions VALUES (?, ?, ?, ?, ?, ?)",
+                (intervention_id, decision_id, action, "planned", owner, utc_now()),
+            )
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="intervention.created",
+                entity_type="intervention",
+                entity_id=intervention_id,
+                request_id=g.request_id,
+                new_status="planned",
+            )
+        return jsonify(intervention_id=intervention_id, status="planned"), 201
+
+    @app.get("/api/v1/risk-predictions/<prediction_id>/interventions")
+    @roles("advisor", "admin")
+    def list_interventions(prediction_id):
+        with connect(app.config["DB_PATH"]) as db:
+            if not get_prediction(db, prediction_id):
+                return jsonify(error="not_found"), 404
+            rows = db.execute(
+                "SELECT i.* FROM interventions i JOIN case_decisions c ON i.decision_id=c.decision_id "
+                "WHERE c.prediction_id=? ORDER BY i.created_at DESC",
+                (prediction_id,),
+            ).fetchall()
+        return jsonify(items=[dict(row) for row in rows])
+
+    @app.post("/api/v1/interventions/<intervention_id>/follow-ups")
+    @roles("advisor", "admin")
+    def create_follow_up(intervention_id):
+        body = payload()
+        required(body, "note")
+        note = str(body["note"]).strip()
+        if not note:
+            raise ValueError("note required")
+        with connect(app.config["DB_PATH"]) as db:
+            if not db.execute(
+                "SELECT 1 FROM interventions WHERE intervention_id=?", (intervention_id,)
+            ).fetchone():
+                return jsonify(error="not_found"), 404
+            follow_up_id = f"follow-{uuid4().hex[:20]}"
+            db.execute(
+                "INSERT INTO follow_ups VALUES (?, ?, ?, ?)",
+                (follow_up_id, intervention_id, note, utc_now()),
+            )
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="follow_up.created",
+                entity_type="follow_up",
+                entity_id=follow_up_id,
+                request_id=g.request_id,
+                new_status="recorded",
+            )
+        return jsonify(follow_up_id=follow_up_id), 201
+
+    @app.get("/api/v1/audit-events")
+    @roles("admin")
+    def events():
+        with connect(app.config["DB_PATH"]) as db:
+            rows = db.execute(
+                "SELECT * FROM audit_events ORDER BY timestamp DESC LIMIT 200"
+            ).fetchall()
+        return jsonify(items=[dict(row) for row in rows])
+
+    @app.get("/api/v1/metrics")
+    @roles("admin")
+    def metrics():
+        with connect(app.config["DB_PATH"]) as db:
+            predictions = dict(
+                db.execute(
+                    "SELECT status, COUNT(*) FROM risk_predictions GROUP BY status"
+                ).fetchall()
+            )
+            briefs = dict(
+                db.execute("SELECT status, COUNT(*) FROM advisor_briefs GROUP BY status").fetchall()
+            )
+            reviews = dict(
+                db.execute(
+                    "SELECT decision, COUNT(*) FROM advisor_reviews GROUP BY decision"
+                ).fetchall()
+            )
+            payloads = [
+                json.loads(row[0])
+                for row in db.execute("SELECT payload_json FROM advisor_briefs").fetchall()
+            ]
+        latency = sorted(
+            item["latency_ms"] for item in payloads if item.get("latency_ms") is not None
+        )
+        return jsonify(
+            predictions=predictions,
+            briefs=briefs,
+            reviews=reviews,
+            brief_fallback_rate=briefs.get("BRIEF_FALLBACK", 0) / len(payloads)
+            if payloads
+            else None,
+            brief_latency_ms_p50=statistics.median(latency) if latency else None,
+            brief_latency_ms_p95=latency[max(0, int(len(latency) * 0.95) - 1)] if latency else None,
+        )
+
+    return app
