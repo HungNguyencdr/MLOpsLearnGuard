@@ -11,6 +11,9 @@ data/processed/*
 artifacts/models/*
 *.egg-info/
 .docker-local/
+node_modules/
+.next/
+dist/
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep

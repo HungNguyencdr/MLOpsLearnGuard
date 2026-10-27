@@ -215,6 +215,129 @@ def list_predictions(db, cohort_id: str) -> list[dict]:
     )
 
 
+def list_cohorts(db) -> list[dict]:
+    rows = db.execute(
+        """SELECT cohort_id, COUNT(*) AS total_count,
+                  SUM(status='READY') AS ready_count,
+                  SUM(CASE WHEN json_extract(payload_json, '$.predicted_label')=1
+                           THEN 1 ELSE 0 END) AS high_risk_count,
+                  MAX(is_demo) AS is_demo, MAX(model_version) AS model_version
+           FROM risk_predictions GROUP BY cohort_id ORDER BY cohort_id"""
+    ).fetchall()
+    return [
+        {
+            "cohort_id": row["cohort_id"],
+            "code_module": row["cohort_id"].split("|", 1)[0],
+            "code_presentation": row["cohort_id"].split("|", 1)[-1],
+            "total_count": row["total_count"],
+            "ready_count": row["ready_count"],
+            "high_risk_count": row["high_risk_count"],
+            "is_demo": bool(row["is_demo"]),
+            "model_version": row["model_version"],
+        }
+        for row in rows
+    ]
+
+
+def list_predictions_summary(
+    db,
+    *,
+    cohort_id: str,
+    page: int = 1,
+    page_size: int = 20,
+    risk_only: bool = False,
+    search: str | None = None,
+    status: str | None = None,
+) -> dict:
+    if page < 1 or not 1 <= page_size <= 100:
+        raise ValueError("page must be >= 1 and page_size must be 1..100")
+    if status and status not in {"READY", "INSUFFICIENT_DATA", "PREDICTION_FAILED"}:
+        raise ValueError("invalid prediction status")
+
+    where = ["r.cohort_id=?"]
+    params: list = [cohort_id]
+    if risk_only:
+        where.append("json_extract(r.payload_json, '$.predicted_label')=1")
+    if search:
+        where.append("json_extract(r.payload_json, '$.student_key.id_student') LIKE ?")
+        params.append(f"%{search.strip()}%")
+    if status:
+        where.append("r.status=?")
+        params.append(status)
+    predicate = " AND ".join(where)
+
+    total = db.execute(
+        f"SELECT COUNT(*) FROM risk_predictions r WHERE {predicate}", params
+    ).fetchone()[0]
+    rows = db.execute(
+        f"""SELECT r.prediction_id, r.payload_json,
+                   b.status AS brief_status,
+                   (SELECT c.disposition FROM case_decisions c
+                    WHERE c.prediction_id=r.prediction_id
+                    ORDER BY c.created_at DESC, c.rowid DESC LIMIT 1) AS latest_case_disposition
+            FROM risk_predictions r
+            LEFT JOIN advisor_briefs b ON b.prediction_id=r.prediction_id
+            WHERE {predicate}
+            ORDER BY json_extract(r.payload_json, '$.risk_score') DESC,
+                     r.prediction_id ASC LIMIT ? OFFSET ?""",
+        [*params, page_size, (page - 1) * page_size],
+    ).fetchall()
+    items = []
+    for row in rows:
+        prediction = json.loads(row["payload_json"])
+        items.append(
+            {
+                key: prediction[key]
+                for key in (
+                    "prediction_id",
+                    "student_key",
+                    "risk_score",
+                    "threshold",
+                    "predicted_label",
+                    "status",
+                    "model_version",
+                    "is_demo",
+                    "cutoff_day",
+                )
+            }
+            | {
+                "has_brief": row["brief_status"] is not None,
+                "brief_status": row["brief_status"],
+                "latest_case_disposition": row["latest_case_disposition"],
+            }
+        )
+
+    stats_row = db.execute(
+        """SELECT COUNT(*) AS total, SUM(status='READY') AS ready_count,
+                  SUM(CASE WHEN json_extract(payload_json, '$.predicted_label')=1
+                           THEN 1 ELSE 0 END) AS high_risk_count,
+                  SUM(status='INSUFFICIENT_DATA') AS insufficient_data_count,
+                  SUM(status='PREDICTION_FAILED') AS failed_count,
+                  MAX(is_demo) AS is_demo
+           FROM risk_predictions WHERE cohort_id=?""",
+        (cohort_id,),
+    ).fetchone()
+    stats = {
+        key: int(stats_row[key] or 0)
+        for key in (
+            "total",
+            "ready_count",
+            "high_risk_count",
+            "insufficient_data_count",
+            "failed_count",
+        )
+    }
+    stats["is_demo"] = bool(stats_row["is_demo"])
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": (total + page_size - 1) // page_size,
+        "stats": stats,
+    }
+
+
 def get_brief(db, prediction_id: str) -> dict | None:
     row = db.execute(
         "SELECT payload_json, version FROM advisor_briefs WHERE prediction_id=?", (prediction_id,)

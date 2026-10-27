@@ -15,15 +15,17 @@ services:
       - ./artifacts:/app/artifacts
     ports:
       - "127.0.0.1:5000:5000"
-  dashboard:
-    build: .
-    command: ["streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0"]
+  web:
+    build:
+      context: ./src/web
+      dockerfile: Dockerfile
     environment:
       LEARNGUARD_API_URL: http://backend:5000
       LEARNGUARD_API_TOKEN: ${LEARNGUARD_ADVISOR_TOKEN:-change-me-advisor}
+      PORT: 3000
     depends_on:
       - backend
     ports:
-      - "127.0.0.1:8501:8501"
+      - "127.0.0.1:3000:3000"
 volumes:
   state:

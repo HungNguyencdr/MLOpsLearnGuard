@@ -1,38 +1,40 @@
 # LearnGuard
 
-Prototype cảnh báo sớm nguy cơ không hoàn thành học phần, theo [kế hoạch triển khai](LEARNGUARD_IMPLEMENTATION_PLAN.md). Mỗi dự báo thuộc một bộ `(id_student, code_module, code_presentation)` và chỉ dùng dữ liệu từ ngày 0 đến hết ngày 27. Quyết định hỗ trợ luôn do cố vấn thực hiện.
+LearnGuard hỗ trợ cố vấn học tập xem dự báo nguy cơ không hoàn thành học phần, kiểm tra bằng chứng và ghi nhận quyết định hỗ trợ. Mỗi dự báo gắn với `(id_student, code_module, code_presentation)` và dùng dữ liệu đến hết ngày 27. Quyết định hỗ trợ thuộc về cố vấn.
 
-## Chạy nhanh
+## Chạy local
 
-Yêu cầu Python 3.10+.
+Yêu cầu Python 3.10+ và Node.js 20.9+.
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
-.venv\Scripts\python -m unittest discover -s tests -v
 .venv\Scripts\python -m learnguard.cli init-db
 .venv\Scripts\python -m learnguard.cli seed-demo
 .venv\Scripts\python -m learnguard.cli serve
 ```
 
-Ở terminal khác:
+Trong terminal khác, chạy giao diện Next.js:
 
 ```powershell
-$env:LEARNGUARD_API_TOKEN='change-me-advisor'
-streamlit run dashboard/app.py
+cd src/web
+Copy-Item .env.example .env.local
+npm ci
+npm run dev
 ```
 
-`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**, không phải dự báo ML. Xem [hướng dẫn dữ liệu](data/README.md) và [quy trình chạy OULAD](docs/runbook.md) để tạo dự báo thật. Không nên dùng dự báo này để ra quyết định học vụ hoặc kết luận về một cá nhân.
+Mở [http://localhost:3000](http://localhost:3000). Có thể chạy cả hai dịch vụ bằng `docker compose up --build`.
 
-Để chạy OULAD thật: `python scripts/download_oulad.py`, rồi `python -m learnguard.cli prepare`, `train` và `batch-predict --manifest <đường dẫn manifest model>`.
+`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**, không phải dự báo ML. Xem [runbook](docs/runbook.md) để chuẩn bị dữ liệu OULAD, train và import dự báo thật. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
 
-## Thành phần
+## Cấu trúc
 
-- `learnguard/data.py`: kiểm tra OULAD và tạo feature snapshot tại ngày 27.
-- `learnguard/ml.py`: train Logistic Regression và LightGBM cùng split, chọn threshold trên validation, đánh giá held-out test, sinh artifact và SHAP evidence.
-- `learnguard/api.py`, `learnguard/db.py`: Flask REST API, SQLite, RBAC tối thiểu, review và audit.
-- `learnguard/advisor.py`: structured brief, validator và rule-based fallback.
-- `dashboard/app.py`: Streamlit, chỉ truy cập backend API.
+- `src/learnguard/`: backend Flask, dữ liệu, ML, advisor và hợp đồng nghiệp vụ.
+- `src/web/`: giao diện Next.js duy nhất; `src/web/src/components/` chia theo luồng sản phẩm.
+- `tests/`: kiểm thử backend.
+- `scripts/`: công cụ vận hành.
+- `data/`, `artifacts/`: dữ liệu và model artifact tại local.
+- `docs/`: tài liệu hiện hành và tài liệu gốc trong `docs/reference/`.
 
-Các quyết định còn cần dữ liệu hoặc xác nhận của nhóm được ghi trong [decisions](docs/decisions.md). Trạng thái triển khai thực tế ở [progress](docs/progress.md).
+Xem [kiến trúc hiện hành](docs/ui-migration.md), [API contracts](docs/api-contracts.md) và [mục lục tài liệu](docs/README.md).

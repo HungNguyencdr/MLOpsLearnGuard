@@ -22,7 +22,9 @@ from .db import (
     get_prediction,
     init_db,
     insert_brief,
+    list_cohorts,
     list_predictions,
+    list_predictions_summary,
     utc_now,
 )
 
@@ -122,12 +124,39 @@ def create_app(config: dict | None = None) -> Flask:
             return jsonify(status="unavailable"), 503
         return jsonify(status="ok")
 
+    @app.get("/api/v1/cohorts")
+    @roles("advisor", "admin")
+    def cohorts():
+        with connect(app.config["DB_PATH"]) as db:
+            items = list_cohorts(db)
+        return jsonify(items=items, count=len(items))
+
     @app.get("/api/v1/cohorts/<cohort_id>/predictions")
     @roles("advisor", "admin")
     def cohort_predictions(cohort_id):
         with connect(app.config["DB_PATH"]) as db:
             items = list_predictions(db, cohort_id)
         return jsonify(items=items, count=len(items))
+
+    @app.get("/api/v1/cohorts/<cohort_id>/predictions/summary")
+    @roles("advisor", "admin")
+    def cohort_predictions_summary(cohort_id):
+        page = request.args.get("page", 1, type=int)
+        page_size = request.args.get("page_size", 20, type=int)
+        risk_only = request.args.get("risk_only", "false").lower() in ("true", "1", "yes")
+        search = request.args.get("search", None, type=str)
+        status = request.args.get("status", None, type=str)
+        with connect(app.config["DB_PATH"]) as db:
+            result = list_predictions_summary(
+                db,
+                cohort_id=cohort_id,
+                page=page,
+                page_size=page_size,
+                risk_only=risk_only,
+                search=search,
+                status=status,
+            )
+        return jsonify(result)
 
     @app.get("/api/v1/risk-predictions/<prediction_id>")
     @roles("advisor", "admin")
@@ -340,7 +369,16 @@ def create_app(config: dict | None = None) -> Flask:
                 "WHERE c.prediction_id=? ORDER BY i.created_at DESC",
                 (prediction_id,),
             ).fetchall()
-        return jsonify(items=[dict(row) for row in rows])
+            items = []
+            for row in rows:
+                item = dict(row)
+                follow_ups = db.execute(
+                    "SELECT * FROM follow_ups WHERE intervention_id=? ORDER BY created_at DESC",
+                    (item["intervention_id"],),
+                ).fetchall()
+                item["follow_ups"] = [dict(follow_up) for follow_up in follow_ups]
+                items.append(item)
+        return jsonify(items=items)
 
     @app.post("/api/v1/interventions/<intervention_id>/follow-ups")
     @roles("advisor", "admin")

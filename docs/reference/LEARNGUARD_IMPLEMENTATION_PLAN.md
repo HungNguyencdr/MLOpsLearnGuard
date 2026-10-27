@@ -3,7 +3,7 @@
 > **Project:** Student Success Early-Warning Assistant  
 > **Phiên bản kế hoạch:** 1.0  
 > **Trạng thái:** Kế hoạch triển khai đề xuất; các ô checklist chưa xác nhận hoàn thành  
-> **Tài liệu làm căn cứ:** `CHỦ ĐỀ 4.docx`, file `architecture`, `LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.docx` và `Group-projects.pdf`.
+> **Tài liệu làm căn cứ:** `CHỦ ĐỀ 4.docx`, `architecture.drawio`, `LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.docx` và `Group-projects.pdf`.
 
 ## 1. Mục tiêu và nguyên tắc triển khai
 
@@ -631,7 +631,7 @@ Dự án LearnGuard đạt trạng thái sẵn sàng demo/bảo vệ khi:
 ## 15. Nguồn tham chiếu nội bộ
 
 1. **`CHỦ ĐỀ 4.docx`** — Product Definition, prediction contract, FR-01…FR-09, quality criteria, assumptions/risks.
-2. **`architecture`** — 4 lớp: Streamlit UI/HITL, Orchestrator + Audit, OULAD/LightGBM/SHAP, Prompt/Context/LLM/Fallback, System DB.
+2. **`architecture.drawio`** — 4 lớp: Streamlit UI/HITL, Orchestrator + Audit, OULAD/LightGBM/SHAP, Prompt/Context/LLM/Fallback, System DB.
 3. **`LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.docx`** — tài liệu thiết kế đã đồng bộ, schemas/workflows/testing/MLOps gợi ý.
 4. **`Group-projects.pdf`** — yêu cầu kỹ thuật hệ thống AI-enabled, tiến độ 10 tuần và 3 tình huống final demo.
 

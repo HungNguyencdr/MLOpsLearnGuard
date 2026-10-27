@@ -194,6 +194,48 @@ class ApiTests(unittest.TestCase):
         self.app.config["DB_PATH"] = original
         self.assertEqual(self.client.get("/health").status_code, 200)
 
+    def test_cohort_list_and_summary_endpoint(self):
+        # Auth check
+        self.assertEqual(self.client.get("/api/v1/cohorts").status_code, 401)
+        self.assertEqual(
+            self.client.get("/api/v1/cohorts/AAA|2014J/predictions/summary").status_code, 401
+        )
+
+        # Cohort list
+        cohorts_res = self.client.get("/api/v1/cohorts", headers=self.advisor)
+        self.assertEqual(cohorts_res.status_code, 200)
+        cohorts_data = cohorts_res.json
+        self.assertIn("items", cohorts_data)
+        self.assertEqual(cohorts_data["count"], 1)
+        self.assertEqual(cohorts_data["items"][0]["cohort_id"], "AAA|2014J")
+        self.assertEqual(cohorts_data["items"][0]["code_module"], "AAA")
+        self.assertEqual(cohorts_data["items"][0]["code_presentation"], "2014J")
+
+        # Predictions summary
+        summary_res = self.client.get(
+            "/api/v1/cohorts/AAA|2014J/predictions/summary?page=1&page_size=10",
+            headers=self.advisor,
+        )
+        self.assertEqual(summary_res.status_code, 200)
+        summary = summary_res.json
+        self.assertEqual(summary["total"], 1)
+        self.assertEqual(summary["page"], 1)
+        self.assertEqual(len(summary["items"]), 1)
+        self.assertEqual(summary["items"][0]["student_key"]["id_student"], "s-1")
+        self.assertEqual(summary["items"][0]["risk_score"], 0.7)
+        self.assertEqual(summary["stats"]["total"], 1)
+        self.assertEqual(summary["stats"]["ready_count"], 1)
+        self.assertEqual(summary["stats"]["high_risk_count"], 1)
+
+        # Search filter
+        search_res = self.client.get(
+            "/api/v1/cohorts/AAA|2014J/predictions/summary?search=nonexistent",
+            headers=self.advisor,
+        )
+        self.assertEqual(search_res.status_code, 200)
+        self.assertEqual(search_res.json["total"], 0)
+        self.assertEqual(len(search_res.json["items"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
