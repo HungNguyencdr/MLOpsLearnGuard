@@ -1,3 +1,3 @@
 # Model artifacts
 
-`artifacts/models` chứa `.joblib` và manifest JSON do `train` sinh ra. File model không commit; lưu kèm checksum, dataset checksum, seed, split, threshold và metrics. Chỉ nạp artifact tin cậy do chính pipeline tạo vì `joblib` là định dạng thực thi khi deserialize.
+Engine chính dùng `src/learnguard/lgb_model.pkl` hoặc `lr_model.pkl` cùng registry checksum trong `src/learnguard/pretrained_models.json`; xem [mô tả engine](../docs/pretrained-models.md). `artifacts/models` chỉ giữ artifact lịch sử của prototype 6 feature, không được lệnh `batch-predict` hiện tại nạp.

@@ -1,0 +1,53 @@
+{
+  "runtime_sklearn_version": "1.6.1",
+  "feature_schema": "oulad-notebook-day27-v1",
+  "training_cutoff_verified": true,
+  "target_semantics_verified": true,
+  "thresholds": {"lgb": 0.4004, "lr": 0.3596},
+  "threshold_source": "scripts/ouladdataminer.ipynb cell 10, validation F1",
+  "features": [
+    "gender",
+    "region",
+    "highest_education",
+    "imd_band",
+    "age_band",
+    "num_of_prev_attempts",
+    "studied_credits",
+    "disability",
+    "date_registration",
+    "vle_total_clicks",
+    "vle_active_days",
+    "vle_distinct_resources",
+    "vle_click_dataplus",
+    "vle_click_dualpane",
+    "vle_click_externalquiz",
+    "vle_click_forumng",
+    "vle_click_glossary",
+    "vle_click_homepage",
+    "vle_click_htmlactivity",
+    "vle_click_oucollaborate",
+    "vle_click_oucontent",
+    "vle_click_ouelluminate",
+    "vle_click_ouwiki",
+    "vle_click_page",
+    "vle_click_questionnaire",
+    "vle_click_quiz",
+    "vle_click_resource",
+    "vle_click_sharedsubpage",
+    "vle_click_subpage",
+    "vle_click_url",
+    "assess_submitted_count",
+    "assess_avg_score",
+    "assess_avg_days_late"
+  ],
+  "models": {
+    "lgb": {
+      "file": "lgb_model.pkl",
+      "sha256": "a28d5c11ccc610e552ac19be8904b77ee3c3f4676701d074528740ffb05f5fd5"
+    },
+    "lr": {
+      "file": "lr_model.pkl",
+      "sha256": "cb581fbede9ecd9d55818b11d1414b3bddda32060bf6f9fdd3aceda1d92f572c"
+    }
+  }
+}

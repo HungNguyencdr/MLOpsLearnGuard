@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import math
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -22,21 +22,32 @@ from .contracts import (
 )
 from .data import prepare
 from .db import connect, init_db, insert_predictions
-from .ml import predict_rows, train
+from .ml import model_manifest, predict_rows
+from .pretrained import pretrained_manifest, score_pretrained_models
 
 
 def main() -> None:
     load_dotenv()
     parser = argparse.ArgumentParser(description="LearnGuard operations")
     parser.add_argument(
-        "command", choices=["init-db", "seed-demo", "prepare", "train", "batch-predict", "serve"]
+        "command",
+        choices=[
+            "init-db",
+            "seed-demo",
+            "prepare",
+            "batch-predict",
+            "inspect-pretrained",
+            "score-pretrained",
+            "serve",
+        ],
     )
     parser.add_argument("--raw-dir", default="data/raw")
     parser.add_argument("--processed-dir", default="data/processed")
     parser.add_argument("--snapshot-csv", default="data/processed/features_day27.csv")
-    parser.add_argument("--artifact-dir", default="artifacts/models")
-    parser.add_argument("--manifest")
     parser.add_argument("--idempotency-key")
+    parser.add_argument("--features-csv", help="33-feature CSV for standalone scoring")
+    parser.add_argument("--output-csv", help="new output CSV for standalone scores")
+    parser.add_argument("--model", choices=["lgb", "lr", "both"], default=None)
     args = parser.parse_args()
     db_path = os.getenv("LEARNGUARD_DB", "learnguard.db")
     if args.command == "init-db":
@@ -45,25 +56,52 @@ def main() -> None:
     elif args.command == "prepare":
         csv, manifest = prepare(args.raw_dir, args.processed_dir)
         print(f"Snapshots: {csv}\nManifest: {manifest}")
-    elif args.command == "train":
-        path = train(args.snapshot_csv, args.artifact_dir)
-        print(f"Model manifest: {path}")
+    elif args.command == "inspect-pretrained":
+        print(json.dumps(pretrained_manifest(), indent=2))
+    elif args.command == "score-pretrained":
+        if not args.features_csv or not args.output_csv:
+            parser.error("score-pretrained requires --features-csv and --output-csv")
+        source, output = Path(args.features_csv), Path(args.output_csv)
+        if source.resolve() == output.resolve() or output.exists():
+            parser.error("output CSV must be a new file different from the input")
+        frame = pd.read_csv(source, dtype={"id_student": str, "snapshot_id": str})
+        names = ("lgb", "lr") if args.model in (None, "both") else (args.model,)
+        scores = score_pretrained_models(frame, names)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        scores.to_csv(output, index=False)
+        registry = pretrained_manifest()
+        report = {
+            "feature_schema": registry["feature_schema"],
+            "runtime_sklearn_version": registry["runtime_sklearn_version"],
+            "training_cutoff_verified": registry["training_cutoff_verified"],
+            "target_semantics_verified": registry["target_semantics_verified"],
+            "thresholds": registry["thresholds"],
+            "models": {name: registry["models"][name] for name in names},
+            "input_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+            "rows": len(scores),
+        }
+        report_path = output.with_suffix(output.suffix + ".manifest.json")
+        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(f"Scores: {output}\nManifest: {report_path}")
     elif args.command == "batch-predict":
-        if not args.manifest:
-            parser.error("--manifest required for batch-predict")
+        if args.model == "both":
+            parser.error("batch-predict accepts one model: lgb or lr")
         init_db(db_path)
         frame = pd.read_csv(args.snapshot_csv, dtype={"id_student": str})
-        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
-        predictions = predict_rows(frame, args.manifest)
+        model_name = args.model or "lgb"
+        manifest = model_manifest(
+            model_name, hashlib.sha256(Path(args.snapshot_csv).read_bytes()).hexdigest()
+        )
+        predictions = predict_rows(frame, model_name)
         snapshots = {}
         for _, row in frame.iterrows():
             values = {}
             for name in FEATURES:
-                try:
-                    number = float(row[name])
-                    values[name] = int(number) if math.isfinite(number) else None
-                except (TypeError, ValueError):
-                    values[name] = None
+                value = row[name]
+                values[name] = (
+                    None if pd.isna(value) else value.item() if hasattr(value, "item") else value
+                )
             snapshots[str(row.snapshot_id)] = values
         key = args.idempotency_key or f"{manifest['model_version']}:{manifest['dataset_sha256']}"
         with connect(db_path) as db:
@@ -92,7 +130,7 @@ def main() -> None:
             feature_snapshot_id="snap-synthetic-demo-001",
             risk_factors=[
                 RiskFactor(
-                    "vle_clicks_days_0_27",
+                    "vle_total_clicks",
                     12,
                     0.18,
                     "ev-synthetic-demo-001",

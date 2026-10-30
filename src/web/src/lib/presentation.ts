@@ -1,13 +1,19 @@
 import type { PredictionSummaryItem, RiskFactor } from "./types";
 
 export const featureLabels: Record<string, string> = {
-  vle_clicks_days_0_27: "Tổng lượt tương tác LMS",
-  vle_active_days_0_27: "Số ngày hoạt động trên LMS",
-  vle_clicks_week_1: "Lượt tương tác tuần 1",
-  vle_clicks_week_2: "Lượt tương tác tuần 2",
-  vle_clicks_week_3: "Lượt tương tác tuần 3",
-  vle_clicks_week_4: "Lượt tương tác tuần 4",
+  gender: "Giới tính", region: "Khu vực", highest_education: "Học vấn cao nhất",
+  imd_band: "Nhóm IMD", age_band: "Nhóm tuổi",
+  num_of_prev_attempts: "Số lần học trước", studied_credits: "Số tín chỉ đăng ký",
+  disability: "Thông tin khuyết tật", date_registration: "Ngày đăng ký",
+  vle_total_clicks: "Tổng lượt tương tác LMS", vle_active_days: "Số ngày hoạt động LMS",
+  vle_distinct_resources: "Số tài nguyên đã truy cập",
+  assess_submitted_count: "Số bài đã nộp", assess_avg_score: "Điểm bài tập trung bình",
+  assess_avg_days_late: "Số ngày nộp trễ trung bình",
 };
+
+for (const activity of ["dataplus", "dualpane", "externalquiz", "forumng", "glossary", "homepage", "htmlactivity", "oucollaborate", "oucontent", "ouelluminate", "ouwiki", "page", "questionnaire", "quiz", "resource", "sharedsubpage", "subpage", "url"]) {
+  featureLabels[`vle_click_${activity}`] = `Lượt tương tác ${activity}`;
+}
 
 export function riskPercent(score: number | null | undefined): string {
   return score == null ? "—" : `${Math.round(score * 100)}%`;

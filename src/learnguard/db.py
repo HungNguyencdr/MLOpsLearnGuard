@@ -162,7 +162,9 @@ def insert_predictions(
                 json.dumps(data["student_key"]),
                 prediction.cutoff_day,
                 manifest["feature_schema_version"],
-                json.dumps((snapshots or {}).get(prediction.feature_snapshot_id, {})),
+                json.dumps(
+                    (snapshots or {}).get(prediction.feature_snapshot_id, {}), allow_nan=False
+                ),
             ),
         )
         db.execute(
@@ -174,14 +176,18 @@ def insert_predictions(
                 prediction.feature_snapshot_id,
                 prediction.model_version,
                 prediction.status,
-                json.dumps(data),
+                json.dumps(data, allow_nan=False),
                 int(prediction.is_demo),
             ),
         )
         for factor in prediction.risk_factors:
             db.execute(
                 "INSERT INTO risk_factors VALUES (?, ?, ?)",
-                (factor.evidence_id, prediction.prediction_id, json.dumps(factor.__dict__)),
+                (
+                    factor.evidence_id,
+                    prediction.prediction_id,
+                    json.dumps(factor.__dict__, allow_nan=False),
+                ),
             )
         audit(
             db,
@@ -204,9 +210,20 @@ def get_prediction(db, prediction_id: str) -> dict | None:
     return json.loads(row[0]) if row else None
 
 
+def _active_notebook_run(db) -> str | None:
+    row = db.execute(
+        "SELECT run_id FROM prediction_runs WHERE model_version LIKE 'notebook-%' "
+        "ORDER BY created_at DESC, rowid DESC LIMIT 1"
+    ).fetchone()
+    return row[0] if row else None
+
+
 def list_predictions(db, cohort_id: str) -> list[dict]:
+    active_run = _active_notebook_run(db)
     rows = db.execute(
-        "SELECT payload_json FROM risk_predictions WHERE cohort_id=?", (cohort_id,)
+        "SELECT payload_json FROM risk_predictions WHERE cohort_id=?"
+        + (" AND run_id=?" if active_run else ""),
+        (cohort_id, active_run) if active_run else (cohort_id,),
     ).fetchall()
     return sorted(
         (json.loads(row[0]) for row in rows),
@@ -216,13 +233,17 @@ def list_predictions(db, cohort_id: str) -> list[dict]:
 
 
 def list_cohorts(db) -> list[dict]:
+    active_run = _active_notebook_run(db)
     rows = db.execute(
         """SELECT cohort_id, COUNT(*) AS total_count,
                   SUM(status='READY') AS ready_count,
                   SUM(CASE WHEN json_extract(payload_json, '$.predicted_label')=1
                            THEN 1 ELSE 0 END) AS high_risk_count,
                   MAX(is_demo) AS is_demo, MAX(model_version) AS model_version
-           FROM risk_predictions GROUP BY cohort_id ORDER BY cohort_id"""
+           FROM risk_predictions"""
+        + (" WHERE run_id=?" if active_run else "")
+        + " GROUP BY cohort_id ORDER BY cohort_id",
+        (active_run,) if active_run else (),
     ).fetchall()
     return [
         {
@@ -256,6 +277,10 @@ def list_predictions_summary(
 
     where = ["r.cohort_id=?"]
     params: list = [cohort_id]
+    active_run = _active_notebook_run(db)
+    if active_run:
+        where.append("r.run_id=?")
+        params.append(active_run)
     if risk_only:
         where.append("json_extract(r.payload_json, '$.predicted_label')=1")
     if search:
@@ -314,8 +339,9 @@ def list_predictions_summary(
                   SUM(status='INSUFFICIENT_DATA') AS insufficient_data_count,
                   SUM(status='PREDICTION_FAILED') AS failed_count,
                   MAX(is_demo) AS is_demo
-           FROM risk_predictions WHERE cohort_id=?""",
-        (cohort_id,),
+           FROM risk_predictions WHERE cohort_id=?"""
+        + (" AND run_id=?" if active_run else ""),
+        (cohort_id, active_run) if active_run else (cohort_id,),
     ).fetchone()
     stats = {
         key: int(stats_row[key] or 0)
@@ -348,12 +374,12 @@ def get_brief(db, prediction_id: str) -> dict | None:
     brief["version"] = row["version"]
     review = db.execute(
         "SELECT decision, edited_text, actor_id, created_at FROM advisor_reviews "
-        "WHERE brief_id=? ORDER BY created_at DESC LIMIT 1",
+        "WHERE brief_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
         (brief["brief_id"],),
     ).fetchone()
     revision = db.execute(
         "SELECT edited_text FROM advisor_reviews WHERE brief_id=? AND edited_text IS NOT NULL "
-        "ORDER BY created_at DESC LIMIT 1",
+        "ORDER BY created_at DESC, rowid DESC LIMIT 1",
         (brief["brief_id"],),
     ).fetchone()
     brief["latest_review"] = dict(review) if review else None

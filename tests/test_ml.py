@@ -1,88 +1,100 @@
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
+import sklearn
 
 from learnguard.api import create_app
 from learnguard.contracts import FEATURE_SCHEMA_VERSION, FEATURES
-from learnguard.db import connect, insert_predictions
-from learnguard.ml import load_artifact, predict_rows, train, validate_snapshots
+from learnguard.db import connect, insert_predictions, list_cohorts
+from learnguard.ml import model_manifest, predict_rows, validate_snapshots
+from learnguard.pretrained import pretrained_manifest
 
 
 class MlTests(unittest.TestCase):
     def fixture(self):
-        records = []
-        for index in range(100):
-            clicks = (index * 13) % 90
-            features = {
-                "vle_clicks_days_0_27": clicks,
-                "vle_active_days_0_27": clicks // 5,
-                "vle_clicks_week_1": clicks // 4,
-                "vle_clicks_week_2": clicks // 4,
-                "vle_clicks_week_3": clicks // 4,
-                "vle_clicks_week_4": clicks - 3 * (clicks // 4),
-            }
-            records.append(
+        features = {name: 0 for name in FEATURES}
+        features.update(
+            gender="F",
+            region="East Anglian Region",
+            highest_education="A Level or Equivalent",
+            imd_band="0-10%",
+            age_band="0-35",
+            disability="N",
+        )
+        return pd.DataFrame(
+            [
                 {
-                    "id_student": str(index),
+                    "id_student": "1",
                     "code_module": "AAA",
                     "code_presentation": "2014J",
-                    "snapshot_id": f"snap-{index}",
+                    "snapshot_id": "snap-1",
                     "cutoff_day": 27,
                     "schema_version": FEATURE_SCHEMA_VERSION,
                     **features,
-                    "target": int(clicks < 45),
                 }
-            )
-        return pd.DataFrame(records)
+            ]
+        )
 
-    def test_training_artifact_and_inference(self):
+    def test_packaged_model_prediction_and_api(self):
+        registry = pretrained_manifest()
+        if sklearn.__version__ != registry["runtime_sklearn_version"]:
+            self.skipTest("packaged model requires scikit-learn 1.6.1")
+        frame = self.fixture()
+        predictions = predict_rows(frame)
+        prediction = predictions[0]
+        self.assertEqual(prediction.status, "READY")
+        self.assertEqual(prediction.model_version.startswith("notebook-lgb-"), True)
+        self.assertEqual(prediction.threshold, 0.4004)
+        self.assertEqual(len(prediction.risk_factors), 3)
+        self.assertEqual(prediction.predicted_label, int(prediction.risk_score >= 0.4004))
         with tempfile.TemporaryDirectory() as temp:
-            csv = Path(temp) / "features.csv"
-            self.fixture().to_csv(csv, index=False)
-            manifest_path = train(csv, Path(temp) / "models")
-            model, manifest = load_artifact(manifest_path)
-            self.assertIsNotNone(model)
-            self.assertEqual(set(manifest["validation"]), {"logistic_regression", "lightgbm"})
-            self.assertIn("test", manifest)
-            self.assertEqual(
-                len(set(manifest["split"]["train"]) & set(manifest["split"]["test"])), 0
-            )
-            predictions = predict_rows(self.fixture().drop(columns="target").head(2), manifest_path)
-            self.assertEqual(len(predictions), 2)
-            self.assertEqual(predictions[0].status, "READY")
-            self.assertTrue(predictions[0].risk_factors)
-            self.assertEqual(
-                predictions[0].predicted_label,
-                int(predictions[0].risk_score >= predictions[0].threshold),
-            )
-            incomplete = self.fixture().drop(columns="target").head(1).copy()
-            incomplete.loc[incomplete.index[0], "vle_clicks_week_1"] = float("nan")
-            abstained = predict_rows(incomplete, manifest_path)[0]
-            self.assertEqual(abstained.status, "INSUFFICIENT_DATA")
-            self.assertIsNone(abstained.risk_score)
             db_path = Path(temp) / "system.db"
             app = create_app(
                 {"TESTING": True, "DB_PATH": str(db_path), "ADVISOR_TOKEN": "test-token"}
             )
             with connect(db_path) as db:
-                inserted = insert_predictions(
-                    db, predictions, manifest, "run-test", "idempotent-test", "request-test"
+                old = replace(
+                    prediction,
+                    prediction_id="legacy-prediction",
+                    model_version="legacy-demo",
+                    risk_factors=[],
                 )
-            self.assertTrue(inserted)
+                self.assertTrue(
+                    insert_predictions(
+                        db,
+                        [old],
+                        {"model_version": "legacy-demo", "feature_schema_version": "legacy"},
+                        "run-old",
+                        "old-test",
+                        "request-old",
+                    )
+                )
+                self.assertTrue(
+                    insert_predictions(
+                        db,
+                        predictions,
+                        model_manifest("lgb", "fixture-sha"),
+                        "run-test",
+                        "idempotent-test",
+                        "request-test",
+                    )
+                )
+                self.assertEqual(list_cohorts(db)[0]["total_count"], 1)
             response = app.test_client().get(
-                f"/api/v1/risk-predictions/{predictions[0].prediction_id}",
+                f"/api/v1/risk-predictions/{prediction.prediction_id}",
                 headers={"Authorization": "Bearer test-token"},
             )
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json["risk_score"], predictions[0].risk_score)
+            self.assertEqual(response.json["risk_score"], prediction.risk_score)
 
-    def test_reject_target_or_future_input(self):
+    def test_schema_guard(self):
         frame = self.fixture()
-        self.assertEqual(set(FEATURES).issubset(frame.columns), True)
+        validate_snapshots(frame)
         frame["future_score"] = 99
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "unapproved"):
             validate_snapshots(frame)
 
 

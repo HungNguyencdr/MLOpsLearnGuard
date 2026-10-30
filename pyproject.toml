@@ -10,7 +10,7 @@ dependencies = [
   "Flask==3.1.3",
   "pandas==2.3.3",
   "numpy==2.2.6",
-  "scikit-learn==1.7.2",
+  "scikit-learn==1.6.1",
   "lightgbm==4.7.0",
   "shap==0.49.1",
   "joblib==1.6.0",
@@ -24,6 +24,9 @@ dev = ["ruff==0.17.2"]
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["learnguard*"]
+
+[tool.setuptools.package-data]
+learnguard = ["*.pkl", "pretrained_models.json"]
 
 [tool.ruff]
 line-length = 100

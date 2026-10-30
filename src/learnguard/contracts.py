@@ -6,15 +6,47 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 CUTOFF_DAY = 27
-FEATURE_SCHEMA_VERSION = "vle-day27-v1"
-FEATURES = (
-    "vle_clicks_days_0_27",
-    "vle_active_days_0_27",
-    "vle_clicks_week_1",
-    "vle_clicks_week_2",
-    "vle_clicks_week_3",
-    "vle_clicks_week_4",
+FEATURE_SCHEMA_VERSION = "oulad-notebook-day27-v1"
+STATIC_FEATURES = (
+    "gender",
+    "region",
+    "highest_education",
+    "imd_band",
+    "age_band",
+    "num_of_prev_attempts",
+    "studied_credits",
+    "disability",
+    "date_registration",
 )
+VLE_ACTIVITY_TYPES = (
+    "dataplus",
+    "dualpane",
+    "externalquiz",
+    "forumng",
+    "glossary",
+    "homepage",
+    "htmlactivity",
+    "oucollaborate",
+    "oucontent",
+    "ouelluminate",
+    "ouwiki",
+    "page",
+    "questionnaire",
+    "quiz",
+    "resource",
+    "sharedsubpage",
+    "subpage",
+    "url",
+)
+VLE_FEATURES = ("vle_total_clicks", "vle_active_days", "vle_distinct_resources") + tuple(
+    f"vle_click_{activity}" for activity in VLE_ACTIVITY_TYPES
+)
+ASSESSMENT_FEATURES = (
+    "assess_submitted_count",
+    "assess_avg_score",
+    "assess_avg_days_late",
+)
+FEATURES = STATIC_FEATURES + VLE_FEATURES + ASSESSMENT_FEATURES
 PREDICTION_STATUSES = {"READY", "INSUFFICIENT_DATA", "PREDICTION_FAILED"}
 BRIEF_STATUSES = {"BRIEF_VALIDATED", "BRIEF_FALLBACK", "BRIEF_FAILED"}
 
@@ -36,7 +68,7 @@ class FeatureSnapshot:
     student_key: StudentKey
     cutoff_day: int
     schema_version: str
-    features: dict[str, int]
+    features: dict[str, Any]
     source_refs: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -44,8 +76,8 @@ class FeatureSnapshot:
             raise ValueError("cutoff/schema mismatch")
         if set(self.features) != set(FEATURES):
             raise ValueError("feature allowlist mismatch")
-        if any(not isinstance(value, int) or value < 0 for value in self.features.values()):
-            raise ValueError("features must be non-negative integers")
+        if any(value is None for value in self.features.values()):
+            raise ValueError("features cannot be null")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -54,7 +86,7 @@ class FeatureSnapshot:
 @dataclass(frozen=True)
 class RiskFactor:
     feature: str
-    observed_value: int
+    observed_value: int | float | str
     shap_value: float
     evidence_id: str
     source_refs: list[str] = field(default_factory=list)

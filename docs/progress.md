@@ -1,5 +1,7 @@
 # Trạng thái
 
+Ngày 2026-10-30: chuyển engine chính sang `.pkl` từ `scripts/ouladdataminer.ipynb`, tái tạo 33 feature và cohort 27.553 dòng từ OULAD. Lệnh `batch-predict` dùng LightGBM mặc định hoặc LR, không train lại. Chấm lại đúng test split của notebook bằng hai file `.pkl`: LightGBM F1 0,6928, PR-AUC 0,7515; LR F1 0,6633, PR-AUC 0,6983, trùng số liệu notebook. Đã import thử 27.553 dự báo và 82.659 evidence vào DB riêng, xác nhận API cohort/detail/evidence 200 và fallback brief 201. Bộ test backend 17/17, Next build thành công. Các kết quả 6 feature bên dưới là lịch sử prototype. Điểm assessment có nguy cơ temporal leakage vì OULAD thiếu ngày công bố điểm.
+
 Prototype đã có data pipeline, training/inference, API, adapter OpenAI tùy chọn, fallback brief, review/audit, Dashboard, Docker Compose và test. Bộ test tự động dùng fixture; ETL/training và một lần thử API đã chạy trên OULAD thật. Các gate sản phẩm/vận hành vẫn cần review của nhóm và kiểm chứng trong môi trường triển khai.
 
 Ngày 2026-10-23: đã xác minh nguồn UCI OULAD, tải qua container, ghi checksum, tạo 27.435 snapshot thật và train/đánh giá hai model. Logistic Regression được chọn theo F1 validation; xem [model card](model-card.md). Đã nhập 27.435 dự báo và 82.305 risk factors vào SQLite, thử API/brief với một dự báo thật và human review trên bản ghi synthetic. G1 đạt về mặt kỹ thuật; threshold có workload cao nên chưa phê duyệt model để sử dụng thực tế. G2 còn thiếu review trên dữ liệu thật bởi cố vấn và đánh giá brief từ provider/guidelines chính thức.

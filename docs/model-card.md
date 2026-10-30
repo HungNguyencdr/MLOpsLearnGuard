@@ -1,4 +1,6 @@
-# Model card — OULAD ngày 27 (chạy ngày 2026-10-23)
+# Model card lịch sử — prototype 6 feature (chạy ngày 2026-10-23)
+
+Tài liệu này ghi kết quả prototype trước khi chuyển engine chính sang hai file `.pkl` của notebook. Không dùng các số liệu dưới đây để mô tả model hiện tại; xem [engine hiện tại](pretrained-models.md).
 
 Nguồn: [UCI Open University Learning Analytics dataset](https://archive.ics.uci.edu/dataset/349/open+university+learning+analytics+dataset), Kuzilek, Hlosta & Zdrahal (2015), DOI 10.24432/C5KK69, CC BY 4.0. SHA-256 archive: `f2ed1902616c1fe8d2824d872c0b7d2d72be435bf0124d077044fe4be2c6d3e4`. SHA-256 snapshot: `7ab4c5b2b522789b41a56340e901af20e2e65904ca0b2fdebbe5169efd0f4096`.
 

@@ -6,7 +6,7 @@ Giao diện chính là Next.js tại `src/web/`. Thiết kế được chuyển 
 | --- | --- | --- |
 | UI | `src/web/src/app`, `src/web/src/components` | Tổng quan, danh sách sinh viên, chi tiết dự báo, bằng chứng, brief, quyết định và follow-up |
 | Core | `src/learnguard/api.py`, `db.py`, `contracts.py`; `src/web/src/app/api` | Flask API, lưu trữ, audit, hợp đồng dữ liệu; Next.js route handlers chuyển tiếp request từ trình duyệt |
-| ML | `src/learnguard/data.py`, `ml.py` | OULAD snapshot ngày 27, train, dự báo và SHAP evidence |
+| ML | `src/learnguard/data.py`, `ml.py` | 33 feature OULAD từ notebook, `.pkl` đã cung cấp, dự báo và SHAP evidence |
 | Advisor | `src/learnguard/advisor.py` | Structured brief, kiểm tra đầu ra và fallback |
 
 UI được tách theo luồng trong `src/web/src/components/`: `layout`, `overview`, `students`, `predictions`, `evidence`, `brief`, `cases`, `assistant`, `common`. `src/web/src/context` giữ cohort đang chọn; `src/web/src/lib` giữ kiểu dữ liệu, định dạng và API client.

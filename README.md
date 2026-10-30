@@ -26,7 +26,7 @@ npm run dev
 
 Mở [http://localhost:3000](http://localhost:3000). Có thể chạy cả hai dịch vụ bằng `docker compose up --build`.
 
-`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**, không phải dự báo ML. Xem [runbook](docs/runbook.md) để chuẩn bị dữ liệu OULAD, train và import dự báo thật. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
+`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**. Xem [runbook](docs/runbook.md) để tạo 33 feature từ OULAD và import dự báo bằng model `.pkl` đã cung cấp; không cần huấn luyện lại. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
 
 ## Cấu trúc
 
@@ -38,3 +38,5 @@ Mở [http://localhost:3000](http://localhost:3000). Có thể chạy cả hai d
 - `docs/`: tài liệu hiện hành và tài liệu gốc trong `docs/reference/`.
 
 Xem [kiến trúc hiện hành](docs/ui-migration.md), [API contracts](docs/api-contracts.md) và [mục lục tài liệu](docs/README.md).
+
+LightGBM trong `src/learnguard/lgb_model.pkl` là engine mặc định; có thể chọn Logistic Regression bằng `--model lr`. Xem [mô tả model](docs/pretrained-models.md) và giới hạn về thời điểm công bố điểm bài tập.

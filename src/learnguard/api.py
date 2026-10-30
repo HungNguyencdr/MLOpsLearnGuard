@@ -223,7 +223,7 @@ def create_app(config: dict | None = None) -> Flask:
             if row["version"] != review.base_version:
                 return jsonify(error="stale_version", current_version=row["version"]), 409
             previous = db.execute(
-                "SELECT decision FROM advisor_reviews WHERE brief_id=? ORDER BY created_at DESC LIMIT 1",
+                "SELECT decision FROM advisor_reviews WHERE brief_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (brief_id,),
             ).fetchone()
             if previous and previous[0] in {"approve", "reject"}:

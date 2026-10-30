@@ -6,7 +6,7 @@ export interface StudentKey {
 
 export interface RiskFactor {
   feature: string;
-  observed_value: number | null;
+  observed_value: number | string | null;
   shap_value: number;
   evidence_id: string;
   source_refs: string[];

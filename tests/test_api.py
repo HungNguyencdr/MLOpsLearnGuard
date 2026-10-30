@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from math import nan
 from pathlib import Path
 
 from learnguard.api import create_app
@@ -39,7 +40,7 @@ class ApiTests(unittest.TestCase):
             risk_score=0.7,
             threshold=0.5,
             predicted_label=1,
-            risk_factors=[RiskFactor("vle_clicks_days_0_27", 12, 0.2, "ev-1")],
+            risk_factors=[RiskFactor("vle_total_clicks", 12, 0.2, "ev-1")],
             limitations=["Day 27 only"],
         )
         with connect(self.db_path) as db:
@@ -186,6 +187,35 @@ class ApiTests(unittest.TestCase):
             ).status_code,
             400,
         )
+
+    def test_invalid_json_value_rolls_back_import(self):
+        original = RiskPrediction(
+            prediction_id="pred-invalid",
+            student_key=StudentKey("s-2", "AAA", "2014J"),
+            cutoff_day=CUTOFF_DAY,
+            status="READY",
+            model_version="notebook-test",
+            feature_snapshot_id="snap-invalid",
+            risk_score=0.7,
+            threshold=0.5,
+            predicted_label=1,
+            risk_factors=[RiskFactor("assess_avg_score", nan, 0.2, "ev-invalid")],
+        )
+        with self.assertRaises(ValueError), connect(self.db_path) as db:
+            insert_predictions(
+                db,
+                [original],
+                {
+                    "model_version": "notebook-test",
+                    "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                },
+                "run-invalid",
+                "run-key-invalid",
+                "request-invalid",
+            )
+        with connect(self.db_path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM prediction_runs").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM risk_predictions").fetchone()[0], 1)
 
     def test_database_incident_and_recovery(self):
         original = self.app.config["DB_PATH"]

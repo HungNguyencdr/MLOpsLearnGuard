@@ -3,9 +3,10 @@
 ## Vận hành và hợp đồng
 
 - [API contracts](api-contracts.md): endpoint, vai trò và mã lỗi.
-- [Runbook](runbook.md): chuẩn bị dữ liệu, train và chạy dự báo.
+- [Runbook](runbook.md): chuẩn bị dữ liệu và chạy dự báo với model đã cung cấp.
 - [Data dictionary](data-dictionary.md): dữ liệu và feature.
-- [Model card](model-card.md): model, đánh giá và giới hạn.
+- [Model card cũ](model-card.md): kết quả prototype 6 feature.
+- [Engine ML hiện tại](pretrained-models.md): model `.pkl`, threshold và giới hạn.
 - [LLM evaluation](llm-evaluation.md): tiêu chí kiểm tra brief.
 
 ## Trạng thái và kế hoạch hiện hành

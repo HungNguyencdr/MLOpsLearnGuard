@@ -1,4 +1,4 @@
-"""OULAD ingestion and strictly day-27 feature generation."""
+"""Reproduce the 33 input features in scripts/ouladdataminer.ipynb."""
 
 from __future__ import annotations
 
@@ -8,104 +8,121 @@ from pathlib import Path
 
 import pandas as pd
 
-from .contracts import CUTOFF_DAY, FEATURE_SCHEMA_VERSION, FEATURES
+from .contracts import (
+    ASSESSMENT_FEATURES,
+    CUTOFF_DAY,
+    FEATURE_SCHEMA_VERSION,
+    FEATURES,
+    STATIC_FEATURES,
+    VLE_ACTIVITY_TYPES,
+    VLE_FEATURES,
+)
 
-KEY = ["id_student", "code_module", "code_presentation"]
+KEY = ["code_module", "code_presentation", "id_student"]
 REQUIRED = {
-    "studentInfo": KEY + ["final_result"],
+    "studentInfo": KEY + list(STATIC_FEATURES[:-1]) + ["final_result"],
     "studentRegistration": KEY + ["date_registration", "date_unregistration"],
-    "studentVle": KEY + ["date", "sum_click"],
+    "studentVle": KEY + ["id_site", "date", "sum_click"],
+    "vle": ["id_site", "activity_type"],
     "studentAssessment": ["id_assessment", "id_student", "date_submitted", "score"],
-    "assessments": ["id_assessment", "code_module", "code_presentation", "date"],
-    "courses": ["code_module", "code_presentation"],
+    "assessments": ["id_assessment", "code_module", "code_presentation", "date", "assessment_type"],
 }
 
 
 def _sha(path: Path) -> str:
-    h = hashlib.sha256()
+    digest = hashlib.sha256()
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def load_oulad(raw_dir: str | Path) -> tuple[dict[str, pd.DataFrame], dict]:
     raw_dir = Path(raw_dir)
-    frames: dict[str, pd.DataFrame] = {}
-    manifest: dict = {"source": "OULAD", "cutoff_day": CUTOFF_DAY, "files": {}}
+    frames = {}
+    manifest = {"source": "OULAD", "cutoff_day": CUTOFF_DAY, "files": {}}
     for name, columns in REQUIRED.items():
         path = raw_dir / f"{name}.csv"
         if not path.is_file():
             raise FileNotFoundError(path)
-        frame = pd.read_csv(path)
+        frame = pd.read_csv(path, na_values=["?"])
         missing = set(columns) - set(frame.columns)
         if missing:
             raise ValueError(f"{name}: missing columns {sorted(missing)}")
         frames[name] = frame
         manifest["files"][path.name] = {"sha256": _sha(path), "rows": len(frame)}
-    for name in ("studentInfo", "studentRegistration", "assessments", "courses"):
-        key = (
-            KEY
-            if name.startswith("student")
-            else (["id_assessment"] if name == "assessments" else KEY[1:])
-        )
+    for name, key in (
+        ("studentInfo", KEY),
+        ("studentRegistration", KEY),
+        ("vle", ["id_site"]),
+        ("assessments", ["id_assessment"]),
+    ):
         if frames[name].duplicated(key).any():
             raise ValueError(f"{name}: duplicate key")
     return frames, manifest
 
 
 def build_snapshots(frames: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
-    """Never expose final_result, withdrawal dates or post-cutoff events as features."""
-    info = frames["studentInfo"][KEY + ["final_result"]].copy()
-    reg = frames["studentRegistration"][KEY + ["date_registration", "date_unregistration"]].copy()
-    if info.duplicated(KEY).any() or reg.duplicated(KEY).any():
-        raise ValueError("duplicate enrollment key")
-    cohort = info.merge(reg, on=KEY, validate="one_to_one", how="inner")
-    counts = {"joined": len(cohort)}
-    registered = pd.to_numeric(cohort["date_registration"], errors="coerce")
-    unregistered = pd.to_numeric(cohort["date_unregistration"], errors="coerce")
-    eligible = (
-        registered.notna()
-        & (registered <= CUTOFF_DAY)
-        & (unregistered.isna() | (unregistered > CUTOFF_DAY))
-    )
-    counts["excluded_not_active_at_cutoff"] = int((~eligible).sum())
-    cohort = cohort.loc[eligible].copy()
-    result = cohort["final_result"]
-    valid_label = result.isin(["Fail", "Pass", "Distinction"]) | (
-        result.eq("Withdrawn") & unregistered.loc[cohort.index].gt(CUTOFF_DAY)
-    )
-    counts["excluded_unknown_or_inconsistent_label"] = int((~valid_label).sum())
-    cohort = cohort.loc[valid_label].copy()
-    cohort["target"] = cohort["final_result"].isin(["Fail", "Withdrawn"]).astype(int)
+    """Match notebook cohort and feature calculations at the day-27 cutoff."""
+    info = frames["studentInfo"]
+    reg = frames["studentRegistration"]
+    valid_reg = reg[reg.date_unregistration.isna() | (reg.date_unregistration > CUTOFF_DAY)]
+    cohort = info.merge(
+        valid_reg[KEY + ["date_registration"]], on=KEY, how="inner", validate="one_to_one"
+    ).copy()
+    cohort["target"] = cohort.final_result.isin(["Fail", "Withdrawn"]).astype(int)
+    counts = {"cohort_rows": len(cohort)}
 
-    vle = frames["studentVle"][KEY + ["date", "sum_click"]].copy()
-    vle["date"] = pd.to_numeric(vle["date"], errors="coerce")
-    vle["sum_click"] = pd.to_numeric(vle["sum_click"], errors="coerce")
-    if vle[["date", "sum_click"]].isna().any().any() or (vle["sum_click"] < 0).any():
-        raise ValueError("studentVle: invalid event date/click count")
-    counts["excluded_future_or_prestart_vle_events"] = int(
-        (~vle["date"].between(0, CUTOFF_DAY)).sum()
+    clicks = frames["studentVle"]
+    clicks = clicks[clicks.date.between(0, CUTOFF_DAY)].merge(
+        frames["vle"][["id_site", "activity_type"]],
+        on="id_site",
+        how="left",
+        validate="many_to_one",
     )
-    vle = vle.loc[vle["date"].between(0, CUTOFF_DAY)].copy()
-    vle["week"] = (vle["date"] // 7 + 1).astype(int)
-    clicks = (
-        vle.groupby(KEY, sort=False)
+    general = (
+        clicks.groupby(KEY)
         .agg(
-            vle_clicks_days_0_27=("sum_click", "sum"),
-            vle_active_days_0_27=("date", "nunique"),
+            vle_total_clicks=("sum_click", "sum"),
+            vle_active_days=("date", "nunique"),
+            vle_distinct_resources=("id_site", "nunique"),
         )
         .reset_index()
     )
-    weeks = vle.pivot_table(
-        index=KEY, columns="week", values="sum_click", aggfunc="sum", fill_value=0
+    activity = clicks.pivot_table(
+        index=KEY, columns="activity_type", values="sum_click", aggfunc="sum", fill_value=0
+    ).reindex(columns=VLE_ACTIVITY_TYPES, fill_value=0)
+    activity.columns = [f"vle_click_{name}" for name in activity.columns]
+    vle_features = general.merge(activity.reset_index(), on=KEY, how="left", validate="one_to_one")
+
+    submitted = frames["studentAssessment"].merge(
+        frames["assessments"][
+            ["id_assessment", "code_module", "code_presentation", "date", "assessment_type"]
+        ],
+        on="id_assessment",
+        how="inner",
+        validate="many_to_one",
     )
-    weeks = weeks.reindex(columns=[1, 2, 3, 4], fill_value=0)
-    weeks.columns = [f"vle_clicks_week_{week}" for week in [1, 2, 3, 4]]
-    clicks = clicks.merge(weeks.reset_index(), on=KEY, validate="one_to_one")
-    output = cohort[KEY + ["target"]].merge(clicks, on=KEY, how="left", validate="one_to_one")
-    for name in FEATURES:
-        output[name] = output[name].fillna(0).astype("int64")
+    submitted = submitted[submitted.date_submitted.between(0, CUTOFF_DAY)].copy()
+    submitted["days_late"] = submitted.date_submitted - submitted.date
+    assessment_features = (
+        submitted.groupby(KEY)
+        .agg(
+            assess_submitted_count=("id_assessment", "count"),
+            assess_avg_score=("score", "mean"),
+            assess_avg_days_late=("days_late", "mean"),
+        )
+        .reset_index()
+    )
+
+    output = (
+        cohort[KEY + ["target", *STATIC_FEATURES]]
+        .merge(vle_features, on=KEY, how="left", validate="one_to_one")
+        .merge(assessment_features, on=KEY, how="left", validate="one_to_one")
+    )
+    output[list(VLE_FEATURES) + list(ASSESSMENT_FEATURES)] = output[
+        list(VLE_FEATURES) + list(ASSESSMENT_FEATURES)
+    ].fillna(0)
     output["cutoff_day"] = CUTOFF_DAY
     output["schema_version"] = FEATURE_SCHEMA_VERSION
     output["snapshot_id"] = (
@@ -116,10 +133,13 @@ def build_snapshots(frames: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict
             lambda key: hashlib.sha256(f"{FEATURE_SCHEMA_VERSION}|{key}".encode()).hexdigest()[:20]
         )
     )
-    counts["snapshots"] = len(output)
-    counts["zero_vle_activity"] = int(output["vle_active_days_0_27"].eq(0).sum())
-    assert not output.duplicated(KEY).any()
-    assert "final_result" not in output and "date_unregistration" not in output
+    counts.update(
+        {
+            "snapshots": len(output),
+            "zero_vle_activity": int(output.vle_active_days.eq(0).sum()),
+            "assessment_history": len(assessment_features),
+        }
+    )
     return output[
         KEY + ["snapshot_id", "cutoff_day", "schema_version", *FEATURES, "target"]
     ], counts
@@ -132,9 +152,14 @@ def prepare(raw_dir: str | Path, output_dir: str | Path) -> tuple[Path, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     csv_path = output_dir / "features_day27.csv"
     snapshots.to_csv(csv_path, index=False)
-    manifest["feature_schema_version"] = FEATURE_SCHEMA_VERSION
-    manifest["quality"] = counts
-    manifest["output_sha256"] = _sha(csv_path)
+    manifest.update(
+        {
+            "feature_schema_version": FEATURE_SCHEMA_VERSION,
+            "quality": counts,
+            "output_sha256": _sha(csv_path),
+            "assessment_score_availability_verified": False,
+        }
+    )
     manifest_path = output_dir / "data_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return csv_path, manifest_path
