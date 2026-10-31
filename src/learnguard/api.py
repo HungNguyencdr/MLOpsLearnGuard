@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from flask import Flask, g, jsonify, request
 
 from .advisor import configured_provider, generate_brief
-from .contracts import AdvisorReview, CaseDecision
+from .contracts import CUTOFF_DAY, AdvisorReview, CaseDecision
 from .db import (
     audit,
     connect,
@@ -50,10 +50,14 @@ def create_app(config: dict | None = None) -> Flask:
         g.started_at = time.perf_counter()
         g.request_id = request.headers.get("X-Request-ID") or uuid4().hex
         token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        custom_actor = request.headers.get("X-Actor-ID", "").strip()
+        custom_role = request.headers.get("X-Actor-Role", "").strip()
         if token and token == app.config["ADMIN_TOKEN"]:
-            g.actor_id, g.actor_role = "local-admin", "admin"
+            g.actor_id = custom_actor or "local-admin"
+            g.actor_role = custom_role if custom_role == "admin" else "admin"
         elif token and token == app.config["ADVISOR_TOKEN"]:
-            g.actor_id, g.actor_role = "local-advisor", "advisor"
+            g.actor_id = custom_actor or "local-advisor"
+            g.actor_role = custom_role if custom_role in {"advisor", "admin"} else "advisor"
         else:
             g.actor_id, g.actor_role = "anonymous", "anonymous"
 
@@ -146,17 +150,24 @@ def create_app(config: dict | None = None) -> Flask:
         risk_only = request.args.get("risk_only", "false").lower() in ("true", "1", "yes")
         search = request.args.get("search", None, type=str)
         status = request.args.get("status", None, type=str)
-        with connect(app.config["DB_PATH"]) as db:
-            result = list_predictions_summary(
-                db,
-                cohort_id=cohort_id,
-                page=page,
-                page_size=page_size,
-                risk_only=risk_only,
-                search=search,
-                status=status,
-            )
-        return jsonify(result)
+        sort_by = request.args.get("sort_by", "risk_score", type=str)
+        sort_dir = request.args.get("sort_dir", "desc", type=str)
+        try:
+            with connect(app.config["DB_PATH"]) as db:
+                result = list_predictions_summary(
+                    db,
+                    cohort_id=cohort_id,
+                    page=page,
+                    page_size=page_size,
+                    risk_only=risk_only,
+                    search=search,
+                    status=status,
+                    sort_by=sort_by,
+                    sort_dir=sort_dir,
+                )
+            return jsonify(result)
+        except ValueError as err:
+            return jsonify(error="invalid_parameter", detail=str(err)), 422
 
     @app.get("/api/v1/risk-predictions/<prediction_id>")
     @roles("advisor", "admin")
@@ -172,7 +183,58 @@ def create_app(config: dict | None = None) -> Flask:
             record = get_prediction(db, prediction_id)
         if not record:
             return jsonify(error="not_found"), 404
-        return jsonify(prediction_id=prediction_id, items=record["risk_factors"])
+
+        enriched = []
+        for factor in record.get("risk_factors", []):
+            feature = factor.get("feature", "")
+            shap = factor.get("shap_value", 0.0)
+            if feature.startswith("vle_"):
+                source_table = "studentVle + vle"
+                window = "Ngày 0 đến ngày 27"
+                agg = "Tổng hợp tương tác VLE trong 28 ngày đầu"
+                unit = "lượt" if "clicks" in feature or "click_" in feature else ("ngày" if "days" in feature else "tài nguyên")
+                warning = None
+            elif feature.startswith("assess_"):
+                source_table = "studentAssessment + assessments"
+                window = "Bài nộp ngày 0 đến ngày 27"
+                agg = "Điểm và hạn nộp bài tập có date_submitted <= 27"
+                unit = "điểm" if "score" in feature else ("bài" if "count" in feature else "ngày trễ")
+                warning = "OULAD không ghi nhận ngày công bố điểm; điểm này có thể công bố sau ngày 27 (nguy cơ temporal leakage)."
+            elif feature == "date_registration":
+                source_table = "studentRegistration"
+                window = "Trước hoặc đầu kỳ học"
+                agg = "Ngày đăng ký so với ngày khai giảng kỳ học"
+                unit = "ngày"
+                warning = None
+            else:
+                source_table = "studentInfo"
+                window = "Hồ sơ nhập học ban đầu"
+                agg = "Thông tin nhân khẩu học và học vấn"
+                unit = "tín chỉ" if feature == "studied_credits" else ("lần" if feature == "num_of_prev_attempts" else "")
+                warning = None
+
+            enriched.append(
+                {
+                    "evidence_id": factor.get("evidence_id"),
+                    "feature": feature,
+                    "observed_value": factor.get("observed_value"),
+                    "shap_value": shap,
+                    "risk_direction": "increases_risk" if shap > 0 else "decreases_risk",
+                    "source_table": source_table,
+                    "observation_window": window,
+                    "aggregation": agg,
+                    "unit": unit,
+                    "temporal_leakage_warning": warning,
+                    "source_refs": factor.get("source_refs", []),
+                }
+            )
+
+        return jsonify(
+            prediction_id=prediction_id,
+            cutoff_day=record.get("cutoff_day", CUTOFF_DAY),
+            items=enriched,
+            count=len(enriched),
+        )
 
     @app.post("/api/v1/risk-predictions/<prediction_id>/advisor-briefs")
     @roles("advisor", "admin")

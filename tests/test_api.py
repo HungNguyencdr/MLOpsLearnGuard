@@ -266,6 +266,53 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(search_res.json["total"], 0)
         self.assertEqual(len(search_res.json["items"]), 0)
 
+        # Sorting test
+        sort_res = self.client.get(
+            "/api/v1/cohorts/AAA|2014J/predictions/summary?sort_by=risk_score&sort_dir=asc",
+            headers=self.advisor,
+        )
+        self.assertEqual(sort_res.status_code, 200)
+        self.assertEqual(sort_res.json["total"], 1)
+
+        # Invalid sort rejected with 422
+        invalid_sort = self.client.get(
+            "/api/v1/cohorts/AAA|2014J/predictions/summary?sort_by=hacked",
+            headers=self.advisor,
+        )
+        self.assertEqual(invalid_sort.status_code, 422)
+
+    def test_enriched_evidence_and_actor_identity(self):
+        # Enriched evidence endpoint
+        evidence_res = self.client.get(
+            "/api/v1/risk-predictions/pred-1/evidence",
+            headers=self.advisor,
+        )
+        self.assertEqual(evidence_res.status_code, 200)
+        data = evidence_res.json
+        self.assertIn("items", data)
+        self.assertEqual(len(data["items"]), 1)
+        item = data["items"][0]
+        self.assertEqual(item["feature"], "vle_total_clicks")
+        self.assertEqual(item["source_table"], "studentVle + vle")
+        self.assertEqual(item["unit"], "lượt")
+        self.assertEqual(item["risk_direction"], "increases_risk")
+
+        # Custom actor header propagation in audit
+        headers = {
+            "Authorization": "Bearer advisor-test",
+            "X-Actor-ID": "advisor-specific-123",
+            "X-Actor-Role": "advisor",
+        }
+        res = self.client.post(
+            "/api/v1/risk-predictions/pred-1/case-decisions",
+            json={"disposition": "monitor", "reason": "test actor audit"},
+            headers=headers,
+        )
+        self.assertEqual(res.status_code, 201)
+        audit_events = self.client.get("/api/v1/audit-events", headers=self.admin).json["items"]
+        latest = audit_events[0]
+        self.assertEqual(latest["actor_id"], "advisor-specific-123")
+
 
 if __name__ == "__main__":
     unittest.main()

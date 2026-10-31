@@ -10,12 +10,16 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import tempfile
 import time
 from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
+
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 from learnguard.contracts import (
     CUTOFF_DAY,
@@ -153,7 +157,11 @@ def test_clean_db_lifecycle() -> None:
 def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -> None:
     log_step("2. Live Backend API End-to-End Workflow")
     base = base_url.rstrip("/")
-    headers_advisor = {"Authorization": f"Bearer {advisor_token}"}
+    headers_advisor = {
+        "Authorization": f"Bearer {advisor_token}",
+        "X-Actor-ID": "advisor-e2e-suite",
+        "X-Actor-Role": "advisor",
+    }
     headers_admin = {"Authorization": f"Bearer {admin_token}"}
 
     # 2.1 Health check
@@ -179,7 +187,7 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     target_cohort = cohorts[0]["cohort_id"]
     print(f"  Selected target cohort: {target_cohort}")
 
-    # 2.4 Query Predictions & Summary
+    # 2.4 Query Predictions & Summary with Sorting
     res = requests.get(
         f"{base}/api/v1/cohorts/{target_cohort}/predictions",
         headers=headers_advisor,
@@ -189,26 +197,54 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     raw_data = res.json()
     assert_true(raw_data.get("count", 0) > 0, f"Raw predictions count={raw_data.get('count')}")
 
+    # Test sorting by risk_score desc
     res = requests.get(
-        f"{base}/api/v1/cohorts/{target_cohort}/predictions/summary?page=1&page_size=10",
+        f"{base}/api/v1/cohorts/{target_cohort}/predictions/summary?page=1&page_size=10&sort_by=risk_score&sort_dir=desc",
         headers=headers_advisor,
         timeout=10,
     )
-    assert_true(res.status_code == 200, f"GET predictions summary for {target_cohort} -> 200 OK")
+    assert_true(res.status_code == 200, f"GET predictions sorted by risk_score desc -> 200 OK")
     data = res.json()
     items = data["items"]
     assert_true(len(items) > 0, f"Retrieved {len(items)} predictions, total={data['total']}")
 
-    target_pred = items[0]
-    pred_id = target_pred["prediction_id"]
-    print(f"  Target prediction ID: {pred_id}, risk_score={target_pred.get('risk_score')}")
+    # Test sorting by id_student asc
+    res_sorted_id = requests.get(
+        f"{base}/api/v1/cohorts/{target_cohort}/predictions/summary?page=1&page_size=10&sort_by=id_student&sort_dir=asc",
+        headers=headers_advisor,
+        timeout=10,
+    )
+    assert_true(res_sorted_id.status_code == 200, f"GET predictions sorted by id_student asc -> 200 OK")
+    items_id = res_sorted_id.json()["items"]
+    assert_true(len(items_id) > 0, "Retrieved predictions with id_student asc sort")
 
-    # 2.5 Query Single Prediction Detail & Risk Factors
+    # Test invalid sort rejection
+    res_bad_sort = requests.get(
+        f"{base}/api/v1/cohorts/{target_cohort}/predictions/summary?sort_by=malicious",
+        headers=headers_advisor,
+        timeout=10,
+    )
+    assert_true(res_bad_sort.status_code == 422, "Invalid sort_by rejected with 422 Unprocessable Entity")
+
+    unreviewed = [p for p in items if not p.get("has_brief")]
+    target_pred = unreviewed[0] if unreviewed else items[0]
+    pred_id = target_pred["prediction_id"]
+    print(f"  Target prediction ID: {pred_id}, risk_score={target_pred.get('risk_score')}, has_brief={target_pred.get('has_brief')}")
+
+    # 2.5 Query Single Prediction Detail & Enriched Risk Factors
     res = requests.get(f"{base}/api/v1/risk-predictions/{pred_id}", headers=headers_advisor, timeout=5)
     assert_true(res.status_code == 200, "GET prediction detail -> 200 OK")
     pred_detail = res.json()
     assert_true(pred_detail["cutoff_day"] == CUTOFF_DAY, f"Cutoff day is verified to be {CUTOFF_DAY}")
     assert_true("risk_factors" in pred_detail, "Risk factors list present in response")
+
+    # Test enriched evidence endpoint
+    res_ev = requests.get(f"{base}/api/v1/risk-predictions/{pred_id}/evidence", headers=headers_advisor, timeout=5)
+    assert_true(res_ev.status_code == 200, "GET /api/v1/risk-predictions/{pred_id}/evidence -> 200 OK")
+    ev_data = res_ev.json()
+    assert_true("items" in ev_data and len(ev_data["items"]) > 0, "Enriched evidence returned non-empty list")
+    first_ev = ev_data["items"][0]
+    assert_true("source_table" in first_ev and "unit" in first_ev, f"Evidence enriched: table={first_ev.get('source_table')}, unit={first_ev.get('unit')}")
 
     # 2.6 Brief Generation & Fallback
     res = requests.post(f"{base}/api/v1/risk-predictions/{pred_id}/advisor-briefs", headers=headers_advisor, timeout=10)
@@ -233,11 +269,12 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     assert_true(res.status_code == 409, "Review with stale version correctly rejected with 409 Conflict")
 
     # 2.8 Review Brief (Edit & Approve)
+    revised_content = "Khuyến nghị liên hệ trực tiếp sinh viên trước tuần 4 (E2E Verified)."
     edit_review = {
         "base_version": current_version,
         "decision": "edit",
         "reason": "Advisor added personalized guidance",
-        "edited_text": "Khuyến nghị liên hệ trực tiếp sinh viên trước tuần 4.",
+        "edited_text": revised_content,
     }
     res = requests.post(
         f"{base}/api/v1/advisor-briefs/{brief_id}/reviews",
@@ -247,12 +284,13 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     )
     assert_true(res.status_code == 201, "Submitted 'edit' review -> 201 Created")
 
-    # Refresh brief to get new version
+    # Refresh brief to get new version and verify revised_text
     res = requests.get(f"{base}/api/v1/risk-predictions/{pred_id}/advisor-briefs", headers=headers_advisor, timeout=5)
     assert_true(res.status_code == 200, "Refreshed brief -> 200 OK")
     refreshed = res.json()
     new_version = refreshed["version"]
     assert_true(new_version == current_version + 1, f"Brief version incremented to {new_version}")
+    assert_true(refreshed.get("revised_text") == revised_content, "Verified revised_text is stored and returned")
 
     approve_review = {
         "base_version": new_version,
@@ -358,6 +396,12 @@ def test_nextjs_frontend_routes(web_url: str) -> None:
     # 3.4 Proxy /api/predictions/[id]
     res = requests.get(f"{base}/api/predictions/{target_pred_id}", timeout=5)
     assert_true(res.status_code == 200, f"GET /api/predictions/{target_pred_id} (Next.js Proxy) -> 200 OK")
+
+    # 3.5 Proxy /api/predictions/[id]/evidence
+    res = requests.get(f"{base}/api/predictions/{target_pred_id}/evidence", timeout=5)
+    assert_true(res.status_code == 200, f"GET /api/predictions/{target_pred_id}/evidence (Next.js Proxy) -> 200 OK")
+    ev_items = res.json().get("items", [])
+    assert_true(len(ev_items) > 0, f"Next.js evidence proxy returned {len(ev_items)} enriched items")
 
     # 3.5 Check Students page
     res = requests.get(f"{base}/students", timeout=5)

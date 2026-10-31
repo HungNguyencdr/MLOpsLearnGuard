@@ -4,7 +4,7 @@ import React, { useMemo } from "react";
 import { useCohort } from "@/context/CohortContext";
 
 export const CohortSelector: React.FC = () => {
-  const { cohorts, selectedCohortId, setSelectedCohortId, loading } = useCohort();
+  const { cohorts, selectedCohortId, setSelectedCohortId, loading, error, refreshCohorts } = useCohort();
 
   // Extract unique modules
   const modules = useMemo(() => {
@@ -40,6 +40,22 @@ export const CohortSelector: React.FC = () => {
       setSelectedCohortId(target);
     }
   };
+
+  if (error && cohorts.length === 0) {
+    return (
+      <div className="cohort-selector" style={{ alignItems: "center", gap: "8px" }}>
+        <span style={{ fontSize: "12px", color: "var(--red)" }}>Lỗi kết nối</span>
+        <button
+          type="button"
+          className="secondary"
+          style={{ fontSize: "12px", padding: "4px 8px" }}
+          onClick={() => void refreshCohorts()}
+        >
+          Thử lại
+        </button>
+      </div>
+    );
+  }
 
   if (loading && cohorts.length === 0) {
     return (

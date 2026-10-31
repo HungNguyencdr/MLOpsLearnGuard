@@ -269,11 +269,25 @@ def list_predictions_summary(
     risk_only: bool = False,
     search: str | None = None,
     status: str | None = None,
+    sort_by: str = "risk_score",
+    sort_dir: str = "desc",
 ) -> dict:
     if page < 1 or not 1 <= page_size <= 100:
         raise ValueError("page must be >= 1 and page_size must be 1..100")
     if status and status not in {"READY", "INSUFFICIENT_DATA", "PREDICTION_FAILED"}:
         raise ValueError("invalid prediction status")
+
+    valid_sorts = {
+        "risk_score": "json_extract(r.payload_json, '$.risk_score')",
+        "id_student": "json_extract(r.payload_json, '$.student_key.id_student')",
+    }
+    if sort_by not in valid_sorts:
+        raise ValueError("invalid sort_by; allowed: risk_score, id_student")
+    norm_dir = sort_dir.lower()
+    if norm_dir not in {"asc", "desc"}:
+        raise ValueError("invalid sort_dir; allowed: asc, desc")
+    direction = "ASC" if norm_dir == "asc" else "DESC"
+    order_clause = f"{valid_sorts[sort_by]} {direction}, r.prediction_id ASC"
 
     where = ["r.cohort_id=?"]
     params: list = [cohort_id]
@@ -303,8 +317,7 @@ def list_predictions_summary(
             FROM risk_predictions r
             LEFT JOIN advisor_briefs b ON b.prediction_id=r.prediction_id
             WHERE {predicate}
-            ORDER BY json_extract(r.payload_json, '$.risk_score') DESC,
-                     r.prediction_id ASC LIMIT ? OFFSET ?""",
+            ORDER BY {order_clause} LIMIT ? OFFSET ?""",
         [*params, page_size, (page - 1) * page_size],
     ).fetchall()
     items = []

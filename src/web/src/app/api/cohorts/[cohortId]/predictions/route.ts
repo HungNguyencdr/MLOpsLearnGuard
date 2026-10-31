@@ -17,11 +17,15 @@ export async function GET(
     const riskOnly = searchParams.get("risk_only") || "false";
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status") || "";
+    const sortBy = searchParams.get("sort_by") || "risk_score";
+    const sortDir = searchParams.get("sort_dir") || "desc";
 
     const query = new URLSearchParams({
       page,
       page_size: pageSize,
       risk_only: riskOnly,
+      sort_by: sortBy,
+      sort_dir: sortDir,
     });
     if (search) query.set("search", search);
     if (status) query.set("status", status);
