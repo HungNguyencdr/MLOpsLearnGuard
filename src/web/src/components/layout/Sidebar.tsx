@@ -58,7 +58,13 @@ export const Sidebar: React.FC = () => {
           <div className="avatar">CV</div>
           <div>
             <b>Cố vấn học tập</b>
-            <span>Phiên demo nội bộ</span>
+            <span>
+              {currentCohort?.is_demo
+                ? "Dữ liệu thử nghiệm (Demo)"
+                : currentCohort
+                ? `Học phần: ${currentCohort.cohort_id}`
+                : "Môi trường Cố vấn"}
+            </span>
           </div>
         </div>
       </div>

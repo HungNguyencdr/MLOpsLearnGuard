@@ -9,7 +9,14 @@ export interface RiskFactor {
   observed_value: number | string | null;
   shap_value: number;
   evidence_id: string;
-  source_refs: string[];
+  source_refs?: string[];
+  feature_name_vi?: string;
+  source_table?: string;
+  observation_window?: string;
+  aggregation?: string;
+  unit?: string;
+  temporal_leakage_warning?: string | null;
+  risk_direction?: "increases_risk" | "decreases_risk";
 }
 
 export interface RiskPrediction {
@@ -71,6 +78,14 @@ export interface CohortInfo {
   model_version: string;
 }
 
+export interface AdvisorReview {
+  decision: "approve" | "edit" | "reject";
+  edited_text?: string | null;
+  actor_id?: string;
+  reason?: string;
+  created_at?: string;
+}
+
 export interface AdvisorBrief {
   brief_id: string;
   prediction_id: string;
@@ -81,7 +96,7 @@ export interface AdvisorBrief {
   uncertainties: string[];
   suggested_support_options: string[];
   generation_method: string;
-  latest_review?: { decision: "approve" | "edit" | "reject"; created_at?: string } | null;
+  latest_review?: AdvisorReview | null;
   revised_text?: string | null;
 }
 

@@ -10,7 +10,7 @@ import { errorMessage, requestJson } from "@/lib/client";
 import type { CohortSummaryResponse } from "@/lib/types";
 
 export function OverviewDashboard() {
-  const { selectedCohortId, currentCohort, loading: cohortsLoading } = useCohort();
+  const { selectedCohortId, currentCohort, loading: cohortsLoading, error: cohortError, refreshCohorts } = useCohort();
   const [data, setData] = useState<CohortSummaryResponse | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -32,8 +32,14 @@ export function OverviewDashboard() {
   return <main>
     <header className="page-head"><div><div className="eyebrow">CỐ VẤN HỌC TẬP</div><h1>Tổng quan học tập</h1><p>Ưu tiên hồ sơ cần xem xét theo dữ liệu đến hết ngày 27.</p></div><CohortSelector /></header>
     <div className="notice"><strong>Dữ liệu chốt tại cuối ngày 27.</strong><span>Dự báo là tín hiệu hỗ trợ, không phải kết luận về sinh viên.</span>{currentCohort?.is_demo && <span className="demo-label">SYNTHETIC DEMO</span>}</div>
+    {cohortError && (
+      <div className="fallback-note" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span><b>Lỗi kết nối máy chủ:</b> {cohortError}</span>
+        <button type="button" className="secondary" onClick={() => void refreshCohorts()}>Thử lại</button>
+      </div>
+    )}
     {error && <div className="fallback-note" role="alert">{error}</div>}
-    {!cohortsLoading && !selectedCohortId && <div className="fallback-note" role="status">Chưa có cohort để hiển thị. Kiểm tra kết nối backend hoặc nhập dữ liệu.</div>}
+    {!cohortsLoading && !cohortError && !selectedCohortId && <div className="fallback-note" role="status">Chưa có cohort để hiển thị. Vui lòng nạp dữ liệu hoặc kiểm tra trạng thái hệ thống.</div>}
     <section className="metrics" aria-label="Số liệu cohort">
       <MetricCard label="Hồ sơ trong cohort" value={isLoading ? "…" : stats?.total ?? 0} note="Theo học phần và kỳ học đã chọn" tone="blue" icon="users" />
       <MetricCard label="Vượt ngưỡng rủi ro" value={isLoading ? "…" : stats?.high_risk_count ?? 0} note="Cần cố vấn xem xét bằng chứng" tone="amber" icon="alert" />
