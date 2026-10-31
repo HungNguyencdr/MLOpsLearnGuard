@@ -166,14 +166,18 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
 
     # 2.1 Health check
     res = requests.get(f"{base}/health", timeout=5)
-    assert_true(res.status_code == 200, f"GET /health -> 200 (database status={res.json().get('database')})")
+    assert_true(
+        res.status_code == 200, f"GET /health -> 200 (database status={res.json().get('database')})"
+    )
 
     # 2.2 Auth Guard & RBAC
     res = requests.get(f"{base}/api/v1/cohorts", timeout=5)
     assert_true(res.status_code == 401, "GET /api/v1/cohorts without token -> 401 Unauthorized")
 
     res = requests.get(f"{base}/api/v1/audit-events", headers=headers_advisor, timeout=5)
-    assert_true(res.status_code == 403, "GET /api/v1/audit-events with advisor token -> 403 Forbidden")
+    assert_true(
+        res.status_code == 403, "GET /api/v1/audit-events with advisor token -> 403 Forbidden"
+    )
 
     res = requests.get(f"{base}/api/v1/audit-events", headers=headers_admin, timeout=5)
     assert_true(res.status_code == 200, "GET /api/v1/audit-events with admin token -> 200 OK")
@@ -203,7 +207,7 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
         headers=headers_advisor,
         timeout=10,
     )
-    assert_true(res.status_code == 200, f"GET predictions sorted by risk_score desc -> 200 OK")
+    assert_true(res.status_code == 200, "GET predictions sorted by risk_score desc -> 200 OK")
     data = res.json()
     items = data["items"]
     assert_true(len(items) > 0, f"Retrieved {len(items)} predictions, total={data['total']}")
@@ -214,7 +218,9 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
         headers=headers_advisor,
         timeout=10,
     )
-    assert_true(res_sorted_id.status_code == 200, f"GET predictions sorted by id_student asc -> 200 OK")
+    assert_true(
+        res_sorted_id.status_code == 200, "GET predictions sorted by id_student asc -> 200 OK"
+    )
     items_id = res_sorted_id.json()["items"]
     assert_true(len(items_id) > 0, "Retrieved predictions with id_student asc sort")
 
@@ -224,31 +230,56 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
         headers=headers_advisor,
         timeout=10,
     )
-    assert_true(res_bad_sort.status_code == 422, "Invalid sort_by rejected with 422 Unprocessable Entity")
+    assert_true(
+        res_bad_sort.status_code == 422, "Invalid sort_by rejected with 422 Unprocessable Entity"
+    )
 
     unreviewed = [p for p in items if not p.get("has_brief")]
     target_pred = unreviewed[0] if unreviewed else items[0]
     pred_id = target_pred["prediction_id"]
-    print(f"  Target prediction ID: {pred_id}, risk_score={target_pred.get('risk_score')}, has_brief={target_pred.get('has_brief')}")
+    print(
+        f"  Target prediction ID: {pred_id}, risk_score={target_pred.get('risk_score')}, has_brief={target_pred.get('has_brief')}"
+    )
 
     # 2.5 Query Single Prediction Detail & Enriched Risk Factors
-    res = requests.get(f"{base}/api/v1/risk-predictions/{pred_id}", headers=headers_advisor, timeout=5)
+    res = requests.get(
+        f"{base}/api/v1/risk-predictions/{pred_id}", headers=headers_advisor, timeout=5
+    )
     assert_true(res.status_code == 200, "GET prediction detail -> 200 OK")
     pred_detail = res.json()
-    assert_true(pred_detail["cutoff_day"] == CUTOFF_DAY, f"Cutoff day is verified to be {CUTOFF_DAY}")
+    assert_true(
+        pred_detail["cutoff_day"] == CUTOFF_DAY, f"Cutoff day is verified to be {CUTOFF_DAY}"
+    )
     assert_true("risk_factors" in pred_detail, "Risk factors list present in response")
 
     # Test enriched evidence endpoint
-    res_ev = requests.get(f"{base}/api/v1/risk-predictions/{pred_id}/evidence", headers=headers_advisor, timeout=5)
-    assert_true(res_ev.status_code == 200, "GET /api/v1/risk-predictions/{pred_id}/evidence -> 200 OK")
+    res_ev = requests.get(
+        f"{base}/api/v1/risk-predictions/{pred_id}/evidence", headers=headers_advisor, timeout=5
+    )
+    assert_true(
+        res_ev.status_code == 200, "GET /api/v1/risk-predictions/{pred_id}/evidence -> 200 OK"
+    )
     ev_data = res_ev.json()
-    assert_true("items" in ev_data and len(ev_data["items"]) > 0, "Enriched evidence returned non-empty list")
+    assert_true(
+        "items" in ev_data and len(ev_data["items"]) > 0,
+        "Enriched evidence returned non-empty list",
+    )
     first_ev = ev_data["items"][0]
-    assert_true("source_table" in first_ev and "unit" in first_ev, f"Evidence enriched: table={first_ev.get('source_table')}, unit={first_ev.get('unit')}")
+    assert_true(
+        "source_table" in first_ev and "unit" in first_ev,
+        f"Evidence enriched: table={first_ev.get('source_table')}, unit={first_ev.get('unit')}",
+    )
 
     # 2.6 Brief Generation & Fallback
-    res = requests.post(f"{base}/api/v1/risk-predictions/{pred_id}/advisor-briefs", headers=headers_advisor, timeout=10)
-    assert_true(res.status_code in {200, 201}, f"Generate advisor brief -> {res.status_code} ({res.json().get('status')})")
+    res = requests.post(
+        f"{base}/api/v1/risk-predictions/{pred_id}/advisor-briefs",
+        headers=headers_advisor,
+        timeout=10,
+    )
+    assert_true(
+        res.status_code in {200, 201},
+        f"Generate advisor brief -> {res.status_code} ({res.json().get('status')})",
+    )
     brief = res.json()
     brief_id = brief["brief_id"]
     current_version = brief["version"]
@@ -266,7 +297,9 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
         headers=headers_advisor,
         timeout=5,
     )
-    assert_true(res.status_code == 409, "Review with stale version correctly rejected with 409 Conflict")
+    assert_true(
+        res.status_code == 409, "Review with stale version correctly rejected with 409 Conflict"
+    )
 
     # 2.8 Review Brief (Edit & Approve)
     revised_content = "Khuyến nghị liên hệ trực tiếp sinh viên trước tuần 4 (E2E Verified)."
@@ -285,12 +318,19 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     assert_true(res.status_code == 201, "Submitted 'edit' review -> 201 Created")
 
     # Refresh brief to get new version and verify revised_text
-    res = requests.get(f"{base}/api/v1/risk-predictions/{pred_id}/advisor-briefs", headers=headers_advisor, timeout=5)
+    res = requests.get(
+        f"{base}/api/v1/risk-predictions/{pred_id}/advisor-briefs",
+        headers=headers_advisor,
+        timeout=5,
+    )
     assert_true(res.status_code == 200, "Refreshed brief -> 200 OK")
     refreshed = res.json()
     new_version = refreshed["version"]
     assert_true(new_version == current_version + 1, f"Brief version incremented to {new_version}")
-    assert_true(refreshed.get("revised_text") == revised_content, "Verified revised_text is stored and returned")
+    assert_true(
+        refreshed.get("revised_text") == revised_content,
+        "Verified revised_text is stored and returned",
+    )
 
     approve_review = {
         "base_version": new_version,
@@ -347,10 +387,17 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     assert_true(res.status_code == 201, "Added follow-up note to intervention -> 201 Created")
 
     # Verify interventions list
-    res = requests.get(f"{base}/api/v1/risk-predictions/{pred_id}/interventions", headers=headers_advisor, timeout=5)
+    res = requests.get(
+        f"{base}/api/v1/risk-predictions/{pred_id}/interventions",
+        headers=headers_advisor,
+        timeout=5,
+    )
     assert_true(res.status_code == 200, "List interventions -> 200 OK")
     all_ints = res.json()["items"]
-    assert_true(any(i["intervention_id"] == intervention_id for i in all_ints), "Verified created intervention is in list")
+    assert_true(
+        any(i["intervention_id"] == intervention_id for i in all_ints),
+        "Verified created intervention is in list",
+    )
 
     # 2.11 Audit Log Verification (Admin)
     res = requests.get(f"{base}/api/v1/audit-events", headers=headers_admin, timeout=5)
@@ -358,7 +405,12 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     events = res.json()["items"]
     actions = {e["action"] for e in events}
     print(f"  Audit log contains {len(events)} events. Actions present: {sorted(actions)}")
-    for expected_action in ["brief.reviewed", "case.decided", "intervention.created", "follow_up.created"]:
+    for expected_action in [
+        "brief.reviewed",
+        "case.decided",
+        "intervention.created",
+        "follow_up.created",
+    ]:
         assert_true(expected_action in actions, f"Audit trail recorded action '{expected_action}'")
 
     # 2.12 Metrics Verification (Admin)
@@ -386,8 +438,13 @@ def test_nextjs_frontend_routes(web_url: str) -> None:
     target_cohort = cohorts[0]["cohort_id"]
 
     # 3.3 Proxy /api/cohorts/[cohortId]/predictions
-    res = requests.get(f"{base}/api/cohorts/{target_cohort}/predictions?page=1&page_size=5", timeout=5)
-    assert_true(res.status_code == 200, f"GET /api/cohorts/{target_cohort}/predictions (Next.js Proxy) -> 200 OK")
+    res = requests.get(
+        f"{base}/api/cohorts/{target_cohort}/predictions?page=1&page_size=5", timeout=5
+    )
+    assert_true(
+        res.status_code == 200,
+        f"GET /api/cohorts/{target_cohort}/predictions (Next.js Proxy) -> 200 OK",
+    )
     predictions = res.json().get("items", [])
     assert_true(len(predictions) > 0, f"Retrieved {len(predictions)} predictions via Next.js proxy")
 
@@ -395,13 +452,20 @@ def test_nextjs_frontend_routes(web_url: str) -> None:
 
     # 3.4 Proxy /api/predictions/[id]
     res = requests.get(f"{base}/api/predictions/{target_pred_id}", timeout=5)
-    assert_true(res.status_code == 200, f"GET /api/predictions/{target_pred_id} (Next.js Proxy) -> 200 OK")
+    assert_true(
+        res.status_code == 200, f"GET /api/predictions/{target_pred_id} (Next.js Proxy) -> 200 OK"
+    )
 
     # 3.5 Proxy /api/predictions/[id]/evidence
     res = requests.get(f"{base}/api/predictions/{target_pred_id}/evidence", timeout=5)
-    assert_true(res.status_code == 200, f"GET /api/predictions/{target_pred_id}/evidence (Next.js Proxy) -> 200 OK")
+    assert_true(
+        res.status_code == 200,
+        f"GET /api/predictions/{target_pred_id}/evidence (Next.js Proxy) -> 200 OK",
+    )
     ev_items = res.json().get("items", [])
-    assert_true(len(ev_items) > 0, f"Next.js evidence proxy returned {len(ev_items)} enriched items")
+    assert_true(
+        len(ev_items) > 0, f"Next.js evidence proxy returned {len(ev_items)} enriched items"
+    )
 
     # 3.5 Check Students page
     res = requests.get(f"{base}/students", timeout=5)

@@ -192,13 +192,19 @@ def create_app(config: dict | None = None) -> Flask:
                 source_table = "studentVle + vle"
                 window = "Ngày 0 đến ngày 27"
                 agg = "Tổng hợp tương tác VLE trong 28 ngày đầu"
-                unit = "lượt" if "clicks" in feature or "click_" in feature else ("ngày" if "days" in feature else "tài nguyên")
+                unit = (
+                    "lượt"
+                    if "clicks" in feature or "click_" in feature
+                    else ("ngày" if "days" in feature else "tài nguyên")
+                )
                 warning = None
             elif feature.startswith("assess_"):
                 source_table = "studentAssessment + assessments"
                 window = "Bài nộp ngày 0 đến ngày 27"
                 agg = "Điểm và hạn nộp bài tập có date_submitted <= 27"
-                unit = "điểm" if "score" in feature else ("bài" if "count" in feature else "ngày trễ")
+                unit = (
+                    "điểm" if "score" in feature else ("bài" if "count" in feature else "ngày trễ")
+                )
                 warning = "OULAD không ghi nhận ngày công bố điểm; điểm này có thể công bố sau ngày 27 (nguy cơ temporal leakage)."
             elif feature == "date_registration":
                 source_table = "studentRegistration"
@@ -210,7 +216,11 @@ def create_app(config: dict | None = None) -> Flask:
                 source_table = "studentInfo"
                 window = "Hồ sơ nhập học ban đầu"
                 agg = "Thông tin nhân khẩu học và học vấn"
-                unit = "tín chỉ" if feature == "studied_credits" else ("lần" if feature == "num_of_prev_attempts" else "")
+                unit = (
+                    "tín chỉ"
+                    if feature == "studied_credits"
+                    else ("lần" if feature == "num_of_prev_attempts" else "")
+                )
                 warning = None
 
             enriched.append(
