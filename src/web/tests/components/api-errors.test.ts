@@ -3,6 +3,13 @@ import { backendFetch } from "../../src/lib/api";
 import { requestJson } from "../../src/lib/client";
 import { jsonResponse } from "../fixtures/learnguard";
 
+vi.mock("server-only", () => ({}));
+
+vi.mock("@/auth", () => ({
+  assertSameOrigin: vi.fn(),
+  backendAccessToken: vi.fn(async () => "test-token"),
+}));
+
 afterEach(() => vi.useRealTimers());
 
 describe("API error boundary", () => {

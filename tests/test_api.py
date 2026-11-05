@@ -25,6 +25,8 @@ class ApiTests(unittest.TestCase):
         self.app = create_app(
             {
                 "TESTING": True,
+                "ENVIRONMENT": "development",
+                "AUTH_MODE": "token",
                 "DB_PATH": str(self.db_path),
                 "ADMIN_TOKEN": "admin-test",
                 "ADVISOR_TOKEN": "advisor-test",
@@ -70,6 +72,8 @@ class ApiTests(unittest.TestCase):
             self.client.get("/api/v1/audit-events", headers=self.advisor).status_code, 403
         )
         self.assertEqual(self.client.get(path, headers=self.advisor).json["risk_score"], 0.7)
+        invalid_scheme = self.client.get(path, headers={"Authorization": "advisor-test"})
+        self.assertEqual(invalid_scheme.status_code, 401)
         create = self.client.post(path + "/advisor-briefs", headers=self.advisor)
         self.assertEqual(create.status_code, 201)
         brief = create.json
@@ -224,6 +228,20 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM prediction_runs").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM risk_predictions").fetchone()[0], 1)
 
+    def test_idempotency_key_cannot_silently_switch_dataset(self):
+        first_manifest = {
+            "model_version": "model-idem-v1",
+            "feature_schema_version": FEATURE_SCHEMA_VERSION,
+            "inference_dataset_sha256": "a" * 64,
+        }
+        with connect(self.db_path) as db:
+            self.assertTrue(
+                insert_predictions(db, [], first_manifest, "run-idem", "manual-key", "req-1")
+            )
+        second_manifest = {**first_manifest, "inference_dataset_sha256": "b" * 64}
+        with self.assertRaisesRegex(ValueError, "different dataset"), connect(self.db_path) as db:
+            insert_predictions(db, [], second_manifest, "run-idem-2", "manual-key", "req-2")
+
     def test_database_incident_and_recovery(self):
         original = self.app.config["DB_PATH"]
         self.app.config["DB_PATH"] = str(Path(self.temp.name) / "missing-directory" / "db.sqlite")
@@ -304,11 +322,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(item["unit"], "lượt")
         self.assertEqual(item["risk_direction"], "increases_risk")
 
-        # Custom actor header propagation in audit
+        # Client supplied role/actor headers cannot override token identity or role.
         headers = {
             "Authorization": "Bearer advisor-test",
             "X-Actor-ID": "advisor-specific-123",
-            "X-Actor-Role": "advisor",
+            "X-Actor-Role": "admin",
         }
         res = self.client.post(
             "/api/v1/risk-predictions/pred-1/case-decisions",
@@ -318,7 +336,92 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(res.status_code, 201)
         audit_events = self.client.get("/api/v1/audit-events", headers=self.admin).json["items"]
         latest = audit_events[0]
-        self.assertEqual(latest["actor_id"], "advisor-specific-123")
+        self.assertEqual(latest["actor_id"], "shared-advisor-credential")
+        self.assertEqual(latest["actor_role"], "advisor")
+        self.assertEqual(self.client.get("/api/v1/audit-events", headers=headers).status_code, 403)
+
+    def test_production_requires_distinct_strong_tokens(self):
+        with self.assertRaisesRegex(RuntimeError, "only in local/development"):
+            create_app(
+                {
+                    "TESTING": False,
+                    "ENVIRONMENT": "production",
+                    "AUTH_MODE": "token",
+                    "DB_PATH": str(self.db_path),
+                    "ADMIN_TOKEN": "a" * 40,
+                    "ADVISOR_TOKEN": "b" * 40,
+                }
+            )
+        with self.assertRaisesRegex(RuntimeError, "at least 32 characters"):
+            create_app(
+                {
+                    "TESTING": False,
+                    "ENVIRONMENT": "development",
+                    "AUTH_MODE": "token",
+                    "DB_PATH": str(self.db_path),
+                    "ADMIN_TOKEN": "change-me-admin",
+                    "ADVISOR_TOKEN": "advisor-short",
+                }
+            )
+        strong = "a" * 40
+        with self.assertRaisesRegex(RuntimeError, "must be different"):
+            create_app(
+                {
+                    "TESTING": False,
+                    "ENVIRONMENT": "development",
+                    "AUTH_MODE": "token",
+                    "DB_PATH": str(self.db_path),
+                    "ADMIN_TOKEN": strong,
+                    "ADVISOR_TOKEN": strong,
+                }
+            )
+
+    def test_schema_errors_missing_records_and_repeat_policy(self):
+        missing = self.client.get("/api/v1/risk-predictions/absent", headers=self.advisor)
+        self.assertEqual(missing.status_code, 404)
+        self.assertIn("request_id", missing.json)
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/cohorts/AAA|2014J/predictions/summary?page=invalid",
+                headers=self.advisor,
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/risk-predictions/pred-1/case-decisions",
+                json={"disposition": "monitor", "reason": "ok", "unexpected": True},
+                headers=self.advisor,
+            ).status_code,
+            422,
+        )
+        first = self.client.post(
+            "/api/v1/risk-predictions/pred-1/case-decisions",
+            json={"disposition": "intervene", "reason": "review", "action_owner": "advisor"},
+            headers=self.advisor,
+        )
+        second = self.client.post(
+            "/api/v1/risk-predictions/pred-1/case-decisions",
+            json={"disposition": "intervene", "reason": "review", "action_owner": "advisor"},
+            headers=self.advisor,
+        )
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+        self.assertNotEqual(first.json["decision_id"], second.json["decision_id"])
+        intervention_url = f"/api/v1/case-decisions/{first.json['decision_id']}/interventions"
+        created = self.client.post(
+            intervention_url,
+            json={"action": "Office hours", "owner": "advisor"},
+            headers=self.advisor,
+        )
+        repeated = self.client.post(
+            intervention_url,
+            json={"action": "Office hours", "owner": "advisor"},
+            headers=self.advisor,
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(repeated.status_code, 201)
+        self.assertNotEqual(created.json["intervention_id"], repeated.json["intervention_id"])
 
 
 if __name__ == "__main__":

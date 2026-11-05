@@ -53,23 +53,52 @@ def validate_snapshots(frame: pd.DataFrame, with_target: bool = False) -> None:
         raise ValueError("snapshot has no rows")
 
 
-def model_manifest(name: str, dataset_sha256: str) -> dict:
+def model_manifest(
+    name: str,
+    dataset_sha256: str,
+    data_manifest: dict | None = None,
+    data_manifest_sha256: str | None = None,
+) -> dict:
+    """Describe an inference run: artifact, snapshot CSV and source dataset.
+
+    ``dataset_sha256`` is the checksum of the feature CSV used for inference.
+    The source OULAD dataset (hash, version, import time) comes from the data
+    manifest written by ``prepare`` when it is available and verified.
+    """
     registry = pretrained_manifest()
     if name not in registry["models"]:
         raise ValueError(f"unknown model: {name}")
     entry = registry["models"][name]
+    source = data_manifest or {}
     return {
         "model_version": f"notebook-{name}-{entry['sha256'][:12]}",
         "model_kind": name,
         "artifact": entry["file"],
         "artifact_sha256": entry["sha256"],
         "dataset_sha256": dataset_sha256,
+        "inference_dataset_sha256": dataset_sha256,
+        "dataset_sha256_semantics": "SHA-256 of the feature snapshot CSV used for this inference run",
+        "training_dataset_sha256": registry.get("training_dataset_sha256"),
+        "source_notebook": registry.get("source_notebook"),
+        "source_notebook_sha256": registry.get("source_notebook_sha256"),
         "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "features": list(FEATURES),
         "cutoff_day": CUTOFF_DAY,
         "threshold": registry["thresholds"][name],
-        "threshold_source": "notebook validation F1, cell 10",
-        "assessment_score_availability_verified": False,
+        "threshold_source": registry.get("threshold_source"),
+        "assessment_score_availability_verified": registry.get(
+            "assessment_score_availability_verified", False
+        ),
+        "source_dataset_version": source.get("source_dataset_version"),
+        "source_dataset_sha256": source.get("source_dataset_sha256")
+        or source.get("source_fingerprint"),
+        "source_imported_at": source.get("source_imported_at"),
+        "source_storage": source.get("source_storage"),
+        "source_content_verified": source.get("source_content_verified", False),
+        "source_fingerprint": source.get("source_fingerprint"),
+        "data_manifest_sha256": data_manifest_sha256,
+        "source_manifest_verified": data_manifest is not None,
+        "raw_source_files": source.get("files", {}),
         "notebook": "scripts/ouladdataminer.ipynb",
     }
 

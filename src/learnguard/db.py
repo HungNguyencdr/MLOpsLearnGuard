@@ -1,8 +1,9 @@
-"""SQLite store. Mutations and their audit events share one transaction."""
+"""SQLite/PostgreSQL store compatibility layer; writes and audit share a transaction."""
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -11,6 +12,157 @@ from uuid import uuid4
 
 from .contracts import AdvisorBrief, RiskPrediction
 
+POSTGRES_PREFIXES = ("postgres://", "postgresql://", "postgresql+psycopg://")
+EXPECTED_POSTGRES_REVISION = "0002_dataset_traceability"
+
+
+class _HybridRow:
+    """Small compatibility wrapper for SQLite and SQLAlchemy row access."""
+
+    def __init__(self, row):
+        # psycopg decodes JSONB as Python containers while SQLite returns JSON
+        # text. Keep the repository's existing JSON decoding contract stable.
+        self._mapping = {
+            key: json.dumps(value) if isinstance(value, (dict, list)) else value
+            for key, value in row._mapping.items()
+        }
+        self._values = tuple(self._mapping.values())
+
+    def __getitem__(self, key):
+        return self._values[key] if isinstance(key, int) else self._mapping[key]
+
+    def __iter__(self):
+        return iter(self._mapping)
+
+    def __len__(self):
+        return len(self._mapping)
+
+    def keys(self):
+        return self._mapping.keys()
+
+
+class _PostgresResult:
+    def __init__(self, result):
+        self._result = result
+        self.rowcount = result.rowcount
+
+    def fetchone(self):
+        row = self._result.fetchone()
+        return _HybridRow(row) if row is not None else None
+
+    def fetchall(self):
+        return [_HybridRow(row) for row in self._result.fetchall()]
+
+
+class _PostgresConnection:
+    def __init__(self, connection):
+        self._connection = connection
+
+    @staticmethod
+    def _sql_and_params(sql, params):
+        # Translate SQLite qmark binds while preserving quoted strings,
+        # identifiers, and SQL comments.
+        pieces = []
+        index = 0
+        i = 0
+        quote = None
+        while i < len(sql):
+            char = sql[i]
+            if quote:
+                pieces.append(char)
+                if char == quote:
+                    if i + 1 < len(sql) and sql[i + 1] == quote:
+                        pieces.append(sql[i + 1])
+                        i += 1
+                    else:
+                        quote = None
+                elif char == "\\" and quote == "'" and i + 1 < len(sql):
+                    pieces.append(sql[i + 1])
+                    i += 1
+            elif char in ("'", '"', "`"):
+                quote = char
+                pieces.append(char)
+            elif sql.startswith("--", i):
+                end = sql.find("\n", i)
+                if end < 0:
+                    pieces.append(sql[i:])
+                    break
+                pieces.append(sql[i : end + 1])
+                i = end
+            elif sql.startswith("/*", i):
+                end = sql.find("*/", i + 2)
+                end = len(sql) - 2 if end < 0 else end
+                pieces.append(sql[i : end + 2])
+                i = end + 1
+            elif char == "?":
+                pieces.append(f":p{index}")
+                index += 1
+            else:
+                pieces.append(char)
+            i += 1
+        sql = "".join(pieces)
+        bind_values = {f"p{i}": value for i, value in enumerate(params or ())}
+        ignore_conflicts = bool(
+            re.search(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", sql, flags=re.IGNORECASE)
+        )
+        sql = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", sql, flags=re.IGNORECASE)
+        if ignore_conflicts and "ON CONFLICT" not in sql.upper():
+            sql = sql.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+        json_paths = {
+            "$.student_key.id_student": "student_key,id_student",
+            "$.predicted_label": "predicted_label",
+            "$.risk_score": "risk_score",
+        }
+        for path, pg_path in json_paths.items():
+            sql = sql.replace(
+                f"json_extract(payload_json, '{path}')",
+                f"payload_json::jsonb #>> '{{{pg_path}}}'",
+            )
+            sql = sql.replace(
+                f"json_extract(r.payload_json, '{path}')",
+                f"r.payload_json::jsonb #>> '{{{pg_path}}}'",
+            )
+        sql = re.sub(
+            r"r\.payload_json::jsonb #>> '(\{risk_score\})'",
+            r"(r.payload_json::jsonb #>> '\1')::double precision",
+            sql,
+        )
+        sql = re.sub(
+            r"(?<!r\.)payload_json::jsonb #>> '(\{risk_score\})'",
+            r"(payload_json::jsonb #>> '\1')::double precision",
+            sql,
+        )
+        sql = re.sub(
+            r"r\.payload_json::jsonb #>> '(\{predicted_label\})'",
+            r"(r.payload_json::jsonb #>> '\1')::integer",
+            sql,
+        )
+        sql = re.sub(
+            r"(?<!r\.)payload_json::jsonb #>> '(\{predicted_label\})'",
+            r"(payload_json::jsonb #>> '\1')::integer",
+            sql,
+        )
+        return sql, bind_values
+
+    def execute(self, sql, params=()):
+        from sqlalchemy import text
+        from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
+
+        converted, values = self._sql_and_params(sql, params)
+        try:
+            return _PostgresResult(self._connection.execute(text(converted), values))
+        except IntegrityError as exc:
+            raise sqlite3.IntegrityError(str(exc.orig)) from exc
+        except OperationalError as exc:
+            raise sqlite3.OperationalError(str(exc.orig)) from exc
+        except SQLAlchemyError as exc:
+            raise sqlite3.DatabaseError(str(exc.orig or exc)) from exc
+
+
+def _postgres_url(value: str) -> bool:
+    return value.startswith(POSTGRES_PREFIXES)
+
+
 SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS model_versions (
@@ -18,11 +170,13 @@ CREATE TABLE IF NOT EXISTS model_versions (
 );
 CREATE TABLE IF NOT EXISTS feature_snapshots (
   snapshot_id TEXT PRIMARY KEY, student_key_json TEXT NOT NULL, cutoff_day INTEGER NOT NULL,
-  schema_version TEXT NOT NULL, features_json TEXT NOT NULL
+  schema_version TEXT NOT NULL, features_json TEXT NOT NULL, dataset_version TEXT
 );
 CREATE TABLE IF NOT EXISTS prediction_runs (
   run_id TEXT PRIMARY KEY, idempotency_key TEXT UNIQUE NOT NULL, model_version TEXT NOT NULL,
-  created_at TEXT NOT NULL, record_count INTEGER NOT NULL
+  created_at TEXT NOT NULL, record_count INTEGER NOT NULL, dataset_sha256 TEXT,
+  dataset_version TEXT, source_dataset_sha256 TEXT, feature_schema_version TEXT,
+  cutoff_day INTEGER
 );
 CREATE TABLE IF NOT EXISTS risk_predictions (
   prediction_id TEXT PRIMARY KEY, run_id TEXT, cohort_id TEXT NOT NULL,
@@ -63,7 +217,8 @@ CREATE TABLE IF NOT EXISTS audit_events (
   event_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, actor_id TEXT NOT NULL,
   actor_role TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL, previous_status TEXT, new_status TEXT,
-  model_version TEXT, prompt_version TEXT, request_id TEXT NOT NULL
+  model_version TEXT, prompt_version TEXT, request_id TEXT NOT NULL,
+  guidelines_version TEXT
 );
 CREATE TABLE IF NOT EXISTS assistant_threads (
   thread_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_role TEXT NOT NULL DEFAULT 'advisor',
@@ -87,6 +242,13 @@ CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_events
 BEGIN SELECT RAISE(ABORT, 'audit is append only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_events
 BEGIN SELECT RAISE(ABORT, 'audit is append only'); END;
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oidc_users (
+  subject TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
 """
 
 
@@ -96,6 +258,24 @@ def utc_now() -> str:
 
 @contextmanager
 def connect(path: str | Path):
+    path = str(path)
+    if _postgres_url(path):
+        from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
+
+        url = path.replace("postgres://", "postgresql+psycopg://", 1).replace(
+            "postgresql://", "postgresql+psycopg://", 1
+        )
+        engine = _engine(url)
+        try:
+            with engine.begin() as connection:
+                yield _PostgresConnection(connection)
+        except IntegrityError as exc:
+            raise sqlite3.IntegrityError(str(exc.orig)) from exc
+        except OperationalError as exc:
+            raise sqlite3.OperationalError(str(exc.orig)) from exc
+        except SQLAlchemyError as exc:
+            raise sqlite3.DatabaseError(str(exc.orig or exc)) from exc
+        return
     connection = sqlite3.connect(str(path))
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys=ON")
@@ -109,9 +289,98 @@ def connect(path: str | Path):
         connection.close()
 
 
+_ENGINES = {}
+
+
+def _engine(url):
+    from sqlalchemy import create_engine
+
+    if url not in _ENGINES:
+        _ENGINES[url] = create_engine(url, pool_pre_ping=True, future=True)
+    return _ENGINES[url]
+
+
 def init_db(path: str | Path) -> None:
+    if _postgres_url(str(path)):
+        from sqlalchemy import inspect
+
+        engine = _engine(
+            str(path)
+            .replace("postgres://", "postgresql+psycopg://", 1)
+            .replace("postgresql://", "postgresql+psycopg://", 1)
+        )
+        tables = set(inspect(engine).get_table_names())
+        if "alembic_version" not in tables or "risk_predictions" not in tables:
+            raise RuntimeError("PostgreSQL schema is not migrated; run `learnguard migrate` first")
+        from sqlalchemy import text
+
+        with engine.connect() as connection:
+            revision = connection.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalar_one_or_none()
+        if revision != EXPECTED_POSTGRES_REVISION:
+            raise RuntimeError(
+                "PostgreSQL migration revision is not supported; "
+                "run `learnguard migrate` before starting the API"
+            )
+        return
     with connect(path) as db:
         db.executescript(SCHEMA)
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (1, utc_now()),
+        )
+        columns = {row[1] for row in db.execute("PRAGMA table_info(prediction_runs)")}
+        if "dataset_sha256" not in columns:
+            db.execute("ALTER TABLE prediction_runs ADD COLUMN dataset_sha256 TEXT")
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (2, utc_now()),
+        )
+        audit_columns = {row[1] for row in db.execute("PRAGMA table_info(audit_events)")}
+        if "guidelines_version" not in audit_columns:
+            db.execute("ALTER TABLE audit_events ADD COLUMN guidelines_version TEXT")
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (3, utc_now()),
+        )
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (4, utc_now()),
+        )
+        for column, column_type in (
+            ("dataset_version", "TEXT"),
+            ("source_dataset_sha256", "TEXT"),
+            ("feature_schema_version", "TEXT"),
+            ("cutoff_day", "INTEGER"),
+        ):
+            if column not in columns:
+                db.execute(f"ALTER TABLE prediction_runs ADD COLUMN {column} {column_type}")
+        snapshot_columns = {row[1] for row in db.execute("PRAGMA table_info(feature_snapshots)")}
+        if "dataset_version" not in snapshot_columns:
+            db.execute("ALTER TABLE feature_snapshots ADD COLUMN dataset_version TEXT")
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (5, utc_now()),
+        )
+
+
+def oidc_subject_is_active(db, subject: str) -> bool:
+    row = db.execute("SELECT active FROM oidc_users WHERE subject=?", (subject,)).fetchone()
+    return bool(row and row[0])
+
+
+def oidc_subject_status(db, subject: str) -> bool | None:
+    row = db.execute("SELECT active FROM oidc_users WHERE subject=?", (subject,)).fetchone()
+    return bool(row[0]) if row else None
+
+
+def set_oidc_subject_active(db, subject: str, active: bool) -> None:
+    db.execute(
+        "INSERT INTO oidc_users(subject, active, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(subject) DO UPDATE SET active=excluded.active, updated_at=excluded.updated_at",
+        (subject, bool(active), utc_now()),
+    )
 
 
 def audit(
@@ -127,9 +396,14 @@ def audit(
     new_status: str | None = None,
     model_version: str | None = None,
     prompt_version: str | None = None,
+    guidelines_version: str | None = None,
 ) -> None:
     db.execute(
-        """INSERT INTO audit_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO audit_events (
+          event_id, timestamp, actor_id, actor_role, action, entity_type, entity_id,
+          previous_status, new_status, model_version, prompt_version, request_id,
+          guidelines_version
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             str(uuid4()),
             utc_now(),
@@ -143,6 +417,7 @@ def audit(
             model_version,
             prompt_version,
             request_id,
+            guidelines_version,
         ),
     )
 
@@ -155,18 +430,92 @@ def insert_predictions(
     idempotency_key: str,
     request_id: str,
     snapshots: dict[str, dict] | None = None,
+    started_at: str | None = None,
 ) -> bool:
-    if db.execute(
-        "SELECT 1 FROM prediction_runs WHERE idempotency_key=?", (idempotency_key,)
-    ).fetchone():
+    dataset_sha256 = manifest.get("inference_dataset_sha256", manifest.get("dataset_sha256"))
+    source_dataset_sha256 = manifest.get("source_dataset_sha256") or manifest.get(
+        "source_fingerprint"
+    )
+    dataset_version = manifest.get("source_dataset_version")
+    feature_schema_version = manifest.get("feature_schema_version")
+    cutoff_day = manifest.get("cutoff_day")
+    existing_run = db.execute(
+        "SELECT model_version, dataset_sha256, dataset_version, source_dataset_sha256 "
+        "FROM prediction_runs WHERE idempotency_key=?",
+        (idempotency_key,),
+    ).fetchone()
+    if existing_run:
+        existing_sha = existing_run["dataset_sha256"]
+        if existing_run["model_version"] != manifest["model_version"]:
+            raise ValueError("idempotency key was already used with a different model")
+        if dataset_sha256 and existing_sha and existing_sha != dataset_sha256:
+            raise ValueError("idempotency key was already used with a different dataset")
+        if dataset_version and existing_run["dataset_version"] not in (None, dataset_version):
+            raise ValueError("idempotency key was already used with a different dataset version")
+        if source_dataset_sha256 and existing_run["source_dataset_sha256"] not in (
+            None,
+            source_dataset_sha256,
+        ):
+            raise ValueError("idempotency key was already used with different source dataset files")
+        if dataset_sha256 and not existing_sha:
+            default_key = f"{manifest['model_version']}:{dataset_sha256}"
+            if idempotency_key != default_key:
+                raise ValueError(
+                    "existing run has no dataset checksum; choose a new idempotency key"
+                )
         return False
+    if dataset_sha256 and feature_schema_version:
+        # Same model, snapshot CSV and feature schema: a different idempotency
+        # key must not import the same predictions a second time.
+        duplicate = db.execute(
+            "SELECT run_id FROM prediction_runs WHERE model_version=? "
+            "AND dataset_sha256=? AND feature_schema_version=? AND record_count > 0 "
+            "ORDER BY created_at DESC, run_id DESC LIMIT 1",
+            (manifest["model_version"], dataset_sha256, feature_schema_version),
+        ).fetchone()
+        if duplicate:
+            return False
+    model_metadata = {
+        key: value
+        for key, value in manifest.items()
+        if key
+        not in {
+            "dataset_sha256",
+            "inference_dataset_sha256",
+            "dataset_sha256_semantics",
+            "data_manifest_sha256",
+            "source_fingerprint",
+            "source_dataset_sha256",
+            "source_dataset_version",
+            "source_imported_at",
+            "source_storage",
+            "source_content_verified",
+            "raw_source_files",
+            "source_manifest_verified",
+            "run_started_at",
+        }
+    }
     db.execute(
         "INSERT OR IGNORE INTO model_versions VALUES (?, ?)",
-        (manifest["model_version"], json.dumps(manifest)),
+        (manifest["model_version"], json.dumps(model_metadata)),
     )
     db.execute(
-        "INSERT INTO prediction_runs VALUES (?, ?, ?, ?, ?)",
-        (run_id, idempotency_key, manifest["model_version"], utc_now(), len(predictions)),
+        "INSERT INTO prediction_runs "
+        "(run_id, idempotency_key, model_version, created_at, record_count, dataset_sha256, "
+        "dataset_version, source_dataset_sha256, feature_schema_version, cutoff_day) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            run_id,
+            idempotency_key,
+            manifest["model_version"],
+            started_at or utc_now(),
+            len(predictions),
+            dataset_sha256,
+            dataset_version,
+            source_dataset_sha256,
+            feature_schema_version,
+            cutoff_day,
+        ),
     )
     for prediction in predictions:
         data = prediction.to_dict()
@@ -174,7 +523,9 @@ def insert_predictions(
             f"{prediction.student_key.code_module}|{prediction.student_key.code_presentation}"
         )
         db.execute(
-            "INSERT OR IGNORE INTO feature_snapshots VALUES (?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO feature_snapshots"
+            "(snapshot_id, student_key_json, cutoff_day, schema_version, features_json, "
+            "dataset_version) VALUES (?, ?, ?, ?, ?, ?)",
             (
                 prediction.feature_snapshot_id,
                 json.dumps(data["student_key"]),
@@ -183,6 +534,7 @@ def insert_predictions(
                 json.dumps(
                     (snapshots or {}).get(prediction.feature_snapshot_id, {}), allow_nan=False
                 ),
+                dataset_version,
             ),
         )
         db.execute(
@@ -195,7 +547,7 @@ def insert_predictions(
                 prediction.model_version,
                 prediction.status,
                 json.dumps(data, allow_nan=False),
-                int(prediction.is_demo),
+                bool(prediction.is_demo),
             ),
         )
         for factor in prediction.risk_factors:
@@ -231,7 +583,7 @@ def get_prediction(db, prediction_id: str) -> dict | None:
 def _active_notebook_run(db) -> str | None:
     row = db.execute(
         "SELECT run_id FROM prediction_runs WHERE model_version LIKE 'notebook-%' "
-        "ORDER BY created_at DESC, rowid DESC LIMIT 1"
+        "ORDER BY created_at DESC, run_id DESC LIMIT 1"
     ).fetchone()
     return row[0] if row else None
 
@@ -254,10 +606,11 @@ def list_cohorts(db) -> list[dict]:
     active_run = _active_notebook_run(db)
     rows = db.execute(
         """SELECT cohort_id, COUNT(*) AS total_count,
-                  SUM(status='READY') AS ready_count,
+                  SUM(CASE WHEN status='READY' THEN 1 ELSE 0 END) AS ready_count,
                   SUM(CASE WHEN json_extract(payload_json, '$.predicted_label')=1
                            THEN 1 ELSE 0 END) AS high_risk_count,
-                  MAX(is_demo) AS is_demo, MAX(model_version) AS model_version
+                  (SUM(CASE WHEN is_demo THEN 1 ELSE 0 END) > 0) AS is_demo,
+                  MAX(model_version) AS model_version
            FROM risk_predictions"""
         + (" WHERE run_id=?" if active_run else "")
         + " GROUP BY cohort_id ORDER BY cohort_id",
@@ -331,7 +684,7 @@ def list_predictions_summary(
                    b.status AS brief_status,
                    (SELECT c.disposition FROM case_decisions c
                     WHERE c.prediction_id=r.prediction_id
-                    ORDER BY c.created_at DESC, c.rowid DESC LIMIT 1) AS latest_case_disposition
+                    ORDER BY c.created_at DESC, c.decision_id DESC LIMIT 1) AS latest_case_disposition
             FROM risk_predictions r
             LEFT JOIN advisor_briefs b ON b.prediction_id=r.prediction_id
             WHERE {predicate}
@@ -364,12 +717,13 @@ def list_predictions_summary(
         )
 
     stats_row = db.execute(
-        """SELECT COUNT(*) AS total, SUM(status='READY') AS ready_count,
+        """SELECT COUNT(*) AS total,
+                  SUM(CASE WHEN status='READY' THEN 1 ELSE 0 END) AS ready_count,
                   SUM(CASE WHEN json_extract(payload_json, '$.predicted_label')=1
                            THEN 1 ELSE 0 END) AS high_risk_count,
-                  SUM(status='INSUFFICIENT_DATA') AS insufficient_data_count,
-                  SUM(status='PREDICTION_FAILED') AS failed_count,
-                  MAX(is_demo) AS is_demo
+                  SUM(CASE WHEN status='INSUFFICIENT_DATA' THEN 1 ELSE 0 END) AS insufficient_data_count,
+                  SUM(CASE WHEN status='PREDICTION_FAILED' THEN 1 ELSE 0 END) AS failed_count,
+                  (SUM(CASE WHEN is_demo THEN 1 ELSE 0 END) > 0) AS is_demo
            FROM risk_predictions WHERE cohort_id=?"""
         + (" AND run_id=?" if active_run else ""),
         (cohort_id, active_run) if active_run else (cohort_id,),
@@ -405,12 +759,12 @@ def get_brief(db, prediction_id: str) -> dict | None:
     brief["version"] = row["version"]
     review = db.execute(
         "SELECT decision, edited_text, actor_id, created_at FROM advisor_reviews "
-        "WHERE brief_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        "WHERE brief_id=? ORDER BY created_at DESC, review_id DESC LIMIT 1",
         (brief["brief_id"],),
     ).fetchone()
     revision = db.execute(
         "SELECT edited_text FROM advisor_reviews WHERE brief_id=? AND edited_text IS NOT NULL "
-        "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        "ORDER BY created_at DESC, review_id DESC LIMIT 1",
         (brief["brief_id"],),
     ).fetchone()
     brief["latest_review"] = dict(review) if review else None
@@ -442,6 +796,7 @@ def insert_brief(
         new_status=brief.status,
         model_version=model_version,
         prompt_version=brief.prompt_version,
+        guidelines_version=brief.guidelines_version,
     )
 
 

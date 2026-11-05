@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import sqlite3
@@ -29,8 +30,12 @@ from .db import (
     list_cohorts,
     list_predictions,
     list_predictions_summary,
+    oidc_subject_is_active,
+    oidc_subject_status,
+    set_oidc_subject_active,
     utc_now,
 )
+from .oidc import InvalidAccessToken, verify_access_token
 
 
 class MalformedJSON(ValueError):
@@ -41,33 +46,97 @@ def create_app(config: dict | None = None) -> Flask:
     load_dotenv()
     app = Flask(__name__)
     app.config.update(
-        DB_PATH=os.getenv("LEARNGUARD_DB", "learnguard.db"),
-        ADMIN_TOKEN=os.getenv("LEARNGUARD_ADMIN_TOKEN", "change-me-admin"),
-        ADVISOR_TOKEN=os.getenv("LEARNGUARD_ADVISOR_TOKEN", "change-me-advisor"),
+        DB_PATH=os.getenv("LEARNGUARD_DATABASE_URL") or os.getenv("LEARNGUARD_DB", "learnguard.db"),
+        AUTH_MODE=os.getenv("LEARNGUARD_AUTH_MODE", "token"),
+        ENVIRONMENT=os.getenv("LEARNGUARD_ENV", "production"),
+        ADMIN_TOKEN=os.getenv("LEARNGUARD_ADMIN_TOKEN"),
+        ADVISOR_TOKEN=os.getenv("LEARNGUARD_ADVISOR_TOKEN"),
+        OIDC_ISSUER=os.getenv("LEARNGUARD_OIDC_ISSUER"),
+        OIDC_AUDIENCE=os.getenv("LEARNGUARD_OIDC_AUDIENCE"),
+        OIDC_JWKS_URL=os.getenv("LEARNGUARD_OIDC_JWKS_URL"),
+        OIDC_ROLES_CLAIM=os.getenv("LEARNGUARD_OIDC_ROLES_CLAIM", "roles"),
+        OIDC_ADVISOR_ROLE=os.getenv("LEARNGUARD_OIDC_ADVISOR_ROLE", "advisor"),
+        OIDC_ADMIN_ROLE=os.getenv("LEARNGUARD_OIDC_ADMIN_ROLE", "admin"),
     )
     if config:
         app.config.update(config)
+    auth_mode = app.config["AUTH_MODE"]
+    if auth_mode not in {"token", "oidc"}:
+        raise RuntimeError("LEARNGUARD_AUTH_MODE must be token or oidc")
+    if (
+        auth_mode == "token"
+        and not app.config.get("TESTING")
+        and app.config["ENVIRONMENT"] not in {"local", "development", "test"}
+    ):
+        raise RuntimeError("shared bearer tokens are allowed only in local/development")
+    if auth_mode == "oidc" and not all(
+        app.config.get(key) for key in ("OIDC_ISSUER", "OIDC_AUDIENCE", "OIDC_JWKS_URL")
+    ):
+        raise RuntimeError("OIDC issuer, audience and JWKS URL are required")
+    if auth_mode == "token" and not app.config.get("TESTING"):
+        admin_token = app.config.get("ADMIN_TOKEN")
+        advisor_token = app.config.get("ADVISOR_TOKEN")
+        valid_tokens = all(
+            isinstance(token, str) and len(token) >= 32 for token in (admin_token, advisor_token)
+        )
+        if not valid_tokens:
+            raise RuntimeError(
+                "Set unique LEARNGUARD_ADMIN_TOKEN and LEARNGUARD_ADVISOR_TOKEN values "
+                "of at least 32 characters"
+            )
+        if hmac.compare_digest(admin_token, advisor_token):
+            raise RuntimeError("Admin and advisor tokens must be different")
     init_db(app.config["DB_PATH"])
 
     @app.before_request
     def identify():
         g.started_at = time.perf_counter()
-        g.request_id = request.headers.get("X-Request-ID") or uuid4().hex
-        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
-        custom_actor = request.headers.get("X-Actor-ID", "").strip()
-        custom_role = request.headers.get("X-Actor-Role", "").strip()
-        if token and token == app.config["ADMIN_TOKEN"]:
-            g.actor_id = custom_actor or "local-admin"
-            g.actor_role = custom_role if custom_role == "admin" else "admin"
-        elif token and token == app.config["ADVISOR_TOKEN"]:
-            g.actor_id = custom_actor or "local-advisor"
-            g.actor_role = custom_role if custom_role in {"advisor", "admin"} else "advisor"
-        else:
-            g.actor_id, g.actor_role = "anonymous", "anonymous"
+        supplied_request_id = request.headers.get("X-Request-ID", "")
+        valid_request_id = 1 <= len(supplied_request_id) <= 128 and all(
+            char.isalnum() or char in "-_" for char in supplied_request_id
+        )
+        g.request_id = supplied_request_id if valid_request_id else uuid4().hex
+        g.auth_status = "anonymous"
+        authorization = request.headers.get("Authorization", "")
+        scheme, separator, token = authorization.partition(" ")
+        token = token.strip() if separator and scheme.lower() == "bearer" else ""
+        g.actor_id, g.actor_role = "anonymous", "anonymous"
+        if not token:
+            return
+        if app.config["AUTH_MODE"] == "token":
+            if hmac.compare_digest(token, app.config["ADMIN_TOKEN"] or ""):
+                g.actor_id, g.actor_role = "shared-admin-credential", "admin"
+            elif hmac.compare_digest(token, app.config["ADVISOR_TOKEN"] or ""):
+                g.actor_id, g.actor_role = "shared-advisor-credential", "advisor"
+            return
+        try:
+            principal = verify_access_token(
+                token,
+                issuer=app.config["OIDC_ISSUER"],
+                audience=app.config["OIDC_AUDIENCE"],
+                jwks_url=app.config["OIDC_JWKS_URL"],
+                roles_claim=app.config["OIDC_ROLES_CLAIM"],
+                advisor_role=app.config["OIDC_ADVISOR_ROLE"],
+                admin_role=app.config["OIDC_ADMIN_ROLE"],
+            )
+        except InvalidAccessToken:
+            return
+        with connect(app.config["DB_PATH"]) as db:
+            if not oidc_subject_is_active(db, principal.subject):
+                g.auth_status = "inactive"
+                return
+        g.actor_id = principal.subject
+        g.actor_role = principal.role or "authenticated"
 
     @app.after_request
     def request_header(response):
         response.headers["X-Request-ID"] = g.request_id
+        if response.status_code >= 400 and response.is_json:
+            body = response.get_json(silent=True)
+            if isinstance(body, dict):
+                body.setdefault("request_id", g.request_id)
+                response.set_data(json.dumps(body))
+                response.mimetype = "application/json"
         app.logger.info(
             json.dumps(
                 {
@@ -88,6 +157,8 @@ def create_app(config: dict | None = None) -> Flask:
             @wraps(function)
             def wrapped(*args, **kwargs):
                 if g.actor_role == "anonymous":
+                    if g.auth_status == "inactive":
+                        return jsonify(error="account_disabled", request_id=g.request_id), 403
                     return jsonify(error="authentication_required", request_id=g.request_id), 401
                 if g.actor_role not in allowed:
                     return jsonify(error="forbidden", request_id=g.request_id), 403
@@ -98,6 +169,8 @@ def create_app(config: dict | None = None) -> Flask:
         return decorate
 
     def payload():
+        if not request.is_json:
+            raise MalformedJSON("Content-Type must be application/json")
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             raise MalformedJSON("JSON object required")
@@ -107,6 +180,11 @@ def create_app(config: dict | None = None) -> Flask:
         missing = [key for key in keys if key not in body]
         if missing:
             raise ValueError(f"missing fields: {', '.join(missing)}")
+
+    def only_fields(body: dict, *keys: str):
+        unknown = sorted(set(body) - set(keys))
+        if unknown:
+            raise ValueError(f"unknown fields: {', '.join(unknown)}")
 
     @app.errorhandler(ValueError)
     def invalid(error):
@@ -118,13 +196,27 @@ def create_app(config: dict | None = None) -> Flask:
     def malformed(error):
         return jsonify(error="malformed_json", detail=str(error), request_id=g.request_id), 400
 
+    @app.errorhandler(404)
+    def not_found(_error):
+        return jsonify(error="not_found", request_id=g.request_id), 404
+
+    @app.errorhandler(405)
+    def method_not_allowed(_error):
+        return jsonify(error="method_not_allowed", request_id=g.request_id), 405
+
     @app.errorhandler(sqlite3.Error)
-    def database_error(error):
-        app.logger.exception("database_error request_id=%s", g.request_id)
+    def database_error(_error):
+        # Database drivers may include SQL fragments or values in exceptions.
+        app.logger.error("database_error request_id=%s", g.request_id)
         return jsonify(error="database_unavailable", request_id=g.request_id), 503
 
+    @app.get("/live")
+    def live():
+        return jsonify(status="ok")
+
     @app.get("/health")
-    def health():
+    @app.get("/ready")
+    def readiness():
         try:
             with connect(app.config["DB_PATH"]) as db:
                 db.execute("SELECT 1 FROM risk_predictions LIMIT 1").fetchone()
@@ -139,6 +231,41 @@ def create_app(config: dict | None = None) -> Flask:
             items = list_cohorts(db)
         return jsonify(items=items, count=len(items))
 
+    @app.get("/api/v1/auth/whoami")
+    @roles("advisor", "admin")
+    def whoami():
+        return jsonify(subject=g.actor_id, role=g.actor_role)
+
+    @app.put("/api/v1/admin/oidc-users/<subject>")
+    @roles("admin")
+    def update_oidc_user(subject):
+        body = payload()
+        only_fields(body, "active")
+        required(body, "active")
+        if not isinstance(body["active"], bool):
+            raise TypeError("active must be a boolean")
+        if not subject or len(subject) > 255:
+            raise ValueError("invalid OIDC subject")
+        with connect(app.config["DB_PATH"]) as db:
+            previous = oidc_subject_status(db, subject)
+            set_oidc_subject_active(db, subject, body["active"])
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="oidc_user_status.updated",
+                entity_type="oidc_user",
+                entity_id=subject,
+                request_id=g.request_id,
+                previous_status="active"
+                if previous is True
+                else "inactive"
+                if previous is False
+                else "unprovisioned",
+                new_status="active" if body["active"] else "inactive",
+            )
+        return jsonify(subject=subject, active=body["active"]), 200
+
     @app.get("/api/v1/cohorts/<cohort_id>/predictions")
     @roles("advisor", "admin")
     def cohort_predictions(cohort_id):
@@ -149,9 +276,21 @@ def create_app(config: dict | None = None) -> Flask:
     @app.get("/api/v1/cohorts/<cohort_id>/predictions/summary")
     @roles("advisor", "admin")
     def cohort_predictions_summary(cohort_id):
-        page = request.args.get("page", 1, type=int)
-        page_size = request.args.get("page_size", 20, type=int)
-        risk_only = request.args.get("risk_only", "false").lower() in ("true", "1", "yes")
+        try:
+            page = int(request.args.get("page", "1"))
+            page_size = int(request.args.get("page_size", "20"))
+        except ValueError:
+            return jsonify(
+                error="invalid_parameter",
+                detail="page/page_size must be integers",
+                request_id=g.request_id,
+            ), 422
+        raw_risk_only = request.args.get("risk_only", "false").lower()
+        if raw_risk_only not in {"true", "false", "1", "0", "yes", "no"}:
+            return jsonify(
+                error="invalid_parameter", detail="invalid risk_only", request_id=g.request_id
+            ), 422
+        risk_only = raw_risk_only in ("true", "1", "yes")
         search = request.args.get("search", None, type=str)
         status = request.args.get("status", None, type=str)
         sort_by = request.args.get("sort_by", "risk_score", type=str)
@@ -262,10 +401,23 @@ def create_app(config: dict | None = None) -> Flask:
                 return jsonify(existing), 200
             if prediction["status"] != "READY":
                 raise ValueError("cannot generate brief from abstained/failed prediction")
-            brief = generate_brief(prediction, configured_provider())
-            insert_brief(
-                db, brief, g.request_id, g.actor_id, g.actor_role, prediction["model_version"]
-            )
+        # Do not hold a SQLite transaction or write lock during provider latency.
+        brief = generate_brief(prediction, configured_provider())
+        try:
+            with connect(app.config["DB_PATH"]) as db:
+                existing = get_brief(db, prediction_id)
+                if existing:
+                    return jsonify(existing), 200
+                insert_brief(
+                    db, brief, g.request_id, g.actor_id, g.actor_role, prediction["model_version"]
+                )
+        except sqlite3.IntegrityError:
+            # A concurrent request may have won the unique prediction_id race.
+            with connect(app.config["DB_PATH"]) as db:
+                existing = get_brief(db, prediction_id)
+            if existing:
+                return jsonify(existing), 200
+            raise
         return jsonify(brief.to_dict()), 201
 
     @app.get("/api/v1/risk-predictions/<prediction_id>/advisor-briefs")
@@ -279,10 +431,13 @@ def create_app(config: dict | None = None) -> Flask:
     @roles("advisor", "admin")
     def review_brief(brief_id):
         body = payload()
+        only_fields(body, "base_version", "decision", "reason", "edited_text")
         required(body, "base_version", "decision")
+        if isinstance(body["base_version"], bool) or not isinstance(body["base_version"], int):
+            raise TypeError("base_version must be an integer")
         review = AdvisorReview(
             brief_id=brief_id,
-            base_version=int(body["base_version"]),
+            base_version=body["base_version"],
             decision=body["decision"],
             actor_id=g.actor_id,
             reason=body.get("reason", ""),
@@ -299,11 +454,20 @@ def create_app(config: dict | None = None) -> Flask:
             if row["version"] != review.base_version:
                 return jsonify(error="stale_version", current_version=row["version"]), 409
             previous = db.execute(
-                "SELECT decision FROM advisor_reviews WHERE brief_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                "SELECT decision FROM advisor_reviews WHERE brief_id=? ORDER BY created_at DESC, review_id DESC LIMIT 1",
                 (brief_id,),
             ).fetchone()
             if previous and previous[0] in {"approve", "reject"}:
                 return jsonify(error="review_already_final"), 409
+            updated = db.execute(
+                "UPDATE advisor_briefs SET version=? WHERE brief_id=? AND version=?",
+                (review.base_version + 1, brief_id, review.base_version),
+            )
+            if updated.rowcount != 1:
+                current = db.execute(
+                    "SELECT version FROM advisor_briefs WHERE brief_id=?", (brief_id,)
+                ).fetchone()
+                return jsonify(error="stale_version", current_version=current[0]), 409
             review_id = f"review-{uuid4().hex[:20]}"
             db.execute(
                 "INSERT INTO advisor_reviews VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -318,10 +482,6 @@ def create_app(config: dict | None = None) -> Flask:
                     utc_now(),
                 ),
             )
-            db.execute(
-                "UPDATE advisor_briefs SET version=? WHERE brief_id=?",
-                (review.base_version + 1, brief_id),
-            )
             brief = json.loads(row["payload_json"])
             audit(
                 db,
@@ -334,6 +494,7 @@ def create_app(config: dict | None = None) -> Flask:
                 previous_status="pending" if not previous else previous[0],
                 new_status=review.decision,
                 prompt_version=brief["prompt_version"],
+                guidelines_version=brief.get("guidelines_version"),
             )
         return jsonify(
             review_id=review_id, decision=review.decision, version=review.base_version + 1
@@ -343,6 +504,7 @@ def create_app(config: dict | None = None) -> Flask:
     @roles("advisor", "admin")
     def case_decision(prediction_id):
         body = payload()
+        only_fields(body, "disposition", "reason", "action_owner", "follow_up_day")
         required(body, "disposition", "reason")
         decision = CaseDecision(
             prediction_id=prediction_id,
@@ -404,9 +566,12 @@ def create_app(config: dict | None = None) -> Flask:
     @roles("advisor", "admin")
     def create_intervention(decision_id):
         body = payload()
+        only_fields(body, "action", "owner")
         required(body, "action", "owner")
-        action = str(body["action"]).strip()
-        owner = str(body["owner"]).strip()
+        if not isinstance(body["action"], str) or not isinstance(body["owner"], str):
+            raise TypeError("action and owner must be strings")
+        action = body["action"].strip()
+        owner = body["owner"].strip()
         if not action or not owner:
             raise ValueError("action and owner required")
         with connect(app.config["DB_PATH"]) as db:
@@ -460,8 +625,11 @@ def create_app(config: dict | None = None) -> Flask:
     @roles("advisor", "admin")
     def create_follow_up(intervention_id):
         body = payload()
+        only_fields(body, "note")
         required(body, "note")
-        note = str(body["note"]).strip()
+        if not isinstance(body["note"], str):
+            raise TypeError("note must be a string")
+        note = body["note"].strip()
         if not note:
             raise ValueError("note required")
         with connect(app.config["DB_PATH"]) as db:
@@ -490,10 +658,26 @@ def create_app(config: dict | None = None) -> Flask:
     @roles("admin")
     def events():
         with connect(app.config["DB_PATH"]) as db:
+            try:
+                limit = int(request.args.get("limit", "100"))
+                offset = int(request.args.get("offset", "0"))
+            except ValueError:
+                return jsonify(
+                    error="invalid_parameter",
+                    detail="limit/offset must be integers",
+                    request_id=g.request_id,
+                ), 422
+            if not 1 <= limit <= 200 or offset < 0:
+                return jsonify(
+                    error="invalid_parameter",
+                    detail="limit must be 1..200 and offset >= 0",
+                    request_id=g.request_id,
+                ), 422
             rows = db.execute(
-                "SELECT * FROM audit_events ORDER BY timestamp DESC LIMIT 200"
+                "SELECT * FROM audit_events ORDER BY timestamp DESC, event_id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
             ).fetchall()
-        return jsonify(items=[dict(row) for row in rows])
+        return jsonify(items=[dict(row) for row in rows], limit=limit, offset=offset)
 
     @app.get("/api/v1/metrics")
     @roles("admin")
@@ -539,7 +723,7 @@ def create_app(config: dict | None = None) -> Flask:
         if student_id:
             row = db.execute(
                 "SELECT payload_json FROM risk_predictions WHERE json_extract(payload_json, '$.student_key.id_student') = ? "
-                "ORDER BY rowid DESC LIMIT 1",
+                "ORDER BY prediction_id DESC LIMIT 1",
                 (student_id,),
             ).fetchone()
             if row:

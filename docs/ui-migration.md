@@ -13,4 +13,4 @@ UI được tách theo luồng trong `src/web/src/components/`: `layout`, `overv
 
 Các màn Tổng quan và Sinh viên lấy cohort, tổng số, số vượt ngưỡng và hồ sơ từ API. Chi tiết dự báo lấy score, threshold và evidence của đúng bản ghi. Brief review, case decision, intervention và follow-up ghi về backend. Điểm và ngưỡng hiển thị theo phần trăm từ giá trị 0–1; bản ghi chưa `READY` không hiển thị điểm. Nhãn `SYNTHETIC DEMO` chỉ xuất hiện với dữ liệu demo.
 
-Màn Trợ lý AI ghi rõ trạng thái thử nghiệm vì chưa có API chat. Next.js giữ bearer token ở server. Token chung trong cấu hình hiện chỉ phù hợp demo local; cần xác thực người dùng và phân quyền theo cố vấn trước khi dùng với dữ liệu thật.
+Màn Trợ lý AI ghi rõ trạng thái thử nghiệm vì chưa có API chat. Next.js giữ bearer token ở server và không gửi token xuống trình duyệt. Các route handler hiện chuyển tiếp bằng advisor credential chung nhưng chưa xác thực người dùng cuối; Compose chỉ bind ra loopback. Trước khi mở cho nhiều người dùng hoặc mạng ngoài, cần OIDC/reverse proxy xác thực, truyền subject được xác minh và phân quyền theo cố vấn. Audit hiện xác định được role/credential, chưa xác định từng cố vấn.

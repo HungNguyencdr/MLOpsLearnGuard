@@ -7,6 +7,7 @@ to rule templates without crashing the pipeline.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
@@ -16,7 +17,7 @@ from uuid import uuid4
 
 import requests
 
-from .contracts import AdvisorBrief
+from .contracts import CUTOFF_DAY, FEATURES, AdvisorBrief
 
 PROMPT_VERSION = "advisor-v1"
 GUIDELINES_VERSION = "local-provisional-v1"
@@ -25,6 +26,42 @@ ALLOWED_OPTIONS = (
     "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp.",
 )
 UNCERTAINTY = "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+SAFE_CATEGORIES = {
+    "gender": {"F", "M"},
+    "region": {
+        "East Anglian Region",
+        "East Midlands Region",
+        "Ireland",
+        "London Region",
+        "North Region",
+        "North Western Region",
+        "Scotland",
+        "South East Region",
+        "South Region",
+        "South West Region",
+        "Wales",
+        "West Midlands Region",
+        "Yorkshire Region",
+    },
+    "highest_education": {
+        "A Level or Equivalent",
+        "HE Qualification",
+        "Lower Than A Level",
+        "No Formal quals",
+        "Post Graduate Qualification",
+    },
+    "imd_band": {f"{start}-{start + 10}%" for start in range(0, 100, 10)},
+    "age_band": {"0-35", "35-55", "55<"},
+    "disability": {"Y", "N"},
+}
+SAFE_CATEGORICAL_FEATURES = frozenset(SAFE_CATEGORIES)
+UNRECOGNIZED_CATEGORY = "giá trị danh mục không thuộc tập giá trị OULAD đã biết"
+SAFE_LIMITATIONS = {
+    "Thiếu feature số trong snapshot 33 cột.",
+    "Điểm bài tập trong OULAD chưa có thời điểm công bố; có nguy cơ temporal leakage.",
+    "SHAP mô tả đóng góp của model, không chứng minh nguyên nhân.",
+    "Dữ liệu giả để kiểm tra giao diện; không phải kết quả ML thật.",
+}
 
 SUPPORTED_PROVIDERS = frozenset({"none", "openai", "gemini", "claude", "opensource"})
 
@@ -37,7 +74,22 @@ DEFAULT_MODELS = {
 
 
 def observation_for(item: dict) -> str:
-    return f"{item['feature']} = {item['observed_value']} trong snapshot ngày 27."
+    feature = item["feature"]
+    value = item["observed_value"]
+    if feature in SAFE_CATEGORICAL_FEATURES:
+        value_text = (
+            value
+            if isinstance(value, str)
+            and (value in SAFE_CATEGORIES[feature] or value == "Thiếu dữ liệu")
+            else UNRECOGNIZED_CATEGORY
+        )
+    elif isinstance(value, bool):
+        value_text = "giá trị không hợp lệ"
+    elif isinstance(value, (int, float)) and math.isfinite(value):
+        value_text = str(value)
+    else:
+        value_text = "giá trị số không hợp lệ"
+    return f"{feature} = {value_text} trong snapshot ngày {CUTOFF_DAY}."
 
 
 def summary_for(context: dict) -> str:
@@ -48,30 +100,62 @@ def summary_for(context: dict) -> str:
 
 
 def context_from_prediction(prediction: dict) -> dict:
-    if prediction["status"] != "READY" or prediction["risk_score"] is None:
+    if (
+        prediction.get("status") != "READY"
+        or not isinstance(prediction.get("risk_score"), (int, float))
+        or not math.isfinite(prediction["risk_score"])
+        or not 0 <= prediction["risk_score"] <= 1
+        or prediction.get("cutoff_day") != CUTOFF_DAY
+        or not isinstance(prediction.get("model_version"), str)
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", prediction["model_version"])
+    ):
         raise ValueError("brief requires a completed prediction")
-    return {
-        "prediction_id": prediction["prediction_id"],
-        "cutoff_day": prediction["cutoff_day"],
-        "risk_score": prediction["risk_score"],
-        "model_version": prediction["model_version"],
-        "evidence": [
+    factors = prediction.get("risk_factors")
+    if not isinstance(factors, list):
+        raise TypeError("prediction evidence is invalid")
+    evidence = []
+    for item in factors:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("feature"), str)
+            or item["feature"] not in FEATURES
+            or not isinstance(item.get("evidence_id"), str)
+            or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", item["evidence_id"])
+            or not isinstance(item.get("shap_value"), (int, float))
+            or isinstance(item.get("shap_value"), bool)
+            or not math.isfinite(item["shap_value"])
+            or not isinstance(item.get("observed_value"), (str, int, float))
+            or isinstance(item.get("observed_value"), bool)
+        ):
+            raise ValueError("prediction evidence is invalid")
+        evidence.append(
             {
                 "evidence_id": item["evidence_id"],
                 "feature": item["feature"],
                 "observed_value": item["observed_value"],
                 "shap_value": item["shap_value"],
             }
-            for item in prediction["risk_factors"]
-        ],
-        "limitations": prediction["limitations"],
+        )
+    limitations = prediction.get("limitations", [])
+    if not isinstance(limitations, list) or not all(
+        isinstance(value, str) for value in limitations
+    ):
+        raise ValueError("prediction limitations are invalid")
+    limitations = [value for value in limitations if value in SAFE_LIMITATIONS]
+    return {
+        "prediction_id": prediction["prediction_id"],
+        "cutoff_day": prediction["cutoff_day"],
+        "risk_score": prediction["risk_score"],
+        "model_version": prediction["model_version"],
+        "evidence": evidence,
+        "limitations": limitations,
         "allowed_support_options": list(ALLOWED_OPTIONS),
     }
 
 
 def validate_candidate(candidate: dict, context: dict) -> None:
     required = {"summary", "observations", "uncertainties", "suggested_support_options"}
-    if not isinstance(candidate, dict) or not required.issubset(candidate):
+    if not isinstance(candidate, dict) or set(candidate) != required:
         raise ValueError("brief schema invalid")
     if not isinstance(candidate["summary"], str) or not candidate["summary"].strip():
         raise ValueError("empty summary")
@@ -83,13 +167,21 @@ def validate_candidate(candidate: dict, context: dict) -> None:
     if not isinstance(candidate["observations"], list):
         raise TypeError("observations must be list")
     for item in candidate["observations"]:
-        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"text", "evidence_refs"}
+            or not isinstance(item.get("text"), str)
+        ):
             raise TypeError("observation invalid")
         cited = item.get("evidence_refs")
         if not isinstance(cited, list) or len(cited) != 1 or cited[0] not in refs:
             raise ValueError("unsupported evidence reference")
         if item["text"] != observation_for(refs[cited[0]]):
             raise ValueError("observation does not match cited feature")
+    if len({item["evidence_refs"][0] for item in candidate["observations"]}) != len(
+        candidate["observations"]
+    ):
+        raise ValueError("duplicate evidence reference")
     for field in ("uncertainties", "suggested_support_options"):
         if not isinstance(candidate[field], list) or not all(
             isinstance(value, str) and value.strip() for value in candidate[field]
@@ -140,17 +232,18 @@ def generate_brief(
             candidate = provider(context)
             validate_candidate(candidate, context)
             validation_status = "passed"
-        except (
-            ValueError,
-            KeyError,
-            TypeError,
-            TimeoutError,
-            OSError,
-            json.JSONDecodeError,
-            requests.RequestException,
-        ):
+        except (TimeoutError, requests.Timeout):
             candidate = None
-            validation_status = "provider_error_or_invalid_output"
+            validation_status = "provider_timeout"
+        except requests.RequestException:
+            candidate = None
+            validation_status = "provider_request_error"
+        except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+            candidate = None
+            validation_status = "provider_invalid_output"
+        except OSError:
+            candidate = None
+            validation_status = getattr(provider, "validation_status", "provider_unavailable")
     fallback = candidate is None
     content = _fallback(context) if fallback else candidate
     return AdvisorBrief(
@@ -481,6 +574,18 @@ def configured_provider() -> Callable[[dict], dict] | None:
     provider = _provider_name()
     if provider == "none":
         return None
+    approved = (
+        os.getenv("LEARNGUARD_LLM_PROVIDER_APPROVED", "false").lower() == "true"
+        and os.getenv("LEARNGUARD_LLM_DATA_SHARING_APPROVED", "false").lower() == "true"
+        and os.getenv("LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION") == GUIDELINES_VERSION
+    )
+    if not approved:
+
+        def disabled(_: dict) -> dict:
+            raise OSError("LLM approvals are incomplete")
+
+        disabled.validation_status = "provider_disabled"
+        return disabled
 
     api_key, model, base_url = _resolve_credentials(provider)
     if provider != "opensource" and not api_key:

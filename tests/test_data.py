@@ -1,3 +1,5 @@
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,7 +60,7 @@ class DataTests(unittest.TestCase):
         }
 
     def test_notebook_features_and_cutoff(self):
-        output, quality = build_snapshots(self.frames())
+        output, quality = build_snapshots(self.frames(), "fixture-source")
         self.assertEqual(set(output.id_student), {1, 3})
         self.assertEqual(len(FEATURES), 33)
         self.assertEqual(set(FEATURES).issubset(output.columns), True)
@@ -76,12 +78,12 @@ class DataTests(unittest.TestCase):
 
     def test_future_events_do_not_change_features(self):
         frames = self.frames()
-        before, _ = build_snapshots(frames)
+        before, _ = build_snapshots(frames, "fixture-source")
         frames["studentVle"].loc[frames["studentVle"].date.eq(28), "sum_click"] = 100000
         frames["studentAssessment"].loc[
             frames["studentAssessment"].date_submitted.eq(28), "score"
         ] = 1
-        after, _ = build_snapshots(frames)
+        after, _ = build_snapshots(frames, "fixture-source")
         pd.testing.assert_frame_equal(before, after)
 
     def test_prepare_manifest(self):
@@ -95,6 +97,17 @@ class DataTests(unittest.TestCase):
             self.assertEqual(len(manifest["files"]), 6)
             csv, path = prepare(raw, Path(temp) / "processed")
             self.assertTrue(csv.is_file() and path.is_file())
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                manifest["output_sha256"], hashlib.sha256(csv.read_bytes()).hexdigest()
+            )
+            self.assertTrue(manifest["source_fingerprint"])
+            self.assertIn("no_assessment_history", manifest["quality"])
+
+    def test_snapshot_ids_change_with_raw_source_fingerprint(self):
+        first, _ = build_snapshots(self.frames(), source_fingerprint="source-v1")
+        second, _ = build_snapshots(self.frames(), source_fingerprint="source-v2")
+        self.assertTrue(set(first.snapshot_id).isdisjoint(set(second.snapshot_id)))
 
 
 if __name__ == "__main__":

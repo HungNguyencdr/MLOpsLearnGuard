@@ -15,7 +15,9 @@ def main() -> None:
     parser.add_argument("--cohort", default="DEMO|2026J")
     args = parser.parse_args()
     base = os.getenv("LEARNGUARD_API_URL", "http://127.0.0.1:5000").rstrip("/")
-    token = os.getenv("LEARNGUARD_API_TOKEN", "change-me-advisor")
+    token = os.getenv("LEARNGUARD_API_TOKEN") or os.getenv("LEARNGUARD_ADVISOR_TOKEN")
+    if not token:
+        parser.error("set LEARNGUARD_API_TOKEN to the configured advisor token")
     health = requests.get(f"{base}/health", timeout=10)
     health.raise_for_status()
     response = requests.get(

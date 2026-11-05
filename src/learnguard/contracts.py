@@ -210,10 +210,18 @@ class AdvisorReview:
     edited_text: str | None = None
 
     def __post_init__(self) -> None:
+        if isinstance(self.base_version, bool) or self.base_version < 1:
+            raise ValueError("base_version must be a positive integer")
         if self.decision not in {"approve", "edit", "reject"}:
             raise ValueError("invalid review decision")
-        if self.decision == "edit" and not self.edited_text:
+        if not isinstance(self.reason, str) or not self.reason.strip():
+            raise ValueError("reason required")
+        if self.decision == "edit" and (
+            not isinstance(self.edited_text, str) or not self.edited_text.strip()
+        ):
             raise ValueError("edit requires edited_text")
+        if self.edited_text is not None and not isinstance(self.edited_text, str):
+            raise ValueError("edited_text must be a string")
 
 
 @dataclass(frozen=True)
@@ -226,7 +234,15 @@ class CaseDecision:
     follow_up_day: str | None = None
 
     def __post_init__(self) -> None:
-        if self.disposition not in {"intervene", "monitor", "dismiss"} or not self.reason:
+        if self.disposition not in {"intervene", "monitor", "dismiss"}:
             raise ValueError("invalid case decision")
-        if self.disposition == "intervene" and not self.action_owner:
+        if not isinstance(self.reason, str) or not self.reason.strip():
+            raise ValueError("reason required")
+        if self.action_owner is not None and not isinstance(self.action_owner, str):
+            raise ValueError("action_owner must be a string")
+        if self.follow_up_day is not None and not isinstance(self.follow_up_day, str):
+            raise ValueError("follow_up_day must be a string")
+        if self.disposition == "intervene" and (
+            not isinstance(self.action_owner, str) or not self.action_owner.strip()
+        ):
             raise ValueError("intervention requires owner")

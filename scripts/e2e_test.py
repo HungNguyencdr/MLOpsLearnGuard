@@ -237,9 +237,8 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     unreviewed = [p for p in items if not p.get("has_brief")]
     target_pred = unreviewed[0] if unreviewed else items[0]
     pred_id = target_pred["prediction_id"]
-    print(
-        f"  Target prediction ID: {pred_id}, risk_score={target_pred.get('risk_score')}, has_brief={target_pred.get('has_brief')}"
-    )
+    # Do not emit identifiers or individual risk scores into test logs.
+    print("  Selected a prediction for workflow checks (record details omitted)")
 
     # 2.5 Query Single Prediction Detail & Enriched Risk Factors
     res = requests.get(
@@ -418,7 +417,7 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     assert_true(res.status_code == 200, "System metrics endpoint -> 200 OK")
     metrics = res.json()
     assert_true("predictions" in metrics and "reviews" in metrics, "Metrics structure valid")
-    print(f"  Summary metrics: {metrics}")
+    print(f"  Summary metrics fields verified: {sorted(metrics)}")
 
 
 def test_nextjs_frontend_routes(web_url: str) -> None:
@@ -484,8 +483,10 @@ def main() -> None:
     t0 = time.time()
 
     api_url = os.getenv("LEARNGUARD_API_URL", "http://127.0.0.1:5000")
-    advisor_token = os.getenv("LEARNGUARD_ADVISOR_TOKEN", "change-me-advisor")
-    admin_token = os.getenv("LEARNGUARD_ADMIN_TOKEN", "change-me-admin")
+    advisor_token = os.getenv("LEARNGUARD_ADVISOR_TOKEN")
+    admin_token = os.getenv("LEARNGUARD_ADMIN_TOKEN")
+    if not advisor_token or not admin_token:
+        raise RuntimeError("Set LEARNGUARD_ADVISOR_TOKEN and LEARNGUARD_ADMIN_TOKEN before E2E")
     web_url = os.getenv("LEARNGUARD_WEB_URL", "http://localhost:3000")
 
     # Step 1: Clean DB lifecycle
