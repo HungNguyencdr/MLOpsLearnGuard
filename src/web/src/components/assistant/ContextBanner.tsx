@@ -67,15 +67,19 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
 
           <div className="context-title">
             <span className="pulse-dot" />
-            <span>Ngữ cảnh tra cứu:</span>
+            <span>Bộ lọc:</span>
           </div>
 
           <div className="chip chip-student">
-            <span>SV {context.student_id}</span>
+            <span>Sinh viên: {context.student_id}</span>
           </div>
 
           <div className="chip chip-course">
-            <span>{context.module_code} · {context.presentation_code}</span>
+            <span>Học phần: {context.module_code}</span>
+          </div>
+
+          <div className="chip chip-course">
+            <span>Học kỳ: {context.presentation_code}</span>
           </div>
 
           <div className={`chip ${isHighRisk ? "chip-risk-high" : "chip-risk-low"}`}>
@@ -90,16 +94,16 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
           className="change-context-btn"
         >
           <span>🔄</span>
-          <span>Đổi ngữ cảnh</span>
+          <span>Đổi bộ lọc</span>
         </button>
       </div>
 
-      {/* Change Context Modal */}
+      {/* Change Filter Modal */}
       {isModalOpen && (
         <div className="modal-overlay">
           <div className="context-modal-box">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-              <h3 style={{ margin: 0 }}>Thay đổi Ngữ cảnh Tra cứu AI</h3>
+              <h3 style={{ margin: 0 }}>Tùy chỉnh Bộ lọc AI</h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
@@ -113,7 +117,7 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
             <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               <div>
                 <label className="field-label" htmlFor="student-id-input">
-                  Mã Sinh viên (Student ID)
+                  Sinh viên (Student ID)
                 </label>
                 <input
                   id="student-id-input"
@@ -129,7 +133,7 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
                   <label className="field-label" htmlFor="module-input">
-                    Mã Học phần
+                    Học phần
                   </label>
                   <input
                     id="module-input"
@@ -143,7 +147,7 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
 
                 <div>
                   <label className="field-label" htmlFor="presentation-input">
-                    Kỳ học
+                    Học kỳ
                   </label>
                   <input
                     id="presentation-input"
@@ -181,7 +185,7 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
                   Hủy
                 </button>
                 <button type="submit" className="primary">
-                  Áp dụng ngữ cảnh
+                  Áp dụng bộ lọc
                 </button>
               </div>
             </form>

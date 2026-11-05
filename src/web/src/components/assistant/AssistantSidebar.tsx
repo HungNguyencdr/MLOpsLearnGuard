@@ -121,11 +121,6 @@ export const AssistantSidebar: React.FC<AssistantSidebarProps> = ({
           })
         )}
       </div>
-
-      {/* Sidebar Footer */}
-      <div className="sidebar-foot">
-        LearnGuard Decision-Support
-      </div>
     </aside>
   );
 };

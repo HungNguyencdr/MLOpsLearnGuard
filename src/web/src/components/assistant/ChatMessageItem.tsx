@@ -121,7 +121,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
     badgeLabel = "🛡️ Quy tắc An toàn";
     badgeClass = "fallback";
   } else if (method === "mock") {
-    badgeLabel = "🧪 Mock Thử nghiệm";
+    badgeLabel = "🧪 Mô phỏng";
     badgeClass = "mock";
   }
 

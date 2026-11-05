@@ -17,7 +17,6 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   isStreaming = false,
   onSelectCitation,
   onSendFeedback,
-  studentId,
 }) => {
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -29,17 +28,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     return (
       <div className="assistant-empty-box">
         <div className="orb">✦</div>
-        <h3>LearnGuard AI Copilot sẵn sàng hỗ trợ</h3>
+        <h3>LearnGuard AI Copilot</h3>
         <p>
-          {studentId
-            ? `Tôi có thể giải thích các yếu tố đóng góp vào dự báo rủi ro và gợi ý phương án can thiệp học tập cho sinh viên ${studentId}.`
-            : "Đặt câu hỏi hoặc chọn các câu hỏi gợi ý bên dưới để giải thích các yếu tố đóng góp vào dự báo rủi ro học tập của sinh viên."}
+          Nhập câu hỏi vào ô bên dưới hoặc chọn câu hỏi gợi ý để bắt đầu.
         </p>
-
-        <div className="guardrails-list">
-          <span className="guardrail-tag">🛡️ Bằng chứng thực tế OULAD</span>
-          <span className="guardrail-tag">👤 Cố vấn là người ra quyết định</span>
-        </div>
       </div>
     );
   }

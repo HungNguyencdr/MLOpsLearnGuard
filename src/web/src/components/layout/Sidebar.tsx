@@ -13,7 +13,7 @@ export const Sidebar: React.FC = () => {
   const nav = [
     { href: "/dashboard", label: "Tổng quan", icon: "grid" },
     { href: "/students", label: "Sinh viên", icon: "users" },
-    { href: "/assistant", label: "Trợ lý AI", icon: "spark", beta: true },
+    { href: "/assistant", label: "Trợ lý AI", icon: "spark" },
   ];
 
   return (
@@ -44,7 +44,6 @@ export const Sidebar: React.FC = () => {
             >
               <Icon name={item.icon} size={18} />
               <span>{item.label}</span>
-              {item.beta && <span className="beta">THỬ NGHIỆM</span>}
             </Link>
           );
         })}

@@ -191,19 +191,20 @@ describe("ContextBanner", () => {
 
     render(<ContextBanner context={context} onChangeContext={handleChange} />);
 
-    expect(screen.getByText("SV 2065691")).toBeInTheDocument();
-    expect(screen.getByText("AAA · 2013J")).toBeInTheDocument();
+    expect(screen.getByText("Sinh viên: 2065691")).toBeInTheDocument();
+    expect(screen.getByText("Học phần: AAA")).toBeInTheDocument();
+    expect(screen.getByText("Học kỳ: 2013J")).toBeInTheDocument();
     expect(screen.getByText("Rủi ro: 93.2%")).toBeInTheDocument();
 
-    const changeBtn = screen.getByRole("button", { name: "🔄 Đổi ngữ cảnh" });
+    const changeBtn = screen.getByRole("button", { name: "🔄 Đổi bộ lọc" });
     await user.click(changeBtn);
 
-    expect(screen.getByText("Thay đổi Ngữ cảnh Tra cứu AI")).toBeInTheDocument();
-    const studentInput = screen.getByLabelText("Mã Sinh viên (Student ID)");
+    expect(screen.getByText("Tùy chỉnh Bộ lọc AI")).toBeInTheDocument();
+    const studentInput = screen.getByLabelText("Sinh viên (Student ID)");
     await user.clear(studentInput);
     await user.type(studentInput, "999999");
 
-    await user.click(screen.getByRole("button", { name: "Áp dụng ngữ cảnh" }));
+    await user.click(screen.getByRole("button", { name: "Áp dụng bộ lọc" }));
     expect(handleChange).toHaveBeenCalledWith(
       expect.objectContaining({ student_id: "999999" })
     );
@@ -263,7 +264,7 @@ describe("AssistantContainer & AssistantPage", () => {
     render(<AssistantPage />);
 
     expect(screen.getByRole("heading", { name: "Trợ lý AI Cố vấn Học tập" })).toBeInTheDocument();
-    expect(screen.getByText("SV 2065691")).toBeInTheDocument();
+    expect(screen.getByText("Sinh viên: 2065691")).toBeInTheDocument();
 
     // Click a suggested prompt
     const promptBtn = screen.getByRole("button", {
