@@ -557,9 +557,7 @@ def create_app(config: dict | None = None) -> Flask:
 
                 ctx = assistant_context.build_student_assistant_context(pred_data)
                 provider = configured_assistant_provider()
-                result = assistant_context.execute_assistant_turn(
-                    ctx, user_prompt, provider
-                )
+                result = assistant_context.execute_assistant_turn(ctx, user_prompt, provider)
                 model_name = getattr(provider, "model", None) if provider else None
                 return (
                     result["content"],
@@ -582,8 +580,10 @@ def create_app(config: dict | None = None) -> Flask:
                 content = provider(system, user_prompt)
                 model_name = getattr(provider, "model", None) or "llm"
                 return content, [], "llm", model_name, "passed"
-            except (OSError, TimeoutError, ValueError, KeyError, TypeError, Exception):
-                pass
+            except (OSError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+                app.logger.warning(
+                    "assistant fallback triggered without prediction context: %s", exc
+                )
 
         if pred_data:
             try:
@@ -902,3 +902,19 @@ def create_app(config: dict | None = None) -> Flask:
         return jsonify(status="recorded", feedback_id=feedback_id), 200
 
     return app
+
+
+if __name__ == "__main__":
+    app = create_app()
+    app.run(
+        host=os.getenv("LEARNGUARD_HOST", "127.0.0.1"),
+        port=int(os.getenv("LEARNGUARD_PORT", "5000")),
+    )
+
+
+if __name__ == "__main__":
+    app = create_app()
+    app.run(
+        host=os.getenv("LEARNGUARD_HOST", "127.0.0.1"),
+        port=int(os.getenv("LEARNGUARD_PORT", "5000")),
+    )

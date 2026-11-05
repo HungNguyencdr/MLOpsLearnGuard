@@ -313,7 +313,9 @@ class TestAssistantLLM(unittest.TestCase):
             "unit-test-gemini:generateContent?key=unit-test-key",
         )
         request = post.call_args.kwargs
-        self.assertEqual(request["json"]["systemInstruction"]["parts"][0]["text"], "system instructions")
+        self.assertEqual(
+            request["json"]["systemInstruction"]["parts"][0]["text"], "system instructions"
+        )
         self.assertEqual(request["json"]["contents"][0]["parts"][0]["text"], "advisor question")
         self.assertEqual(request["timeout"], 30)
 

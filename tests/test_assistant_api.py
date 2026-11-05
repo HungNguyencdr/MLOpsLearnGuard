@@ -180,9 +180,7 @@ class AssistantApiTests(unittest.TestCase):
             "[evidence:ev-vle-homepage-01]. Cố vấn có thể trao đổi để xác minh thêm."
         )
         response = Mock()
-        response.json.return_value = {
-            "candidates": [{"content": {"parts": [{"text": answer}]}}]
-        }
+        response.json.return_value = {"candidates": [{"content": {"parts": [{"text": answer}]}}]}
         post.return_value = response
 
         thread_res = self.client.post(

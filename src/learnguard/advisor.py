@@ -30,7 +30,7 @@ SUPPORTED_PROVIDERS = frozenset({"none", "openai", "gemini", "claude", "opensour
 
 DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
-    "gemini": "gemini-2.0-flash",
+    "gemini": "gemini-2.5-flash-lite",
     "claude": "claude-3-5-haiku-20241022",
     "opensource": "llama-3.1-8b-instruct",
 }
@@ -175,6 +175,7 @@ def generate_brief(
 # Shared LLM client helpers
 # ---------------------------------------------------------------------------
 
+
 def _provider_name() -> str:
     name = os.getenv("LEARNGUARD_LLM_PROVIDER", "none").strip().lower()
     if name not in SUPPORTED_PROVIDERS:
@@ -216,7 +217,11 @@ def _resolve_credentials(provider: str) -> tuple[str | None, str, str | None]:
         )
         return key, model, None
     # opensource: OpenAI-compatible endpoint (vLLM, Ollama, LM Studio, Together, ...)
-    key = os.getenv("LEARNGUARD_OPENSOURCE_API_KEY") or os.getenv("LEARNGUARD_LLM_API_KEY") or "not-needed"
+    key = (
+        os.getenv("LEARNGUARD_OPENSOURCE_API_KEY")
+        or os.getenv("LEARNGUARD_LLM_API_KEY")
+        or "not-needed"
+    )
     model = (
         os.getenv("LEARNGUARD_OPENSOURCE_MODEL")
         or os.getenv("LEARNGUARD_LLM_MODEL")
@@ -318,8 +323,14 @@ def _chat_gemini(
     )
     response.raise_for_status()
     body = response.json()
-    parts = body["candidates"][0]["content"]["parts"]
-    return "".join(part.get("text", "") for part in parts)
+    candidates = body.get("candidates", [])
+    if not candidates:
+        raise ValueError("empty or blocked Gemini response")
+    parts = candidates[0].get("content", {}).get("parts", [])
+    text = "".join(part.get("text", "") for part in parts)
+    if not text:
+        raise ValueError("empty Gemini text")
+    return text
 
 
 def _chat_claude(
@@ -349,7 +360,9 @@ def _chat_claude(
     )
     response.raise_for_status()
     body = response.json()
-    texts = [block.get("text", "") for block in body.get("content", []) if block.get("type") == "text"]
+    texts = [
+        block.get("text", "") for block in body.get("content", []) if block.get("type") == "text"
+    ]
     if not texts:
         raise ValueError("empty Claude response")
     return "".join(texts)
