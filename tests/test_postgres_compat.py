@@ -1,6 +1,6 @@
 import unittest
 
-from learnguard.db import _PostgresConnection, _postgres_url
+from learnguard.db import _postgres_url, _PostgresConnection
 
 
 class PostgresCompatibilityTests(unittest.TestCase):

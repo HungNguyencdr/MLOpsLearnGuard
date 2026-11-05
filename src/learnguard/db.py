@@ -102,8 +102,8 @@ class _PostgresConnection:
             i += 1
         sql = "".join(pieces)
         bind_values = {f"p{i}": value for i, value in enumerate(params or ())}
-        ignore_conflicts = bool(re.search(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", sql, flags=re.I))
-        sql = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", sql, flags=re.I)
+        ignore_conflicts = bool(re.search(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", sql, flags=re.IGNORECASE))
+        sql = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", sql, flags=re.IGNORECASE)
         if ignore_conflicts and "ON CONFLICT" not in sql.upper():
             sql = sql.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
         json_paths = {
@@ -241,7 +241,6 @@ def utc_now() -> str:
 def connect(path: str | Path):
     path = str(path)
     if _postgres_url(path):
-        from sqlalchemy import create_engine
         from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 
         url = path.replace("postgres://", "postgresql+psycopg://", 1).replace(

@@ -2,7 +2,7 @@
 
 ## Phạm vi và môi trường hỗ trợ
 
-Đã có đường chạy local bằng Docker Compose với một PostgreSQL database. Schema `oulad` lưu dữ liệu OULAD nguồn có version/checksum bằng JSONB; bảng System và dự báo nằm trong `public`. `prepare` đọc OULAD từ PostgreSQL; batch inference ghi feature snapshots, predictions, evidence và audit trong System DB. Host local có thể bỏ `LEARNGUARD_DATABASE_URL` để dùng SQLite. Compose chỉ bind UI/API/DB vào loopback. OIDC, TLS, backup off-host và khôi phục trên staging/production chưa được xác minh; Flask development server không phù hợp production multi-user.
+Đã có đường chạy local bằng Docker Compose với một PostgreSQL database. Schema `oulad` lưu dữ liệu OULAD nguồn dạng JSONB kèm dataset fingerprint SHA-256, dataset version, số hàng và content checksum; bảng System và dự báo nằm trong `public`. `prepare` đọc OULAD từ PostgreSQL, kiểm tra lại checksum/số hàng của đúng bản được chọn rồi mới dựng snapshot; batch inference ghi feature snapshots, predictions, evidence, dataset version/model/schema/cutoff/thời điểm chạy và audit trong System DB. Host local có thể bỏ `LEARNGUARD_DATABASE_URL` để dùng SQLite. Compose chỉ bind UI/API/DB vào loopback. OIDC, TLS, backup off-host và khôi phục trên staging/production chưa được xác minh; Flask development server không phù hợp production multi-user.
 
 ## Cấu hình và secrets
 
@@ -20,7 +20,7 @@
 1. Cài Docker Engine/Compose plugin trên một host được kiểm soát. Clone đúng release/tag, kiểm tra checksum model theo manifest và chuẩn bị CSV nguồn được phép sử dụng. Model đang có rủi ro temporal leakage từ `assess_avg_score`; kết quả chỉ được trình bày theo giới hạn đã ghi trong model card/runbook, không dùng làm quyết định tự động.
 2. Điền đủ các giá trị bắt buộc trong `.env`; không để mật khẩu `change-me` hoặc để trống. `docker compose config` có thể hiện secrets nên không lưu/chia sẻ output.
 3. Khởi chạy bằng `docker compose up -d --build`. Compose chờ PostgreSQL healthcheck, chạy migration/bootstrap job một lần, rồi mới chạy backend; web đợi backend readiness. Nếu migration job lỗi, backend/web không được khởi động. Kiểm tra trạng thái bằng `docker compose ps -a`; chỉ xem log migration khi cần và rà soát trước khi chia sẻ, không bật SQL parameter logging. Runtime dùng `learnguard_runtime`; migration chạy bằng `learnguard_migrator`. `/live` kiểm tra process; `/ready` và alias tương thích `/health` kiểm tra DB/schema.
-4. Đưa đúng sáu CSV `studentInfo`, `studentRegistration`, `studentVle`, `vle`, `studentAssessment`, `assessments` vào `data/raw`; giữ nguồn ngoài Git. Chạy `docker compose run --rm backend python -m learnguard.cli import-oulad --raw-dir /app/data/raw`, rồi `prepare` và `batch-predict`. `prepare` tạo snapshot 33 feature/checksum/missingness từ PostgreSQL; batch kiểm tra artifact trước ghi, ghi prediction, evidence và dataset checksum trong transaction. Lặp cùng model/dataset là idempotent.
+4. Đưa đúng sáu CSV `studentInfo`, `studentRegistration`, `studentVle`, `vle`, `studentAssessment`, `assessments` vào `data/raw`; giữ nguồn ngoài Git. Chạy `docker compose run --rm backend python -m learnguard.cli import-oulad --raw-dir /app/data/raw`, rồi `prepare` và `batch-predict`. Lệnh import in `dataset_sha256`, `dataset_version`, `row_count`; chạy lại cùng bộ file trả `already_imported=true`, `rows_written=0` và không tạo bản ghi trùng. `prepare` tạo snapshot 33 feature/checksum/missingness từ PostgreSQL và từ chối dữ liệu không khớp checksum đã lưu; batch bắt buộc có `data_manifest.json` khớp CSV, kiểm tra artifact trước khi ghi prediction/evidence/dataset provenance trong một transaction. Lặp cùng model/dataset là idempotent, kể cả khi truyền idempotency key khác.
 5. Local token mode: cấu hình `.env`, rồi chạy `python scripts/smoke_test.py --cohort 'CCC|2014J'`; script đọc token từ `.env` và chỉ in cohort/count, không in token hay student ID. OIDC mode: đăng nhập qua UI HTTPS trên môi trường có IdP, xác nhận `/api/session` trả authenticated, cohort/evidence tải được; thử user chưa provision và user revoked phải bị chặn. Ở cả hai mode kiểm tra brief fallback có nhãn, review/decision chỉ ghi sau hành động cố vấn, audit/metrics chỉ admin đọc được.
 6. Xác minh quyền runtime (local, thay tên DB nếu khác mặc định):
 
@@ -54,14 +54,30 @@ Với Compose/PostgreSQL, chạy pipeline từ DB:
 ```bash
 docker compose run --rm backend python -m learnguard.cli import-oulad --raw-dir /app/data/raw
 docker compose run --rm backend python -m learnguard.cli prepare --processed-dir /app/data/processed
+docker compose run --rm backend python -m learnguard.cli prepare --processed-dir /app/data/processed \
+  --dataset-version oulad-<16-hex>
 docker compose run --rm backend python -m learnguard.cli batch-predict --snapshot-csv /app/data/processed/features_day27.csv
 ```
 
-Import OULAD có fingerprint nên lặp cùng dataset không nhân bản. Host development không dùng container có thể bỏ `LEARNGUARD_DATABASE_URL` để chạy SQLite qua `init-db`, `prepare`, `batch-predict`, `serve` theo README.
+Import OULAD có fingerprint nên lặp cùng dataset không nhân bản; `--dataset-version` hoặc `--dataset-sha256` pin đúng bản cho `prepare` (mặc định lấy bản mới nhất). `batch-predict` yêu cầu `data_manifest.json` cùng thư mục với snapshot; `--allow-unverified-source` chỉ dùng cho điều tra đặc biệt và run sẽ không có dataset version. Host development không dùng container có thể bỏ `LEARNGUARD_DATABASE_URL` để chạy SQLite qua `init-db`, `prepare`, `batch-predict`, `serve` theo README.
+
+Kiểm tra provenance sau khi batch (thay prediction ID thật; không in danh sách sinh viên):
+
+```sql
+SELECT p.prediction_id, p.model_version, r.dataset_version, r.source_dataset_sha256,
+       r.feature_schema_version, r.cutoff_day, r.created_at,
+       s.dataset_version AS snapshot_dataset_version,
+       mv.manifest_json::jsonb->>'artifact_sha256' AS artifact_sha256
+FROM risk_predictions p
+JOIN prediction_runs r ON r.run_id = p.run_id
+JOIN feature_snapshots s ON s.snapshot_id = p.snapshot_id
+JOIN model_versions mv ON mv.model_version = p.model_version
+WHERE p.prediction_id = '<prediction-id>';
+```
 
 ## Health, logs, metrics và SLO pilot
 
-`GET /live` trả 200 khi process còn chạy. `GET /ready` và alias cũ `/health` trả 200 khi DB/schema truy vấn được, 503 khi DB lỗi. Readiness không khẳng định đã import dữ liệu, artifact còn nguyên hay có cohort mục tiêu; smoke test sau import kiểm tra cohort riêng. Log request chỉ giữ request ID, route template, method, status, role và latency. Lỗi DB chỉ log mã lỗi cùng request ID, không ghi exception/SQL/value từ driver. Không ghi token, headers xác thực, student key, request body, evidence, nội dung brief hoặc provider response. Không chia sẻ nguyên văn `docker compose config` hoặc logs trước khi rà soát.
+`GET /live` trả 200 khi process còn chạy. `GET /ready` và alias cũ `/health` trả 200 khi DB/schema truy vấn được, 503 khi DB lỗi. Readiness không khẳng định đã import dữ liệu, artifact còn nguyên hay có cohort mục tiêu; smoke test sau import kiểm tra cohort riêng. Log request chỉ giữ request ID, route template, method, status, role và latency. Lệnh dữ liệu (`import-oulad`, `prepare`, `batch-predict`) chỉ in/ghi log checksum, dataset version, số hàng, run ID và đường dẫn output; không in hàng nguồn hay khóa sinh viên. Lỗi DB chỉ log mã lỗi cùng request ID, không ghi exception/SQL/value từ driver. Không ghi token, headers xác thực, student key, request body, evidence, nội dung brief hoặc provider response. Không chia sẻ nguyên văn `docker compose config` hoặc logs trước khi rà soát.
 
 Admin xem `GET /api/v1/metrics`: tổng predictions theo trạng thái, briefs/reviews, fallback rate và p50/p95 latency. Đây là số tổng tích lũy hiện tại, không phải time series/alert; lấy snapshot định kỳ và so sánh theo ca/ngày. Không xuất dữ liệu hàng cá nhân để tính dashboard vận hành.
 
@@ -125,7 +141,7 @@ Sau khi xác nhận, đổi `LEARNGUARD_POSTGRES_DB` trong `.env`/secret deploym
 
 - **Release/config:** ghi lại image tag/commit và checksum cấu hình không bí mật trước deploy. Nếu health/smoke không đạt, dừng dịch vụ, quay lại image tag trước và khôi phục `.env`/secret version trước. Không rollback bằng cách in secrets vào terminal/log.
 - **Model:** batch prediction đã import là dữ liệu bất biến theo run/model. Không ghi đè artifact trong cùng version. Chọn lại artifact+manifest khớp checksum, dùng version mới; rollback inference bằng cách deploy artifact/version trước rồi batch lại với idempotency key mới phù hợp. Không xóa prediction/audit cũ để “hoàn tác”.
-- **Schema:** chạy Alembic bằng migration owner; ứng dụng runtime chỉ xác minh revision và không có DDL. Không downgrade tự động. Trước release tạo backup và thử nâng cấp/restore ở staging; ưu tiên forward-fix đã duyệt nếu schema mới đã có dữ liệu.
+- **Schema:** chạy Alembic bằng migration owner; ứng dụng runtime chỉ xác minh revision hiện hành (`0002_dataset_traceability`) và không có DDL. Không downgrade tự động. Trước release tạo backup và thử nâng cấp/restore ở staging; ưu tiên forward-fix đã duyệt nếu schema mới đã có dữ liệu.
 - **Provider:** đặt provider về `none`, xóa approval/key khỏi runtime secrets và restart. Brief fallback mới sẽ vẫn ghi rõ lý do; brief đã lưu không tự bị sửa.
 
 ## Xử lý sự cố
@@ -138,4 +154,4 @@ Sau khi xác nhận, đổi `LEARNGUARD_POSTGRES_DB` trong `.env`/secret deploym
 
 ## Những gì chưa được xác minh
 
-Các bước đã xác minh local trong lượt rà soát này: `docker compose ... config --quiet` với cấu hình kiểm tra không chứa secrets thật; SQLite backup/restore tạo manifest tổng hợp, kiểm tra checksum và từ chối backup bị sửa; Python compile và `git diff --check` đạt. Docker daemon không truy cập được (permission denied trên socket), repo không có DB/OULAD local; vì vậy chưa chạy PostgreSQL, migration job, `pg_dump/pg_restore` hoặc kiểm tra role thực tế. Trước staging/production cần chạy luồng clean DB, phục hồi dump, FK/unique, readiness, API cohort/evidence và xác minh runtime không có DDL trên đúng dịch vụ PostgreSQL đích. IdP thật, WSGI, TLS, secret manager, backup off-host/retention và môi trường deploy vẫn cần được xác minh.
+Các bước đã xác minh local trong lượt rà soát này: `docker compose ... config --quiet` với cấu hình kiểm tra không chứa secrets thật; SQLite backup/restore tạo manifest tổng hợp, kiểm tra checksum và từ chối backup bị sửa; Python compile và `git diff --check` đạt. Ngày 2026-11-05, OULAD import/readback và provenance được kiểm chứng trên PostgreSQL 16 dựng tạm với fixture CSV tổng hợp: import lặp không tạo bản ghi trùng, `prepare` đọc đúng dataset, batch-predict lặp là idempotent và mỗi dự báo truy được về dataset/model/schema/cutoff (chi tiết trong [rà soát nhập liệu](data-ingestion-review.md)). **Chưa** chạy lại toàn bộ OULAD thật, migration job Compose, `pg_dump/pg_restore` hay kiểm tra role thực tế. Trước staging/production cần chạy luồng clean DB, phục hồi dump, FK/unique, readiness, API cohort/evidence và xác minh runtime không có DDL trên đúng dịch vụ PostgreSQL đích. IdP thật, WSGI, TLS, secret manager, backup off-host/retention và môi trường deploy vẫn cần được xác minh.

@@ -15,7 +15,7 @@ from uuid import uuid4
 import pandas as pd
 from sqlalchemy import create_engine, text
 
-from learnguard.data import load_oulad, load_oulad_postgres, prepare
+from learnguard.data import load_oulad_postgres, prepare
 from learnguard.postgres_data import import_oulad_source
 
 URL = os.environ.get("LEARNGUARD_TEST_POSTGRES_URL")
@@ -98,7 +98,7 @@ class PostgresOuladTests(unittest.TestCase):
     def test_import_is_idempotent_and_readback_matches_the_dataset(self):
         first = import_oulad_source(self.raw, URL)
         self.assertFalse(first["already_imported"])
-        self.assertEqual(first["row_count"], 7)
+        self.assertEqual(first["row_count"], 9)
         self.assertEqual(len(first["dataset_sha256"]), 64)
         self.assertTrue(first["dataset_version"].startswith("oulad-"))
 
@@ -112,9 +112,7 @@ class PostgresOuladTests(unittest.TestCase):
         try:
             with engine.connect() as conn:
                 stored = conn.execute(
-                    text(
-                        "SELECT COUNT(*) FROM oulad.source_rows WHERE dataset_sha256=:hash"
-                    ),
+                    text("SELECT COUNT(*) FROM oulad.source_rows WHERE dataset_sha256=:hash"),
                     {"hash": first["dataset_sha256"]},
                 ).scalar_one()
                 imports = conn.execute(
@@ -131,14 +129,16 @@ class PostgresOuladTests(unittest.TestCase):
         finally:
             engine.dispose()
 
-        loaded, manifest = load_oulad_postgres(
-            URL, dataset_version=first["dataset_version"]
-        )
+        loaded, manifest = load_oulad_postgres(URL, dataset_version=first["dataset_version"])
         self.assertEqual(manifest["dataset_sha256"], first["dataset_sha256"])
         self.assertEqual(manifest["dataset_version"], first["dataset_version"])
         self.assertTrue(manifest["storage_verified"])
         for name, frame in self.frames.items():
-            pd.testing.assert_frame_equal(loaded[name], frame, check_dtype=False)
+            # JSONB stores column order canonically; values and names must match.
+            self.assertEqual(set(loaded[name].columns), set(frame.columns))
+            pd.testing.assert_frame_equal(
+                loaded[name].reindex(columns=frame.columns), frame, check_dtype=False
+            )
 
         processed = self.root / "processed"
         csv_path, manifest_path = prepare(
@@ -149,9 +149,7 @@ class PostgresOuladTests(unittest.TestCase):
         )
         data_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(data_manifest["source_dataset_version"], first["dataset_version"])
-        self.assertEqual(
-            data_manifest["source_dataset_sha256"], first["dataset_sha256"]
-        )
+        self.assertEqual(data_manifest["source_dataset_sha256"], first["dataset_sha256"])
         self.assertTrue(data_manifest["source_content_verified"])
         self.assertFalse(data_manifest["assessment_score_availability_verified"])
 
@@ -161,9 +159,7 @@ class PostgresOuladTests(unittest.TestCase):
         self._assert_tampering_is_detected(first["dataset_sha256"])
 
     def _assert_tampering_is_detected(self, fingerprint: str) -> None:
-        row_filter = (
-            "WHERE dataset_sha256=:hash AND source_table='studentInfo' AND row_number=1"
-        )
+        row_filter = "WHERE dataset_sha256=:hash AND source_table='studentInfo' AND row_number=1"
         engine = self._engine()
         try:
             with engine.connect() as conn:
@@ -176,7 +172,7 @@ class PostgresOuladTests(unittest.TestCase):
                     conn.execute(
                         text(
                             "UPDATE oulad.source_rows SET payload = payload || "
-                            "'{\"region\":\"Tampered\"}'::jsonb " + row_filter
+                            '\'{"region":"Tampered"}\'::jsonb ' + row_filter
                         ),
                         {"hash": fingerprint},
                     )
@@ -196,7 +192,9 @@ class PostgresOuladTests(unittest.TestCase):
 
         loaded, _ = load_oulad_postgres(URL, dataset_sha256=fingerprint)
         pd.testing.assert_frame_equal(
-            loaded["studentInfo"], self.frames["studentInfo"], check_dtype=False
+            loaded["studentInfo"].reindex(columns=self.frames["studentInfo"].columns),
+            self.frames["studentInfo"],
+            check_dtype=False,
         )
 
 

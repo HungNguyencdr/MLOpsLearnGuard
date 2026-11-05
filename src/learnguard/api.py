@@ -247,7 +247,7 @@ def create_app(config: dict | None = None) -> Flask:
         only_fields(body, "active")
         required(body, "active")
         if not isinstance(body["active"], bool):
-            raise ValueError("active must be a boolean")
+            raise TypeError("active must be a boolean")
         if not subject or len(subject) > 255:
             raise ValueError("invalid OIDC subject")
         with connect(app.config["DB_PATH"]) as db:
@@ -428,7 +428,7 @@ def create_app(config: dict | None = None) -> Flask:
         only_fields(body, "base_version", "decision", "reason", "edited_text")
         required(body, "base_version", "decision")
         if isinstance(body["base_version"], bool) or not isinstance(body["base_version"], int):
-            raise ValueError("base_version must be an integer")
+            raise TypeError("base_version must be an integer")
         review = AdvisorReview(
             brief_id=brief_id,
             base_version=body["base_version"],
@@ -563,7 +563,7 @@ def create_app(config: dict | None = None) -> Flask:
         only_fields(body, "action", "owner")
         required(body, "action", "owner")
         if not isinstance(body["action"], str) or not isinstance(body["owner"], str):
-            raise ValueError("action and owner must be strings")
+            raise TypeError("action and owner must be strings")
         action = body["action"].strip()
         owner = body["owner"].strip()
         if not action or not owner:
@@ -622,7 +622,7 @@ def create_app(config: dict | None = None) -> Flask:
         only_fields(body, "note")
         required(body, "note")
         if not isinstance(body["note"], str):
-            raise ValueError("note must be a string")
+            raise TypeError("note must be a string")
         note = body["note"].strip()
         if not note:
             raise ValueError("note required")

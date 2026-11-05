@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 
+import psycopg
 from alembic import command
 from alembic.config import Config
-import psycopg
 from psycopg import sql
 
 

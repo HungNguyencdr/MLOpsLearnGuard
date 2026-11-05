@@ -57,7 +57,7 @@ class OidcTokenTests(unittest.TestCase):
 
     def test_signature_tampering_rejected(self):
         token = self.issue()
-        header, payload, signature = token.split(".")
+        header, _payload, signature = token.split(".")
         altered = jwt.utils.base64url_encode(b'{"sub":"forged"}').decode()
         with self.assertRaises(InvalidAccessToken):
             self.verify(f"{header}.{altered}.{signature}")

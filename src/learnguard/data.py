@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import csv
-from io import StringIO
+import hashlib
 import json
+from io import StringIO
 from pathlib import Path
 
 import pandas as pd
@@ -210,9 +210,7 @@ def load_oulad_postgres(
                     writer.writerow(payload)
                 if count == 0:
                     raise ValueError(f"OULAD table {name} is empty in PostgreSQL")
-                expected_rows = stored_manifest.get("files", {}).get(name + ".csv", {}).get(
-                    "rows"
-                )
+                expected_rows = stored_manifest.get("files", {}).get(name + ".csv", {}).get("rows")
                 if expected_rows is not None and expected_rows != count:
                     raise ValueError(f"{name}: stored row count does not match its manifest")
                 table_rows[name] = count

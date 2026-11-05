@@ -3,6 +3,7 @@
 Revision ID: 0002_dataset_traceability
 Revises: 0001_postgresql_pilot
 """
+
 from alembic import op
 
 revision = "0002_dataset_traceability"

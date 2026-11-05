@@ -10,9 +10,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 from backup_db import sha256_file, validate
+from dotenv import load_dotenv
 
 
 def main() -> None:

@@ -79,9 +79,7 @@ def _stored_counts(conn, fingerprint: str) -> dict[str, int]:
 def _verify_counts(counts: dict[str, int], files: dict[str, dict], version: str) -> None:
     expected = {name: details["rows"] for name, details in files.items()}
     mismatched = [
-        name
-        for name in expected
-        if counts.get(name.removesuffix(".csv"), 0) != expected[name]
+        name for name in expected if counts.get(name.removesuffix(".csv"), 0) != expected[name]
     ]
     if mismatched:
         raise RuntimeError(
@@ -168,7 +166,7 @@ def import_oulad_source(raw_dir: str | Path, database_url: str) -> dict:
     from sqlalchemy import create_engine, text
 
     source_dir = Path(raw_dir)
-    files, checksums, fingerprint = _file_checksums(source_dir)
+    files, _, fingerprint = _file_checksums(source_dir)
     version = dataset_version(fingerprint)
     for name in REQUIRED:
         _validate_header(source_dir / f"{name}.csv", name)
@@ -183,7 +181,7 @@ def import_oulad_source(raw_dir: str | Path, database_url: str) -> dict:
             )
             existing = conn.execute(
                 text(
-                    "SELECT dataset_version, row_count, content_sha256 "
+                    "SELECT dataset_version, row_count, content_sha256, manifest "
                     "FROM oulad.imports WHERE dataset_sha256=:hash"
                 ),
                 {"hash": fingerprint},
@@ -197,9 +195,7 @@ def import_oulad_source(raw_dir: str | Path, database_url: str) -> dict:
                     counts, table_sha256 = _stored_digests(conn, fingerprint)
                     for name in REQUIRED:
                         files[name + ".csv"]["rows"] = counts[name]
-                    manifest = _import_manifest(
-                        fingerprint, version, files, counts, table_sha256
-                    )
+                    manifest = _import_manifest(fingerprint, version, files, counts, table_sha256)
                     conn.execute(
                         text(
                             "UPDATE oulad.imports SET dataset_version=:version, "
@@ -229,9 +225,10 @@ def import_oulad_source(raw_dir: str | Path, database_url: str) -> dict:
                         "metadata_repaired": True,
                     }
                 counts = _stored_counts(conn, fingerprint)
-                for name in REQUIRED:
-                    files[name + ".csv"]["rows"] = counts.get(name, 0)
-                _verify_counts(counts, files, version)
+                stored_manifest = existing.manifest
+                if isinstance(stored_manifest, str):
+                    stored_manifest = json.loads(stored_manifest)
+                _verify_counts(counts, stored_manifest.get("files", {}), version)
                 return {
                     "dataset_sha256": fingerprint,
                     "dataset_version": existing.dataset_version,
@@ -263,9 +260,7 @@ def import_oulad_source(raw_dir: str | Path, database_url: str) -> dict:
             counts: dict[str, int] = {}
             table_sha256: dict[str, str] = {}
             for name in REQUIRED:
-                counts[name], table_sha256[name] = _copy_table(
-                    conn, source_dir, name, fingerprint
-                )
+                counts[name], table_sha256[name] = _copy_table(conn, source_dir, name, fingerprint)
                 files[name + ".csv"]["rows"] = counts[name]
 
             _verify_counts(_stored_counts(conn, fingerprint), files, version)

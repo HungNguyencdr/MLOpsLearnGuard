@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import requests
 
-from .contracts import AdvisorBrief, CUTOFF_DAY, FEATURES
+from .contracts import CUTOFF_DAY, FEATURES, AdvisorBrief
 
 PROMPT_VERSION = "advisor-v1"
 GUIDELINES_VERSION = "local-provisional-v1"
@@ -87,7 +87,7 @@ def context_from_prediction(prediction: dict) -> dict:
         raise ValueError("brief requires a completed prediction")
     factors = prediction.get("risk_factors")
     if not isinstance(factors, list):
-        raise ValueError("prediction evidence is invalid")
+        raise TypeError("prediction evidence is invalid")
     evidence = []
     for item in factors:
         if (

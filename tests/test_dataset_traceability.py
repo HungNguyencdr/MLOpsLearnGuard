@@ -97,9 +97,7 @@ class DatasetIdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             raw = write_raw(Path(temp) / "raw")
             _, loaded = load_oulad(raw)
-            checksums = {
-                name: details["sha256"] for name, details in loaded["files"].items()
-            }
+            checksums = {name: details["sha256"] for name, details in loaded["files"].items()}
             fingerprint = dataset_fingerprint(checksums)
             self.assertEqual(loaded["dataset_sha256"], fingerprint)
             self.assertEqual(loaded["dataset_version"], dataset_version(fingerprint))
@@ -111,7 +109,9 @@ class DatasetIdentityTests(unittest.TestCase):
             self.assertEqual(manifest["source_dataset_version"], dataset_version(fingerprint))
             self.assertFalse(manifest["source_content_verified"])
             self.assertFalse(manifest["assessment_score_availability_verified"])
-            self.assertEqual(manifest["output_sha256"], hashlib.sha256(csv.read_bytes()).hexdigest())
+            self.assertEqual(
+                manifest["output_sha256"], hashlib.sha256(csv.read_bytes()).hexdigest()
+            )
             self.assertEqual(manifest["cutoff_day"], CUTOFF_DAY)
 
             # Snapshot ids must be stable across repeated prepares of the same files.
@@ -219,14 +219,14 @@ class PredictionTraceTests(unittest.TestCase):
 
     def test_idempotency_key_rejects_a_different_source_dataset(self):
         manifest = model_manifest("lgb", "c" * 64, trace_manifest())
-        other = model_manifest("lgb", "c" * 64, {**trace_manifest(), "source_dataset_sha256": "e" * 64})
+        other = model_manifest(
+            "lgb", "c" * 64, {**trace_manifest(), "source_dataset_sha256": "e" * 64}
+        )
         with tempfile.TemporaryDirectory() as temp:
             db_path = Path(temp) / "system.db"
             init_db(db_path)
             with connect(db_path) as db:
-                self.assertTrue(
-                    insert_predictions(db, [], manifest, "run-1", "key-1", "request-1")
-                )
+                self.assertTrue(insert_predictions(db, [], manifest, "run-1", "key-1", "request-1"))
                 with self.assertRaisesRegex(ValueError, "source dataset files"):
                     insert_predictions(db, [], other, "run-2", "key-1", "request-2")
 

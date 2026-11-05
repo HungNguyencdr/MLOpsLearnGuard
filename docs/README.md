@@ -4,7 +4,8 @@
 
 - [API contracts](api-contracts.md): endpoint, vai trò và mã lỗi.
 - [Runbook](runbook.md): chuẩn bị dữ liệu và chạy dự báo với model đã cung cấp.
-- [Data dictionary](data-dictionary.md): dữ liệu và feature.
+- [Data dictionary](data-dictionary.md): dữ liệu, feature và định danh dataset.
+- [Rà soát nhập OULAD/PostgreSQL](data-ingestion-review.md): checksum, dataset version, truy vết dự báo và câu hỏi cho product owner.
 - [Model card cũ](model-card.md): kết quả prototype 6 feature.
 - [Engine ML hiện tại](pretrained-models.md): model `.pkl`, threshold và giới hạn.
 - [LLM evaluation](llm-evaluation.md): tiêu chí kiểm tra brief.

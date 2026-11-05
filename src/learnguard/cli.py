@@ -155,9 +155,7 @@ def main() -> None:
                 source_manifest = candidate
                 data_manifest_sha256 = hashlib.sha256(source_bytes).hexdigest()
             elif not args.allow_unverified_source:
-                parser.error(
-                    "data_manifest.json does not match the snapshot CSV; rerun prepare"
-                )
+                parser.error("data_manifest.json does not match the snapshot CSV; rerun prepare")
         if source_manifest is None and not args.allow_unverified_source:
             parser.error(
                 "batch-predict requires data_manifest.json next to the snapshot; "
