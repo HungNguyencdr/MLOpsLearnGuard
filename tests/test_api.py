@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -17,6 +18,8 @@ from learnguard.db import connect, insert_predictions
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
+        self.orig_provider = os.environ.get("LEARNGUARD_LLM_PROVIDER")
+        os.environ["LEARNGUARD_LLM_PROVIDER"] = "none"
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = Path(self.temp.name) / "test.db"
         self.app = create_app(
@@ -54,6 +57,10 @@ class ApiTests(unittest.TestCase):
             )
 
     def tearDown(self):
+        if self.orig_provider is not None:
+            os.environ["LEARNGUARD_LLM_PROVIDER"] = self.orig_provider
+        else:
+            os.environ.pop("LEARNGUARD_LLM_PROVIDER", None)
         self.temp.cleanup()
 
     def test_auth_and_brief_review_case_audit(self):
