@@ -63,7 +63,9 @@ export function StudentDirectory() {
   }, [selectedCohortId, cohortsLoading, page, search, status, riskOnly, sortBy, sortDir, fetchKey]);
 
   const handleSortChange = (combinedValue: string) => {
-    const [field, dir] = combinedValue.split("_") as ["risk_score" | "id_student", "asc" | "desc"];
+    const separator = combinedValue.lastIndexOf("_");
+    const field = combinedValue.slice(0, separator) as "risk_score" | "id_student";
+    const dir = combinedValue.slice(separator + 1) as "asc" | "desc";
     setSortBy(field);
     setSortDir(dir);
   };

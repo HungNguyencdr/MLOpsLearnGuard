@@ -13,8 +13,8 @@
 
 - [Progress](progress.md): kết quả đã kiểm chứng.
 - [Decisions](decisions.md): quyết định tạm thời và mục cần chốt.
-- [Kiến trúc giao diện](ui-migration.md): cấu trúc Next.js và các luồng nối backend.
+- [Frontend](frontend/README.md): cách chạy Next.js, kiến trúc giao diện, kế hoạch kiểm thử, trạng thái và kế hoạch triển khai.
 
 ## Tài liệu gốc
 
-Thư mục [reference](reference/) giữ [đề bài](reference/CHỦ%20ĐỀ%204.docx), [sơ đồ kiến trúc](reference/architecture.drawio), [thiết kế kỹ thuật](reference/LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.docx) và [kế hoạch triển khai ban đầu](reference/LEARNGUARD_IMPLEMENTATION_PLAN.md). Kế hoạch ban đầu mô tả UI Streamlit và chỉ dùng làm tham chiếu lịch sử; giao diện hiện hành được mô tả trong `ui-migration.md`.
+Thư mục [reference](reference/) giữ [đề bài](reference/CHỦ%20ĐỀ%204.docx), [sơ đồ kiến trúc](reference/architecture.drawio), [thiết kế kỹ thuật](reference/LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.docx) và [kế hoạch triển khai ban đầu](reference/LEARNGUARD_IMPLEMENTATION_PLAN.md). Kế hoạch ban đầu mô tả UI Streamlit và chỉ dùng làm tham chiếu lịch sử; giao diện hiện hành được mô tả trong [tài liệu Frontend](frontend/ui-migration.md).

@@ -66,6 +66,24 @@ CREATE TABLE IF NOT EXISTS audit_events (
   model_version TEXT, prompt_version TEXT, request_id TEXT NOT NULL,
   guidelines_version TEXT
 );
+CREATE TABLE IF NOT EXISTS assistant_threads (
+  thread_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_role TEXT NOT NULL DEFAULT 'advisor',
+  student_id TEXT, module_code TEXT, presentation_code TEXT, title TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE'
+);
+CREATE TABLE IF NOT EXISTS assistant_messages (
+  message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, sender_role TEXT NOT NULL,
+  content TEXT NOT NULL, citations_json TEXT, generation_method TEXT,
+  provider_model TEXT, latency_ms INTEGER, validation_status TEXT, created_at TEXT NOT NULL,
+  FOREIGN KEY(thread_id) REFERENCES assistant_threads(thread_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS assistant_feedback (
+  feedback_id TEXT PRIMARY KEY, message_id TEXT NOT NULL, actor_id TEXT NOT NULL,
+  rating TEXT NOT NULL, category TEXT, comment TEXT, created_at TEXT NOT NULL,
+  FOREIGN KEY(message_id) REFERENCES assistant_messages(message_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_assistant_msg_thread ON assistant_messages(thread_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_assistant_thr_actor ON assistant_threads(actor_id, updated_at DESC);
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_events
 BEGIN SELECT RAISE(ABORT, 'audit is append only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_events
@@ -515,3 +533,223 @@ def insert_brief(
         prompt_version=brief.prompt_version,
         guidelines_version=brief.guidelines_version,
     )
+
+
+@contextmanager
+def _as_connection(db: sqlite3.Connection | str | Path):
+    if isinstance(db, (str, Path)):
+        with connect(db) as conn:
+            yield conn
+    else:
+        yield db
+
+
+def create_assistant_thread(
+    db: sqlite3.Connection | str | Path,
+    thread_id: str | None = None,
+    actor_id: str | None = None,
+    actor_role: str = "advisor",
+    student_id: str | None = None,
+    module_code: str | None = None,
+    presentation_code: str | None = None,
+    title: str = "",
+    *,
+    status: str = "ACTIVE",
+    created_at: str | None = None,
+) -> dict:
+    tid = thread_id or f"th-{uuid4().hex[:12]}"
+    now = created_at or utc_now()
+    t_title = title or (f"Hỗ trợ SV {student_id}" if student_id else "Cuộc trò chuyện mới")
+    act_id = actor_id or "anonymous"
+    with _as_connection(db) as conn:
+        conn.execute(
+            """INSERT INTO assistant_threads VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                tid,
+                act_id,
+                actor_role,
+                student_id,
+                module_code,
+                presentation_code,
+                t_title,
+                now,
+                now,
+                status,
+            ),
+        )
+    return {
+        "thread_id": tid,
+        "actor_id": act_id,
+        "actor_role": actor_role,
+        "student_id": student_id,
+        "module_code": module_code,
+        "presentation_code": presentation_code,
+        "title": t_title,
+        "created_at": now,
+        "updated_at": now,
+        "status": status,
+    }
+
+
+def list_assistant_threads(
+    db: sqlite3.Connection | str | Path,
+    actor_id: str | None = None,
+) -> list[dict]:
+    with _as_connection(db) as conn:
+        if actor_id is not None:
+            rows = conn.execute(
+                """SELECT t.*, COUNT(m.message_id) AS message_count
+                   FROM assistant_threads t
+                   LEFT JOIN assistant_messages m ON m.thread_id = t.thread_id
+                   WHERE t.actor_id = ?
+                   GROUP BY t.thread_id
+                   ORDER BY t.updated_at DESC""",
+                (actor_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT t.*, COUNT(m.message_id) AS message_count
+                   FROM assistant_threads t
+                   LEFT JOIN assistant_messages m ON m.thread_id = t.thread_id
+                   GROUP BY t.thread_id
+                   ORDER BY t.updated_at DESC"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def get_assistant_thread(
+    db: sqlite3.Connection | str | Path,
+    thread_id: str,
+) -> dict | None:
+    with _as_connection(db) as conn:
+        row = conn.execute(
+            """SELECT t.*, COUNT(m.message_id) AS message_count
+               FROM assistant_threads t
+               LEFT JOIN assistant_messages m ON m.thread_id = t.thread_id
+               WHERE t.thread_id = ?
+               GROUP BY t.thread_id""",
+            (thread_id,),
+        ).fetchone()
+        return dict(row) if row and row["thread_id"] is not None else None
+
+
+def insert_assistant_message(
+    db: sqlite3.Connection | str | Path,
+    message_id: str | None = None,
+    thread_id: str = "",
+    sender_role: str = "user",
+    content: str = "",
+    citations: list | str | None = None,
+    generation_method: str | None = None,
+    provider_model: str | None = None,
+    latency_ms: int | None = None,
+    validation_status: str | None = None,
+    created_at: str | None = None,
+) -> dict:
+    mid = message_id or f"msg-{uuid4().hex[:12]}"
+    now = created_at or utc_now()
+    if isinstance(citations, (list, dict)):
+        citations_json = json.dumps(citations, ensure_ascii=False)
+        citations_list = citations if isinstance(citations, list) else [citations]
+    elif isinstance(citations, str):
+        citations_json = citations
+        try:
+            parsed = json.loads(citations)
+            citations_list = parsed if isinstance(parsed, list) else [parsed]
+        except (json.JSONDecodeError, TypeError, ValueError):
+            citations_list = [citations]
+    else:
+        citations_json = json.dumps([])
+        citations_list = []
+
+    with _as_connection(db) as conn:
+        conn.execute(
+            """INSERT INTO assistant_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                mid,
+                thread_id,
+                sender_role,
+                content,
+                citations_json,
+                generation_method,
+                provider_model,
+                latency_ms,
+                validation_status,
+                now,
+            ),
+        )
+        conn.execute(
+            """UPDATE assistant_threads SET updated_at = ? WHERE thread_id = ?""",
+            (now, thread_id),
+        )
+    return {
+        "message_id": mid,
+        "thread_id": thread_id,
+        "sender_role": sender_role,
+        "content": content,
+        "citations": citations_list,
+        "citations_json": citations_json,
+        "generation_method": generation_method,
+        "provider_model": provider_model,
+        "latency_ms": latency_ms,
+        "validation_status": validation_status,
+        "created_at": now,
+    }
+
+
+def list_assistant_messages(
+    db: sqlite3.Connection | str | Path,
+    thread_id: str,
+) -> list[dict]:
+    with _as_connection(db) as conn:
+        rows = conn.execute(
+            """SELECT * FROM assistant_messages WHERE thread_id = ? ORDER BY created_at ASC""",
+            (thread_id,),
+        ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["citations"] = (
+                    json.loads(item["citations_json"]) if item.get("citations_json") else []
+                )
+            except (json.JSONDecodeError, TypeError, ValueError):
+                item["citations"] = []
+            items.append(item)
+        return items
+
+
+def insert_assistant_feedback(
+    db: sqlite3.Connection | str | Path,
+    feedback_id: str | None = None,
+    message_id: str = "",
+    actor_id: str = "",
+    rating: str = "THUMBS_UP",
+    category: str | None = None,
+    comment: str | None = None,
+    created_at: str | None = None,
+) -> dict:
+    fid = feedback_id or f"fb-{uuid4().hex[:12]}"
+    now = created_at or utc_now()
+    with _as_connection(db) as conn:
+        conn.execute(
+            """INSERT INTO assistant_feedback VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                fid,
+                message_id,
+                actor_id,
+                rating,
+                category,
+                comment,
+                now,
+            ),
+        )
+    return {
+        "feedback_id": fid,
+        "message_id": message_id,
+        "actor_id": actor_id,
+        "rating": rating,
+        "category": category,
+        "comment": comment,
+        "created_at": now,
+    }

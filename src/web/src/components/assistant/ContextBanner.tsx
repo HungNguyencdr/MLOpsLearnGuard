@@ -1,0 +1,170 @@
+"use client";
+
+import React, { useState } from "react";
+import { AssistantContext } from "@/types/assistant";
+
+export interface ContextBannerProps {
+  context: AssistantContext;
+  onChangeContext?: (newContext: AssistantContext) => void;
+  onToggleSidebar?: () => void;
+}
+
+export const ContextBanner: React.FC<ContextBannerProps> = ({
+  context,
+  onChangeContext,
+  onToggleSidebar,
+}) => {
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editStudentId, setEditStudentId] = useState(context.student_id);
+  const [editModule, setEditModule] = useState(context.module_code);
+  const [editPresentation, setEditPresentation] = useState(context.presentation_code);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    onChangeContext?.({
+      ...context,
+      student_id: editStudentId.trim() || context.student_id,
+      module_code: editModule.trim() || context.module_code,
+      presentation_code: editPresentation.trim() || context.presentation_code,
+    });
+    setIsModalOpen(false);
+  };
+
+  return (
+    <>
+      <div className="assistant-context-banner">
+        <div className="banner-chips">
+          {onToggleSidebar && (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              className="sidebar-toggle-btn"
+              aria-label="Mở danh sách hội thoại"
+            >
+              <svg
+                aria-hidden="true"
+                width={16}
+                height={16}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            </button>
+          )}
+
+          <div className="context-title">
+            <span className="pulse-dot" />
+            <span>Bộ lọc:</span>
+          </div>
+
+          <div className="chip chip-student">
+            <span>Sinh viên: {context.student_id}</span>
+          </div>
+
+          <div className="chip chip-course">
+            <span>Học phần: {context.module_code}</span>
+          </div>
+
+          <div className="chip chip-course">
+            <span>Học kỳ: {context.presentation_code}</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsModalOpen(true)}
+          className="change-context-btn"
+        >
+          <span>🔄</span>
+          <span>Đổi bộ lọc</span>
+        </button>
+      </div>
+
+      {/* Change Filter Modal */}
+      {isModalOpen && (
+        <div className="modal-overlay">
+          <div className="context-modal-box">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+              <h3 style={{ margin: 0 }}>Tùy chỉnh Bộ lọc AI</h3>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--muted)" }}
+                aria-label="Đóng hộp thoại"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div>
+                <label className="field-label" htmlFor="student-id-input">
+                  Sinh viên (Student ID)
+                </label>
+                <input
+                  id="student-id-input"
+                  type="text"
+                  className="field-input"
+                  value={editStudentId}
+                  onChange={(e) => setEditStudentId(e.target.value)}
+                  placeholder="Ví dụ: 2065691"
+                  required
+                />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div>
+                  <label className="field-label" htmlFor="module-input">
+                    Học phần
+                  </label>
+                  <input
+                    id="module-input"
+                    type="text"
+                    className="field-input"
+                    value={editModule}
+                    onChange={(e) => setEditModule(e.target.value)}
+                    placeholder="AAA"
+                  />
+                </div>
+
+                <div>
+                  <label className="field-label" htmlFor="presentation-input">
+                    Học kỳ
+                  </label>
+                  <input
+                    id="presentation-input"
+                    type="text"
+                    className="field-input"
+                    value={editPresentation}
+                    onChange={(e) => setEditPresentation(e.target.value)}
+                    placeholder="2013J"
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setIsModalOpen(false)}
+                >
+                  Hủy
+                </button>
+                <button type="submit" className="primary">
+                  Áp dụng bộ lọc
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

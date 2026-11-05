@@ -18,3 +18,4 @@ dist/
 !data/interim/.gitkeep
 !data/processed/.gitkeep
 !artifacts/models/.gitkeep
+docs/frontend/

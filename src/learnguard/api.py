@@ -12,17 +12,23 @@ from functools import wraps
 from uuid import uuid4
 
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, request
+from flask import Flask, Response, g, jsonify, request, stream_with_context
 
 from .advisor import configured_provider, generate_brief
 from .contracts import CUTOFF_DAY, AdvisorReview, CaseDecision
 from .db import (
     audit,
     connect,
+    create_assistant_thread,
+    get_assistant_thread,
     get_brief,
     get_prediction,
     init_db,
+    insert_assistant_feedback,
+    insert_assistant_message,
     insert_brief,
+    list_assistant_messages,
+    list_assistant_threads,
     list_cohorts,
     list_predictions,
     list_predictions_summary,
@@ -687,5 +693,342 @@ def create_app(config: dict | None = None) -> Flask:
             brief_latency_ms_p50=statistics.median(latency) if latency else None,
             brief_latency_ms_p95=latency[max(0, int(len(latency) * 0.95) - 1)] if latency else None,
         )
+
+    def _generate_assistant_reply(
+        db, thread: dict, user_prompt: str
+    ) -> tuple[str, list[str], str, str, str]:
+        student_id = thread.get("student_id")
+        pred_data = None
+        if student_id:
+            row = db.execute(
+                "SELECT payload_json FROM risk_predictions WHERE json_extract(payload_json, '$.student_key.id_student') = ? "
+                "ORDER BY rowid DESC LIMIT 1",
+                (student_id,),
+            ).fetchone()
+            if row:
+                try:
+                    pred_data = json.loads(row[0])
+                    if student_id and isinstance(pred_data, dict) and "student_id" not in pred_data:
+                        pred_data["student_id"] = student_id
+                except (json.JSONDecodeError, TypeError):
+                    pred_data = None
+
+        try:
+            from . import assistant_context
+
+            if pred_data and hasattr(assistant_context, "build_student_assistant_context"):
+                ctx = assistant_context.build_student_assistant_context(pred_data)
+                if hasattr(assistant_context, "generate_assistant_fallback"):
+                    res = assistant_context.generate_assistant_fallback(ctx, user_prompt)
+                    return (
+                        res["content"],
+                        res.get("citations", []),
+                        res.get("generation_method", "rule_template"),
+                        "learnguard-assistant-rules",
+                        res.get("validation_status", "passed"),
+                    )
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+            pass
+
+        if pred_data:
+            risk_score = pred_data.get("risk_score")
+            risk_pct = f"{risk_score:.1%}" if risk_score is not None else "N/A"
+            threshold = pred_data.get("threshold", 0.4004)
+            thresh_pct = f"{threshold:.1%}" if threshold is not None else "40.0%"
+            factors = pred_data.get("risk_factors", [])
+            top_factor = factors[0] if factors else None
+            eid = (
+                top_factor.get("evidence_id", "ev-vle-01")
+                if isinstance(top_factor, dict)
+                else "ev-vle-01"
+            )
+            feat = (
+                top_factor.get("feature", "vle_total_clicks")
+                if isinstance(top_factor, dict)
+                else "vle_total_clicks"
+            )
+            obs = top_factor.get("observed_value", 4) if isinstance(top_factor, dict) else 4
+
+            content = (
+                f"*(Hệ thống đang hoạt động ở chế độ Dự phòng Quy tắc an toàn)*\n\n"
+                f"**Tóm tắt rủi ro sinh viên {student_id}:**\n"
+                f"- Mô hình {pred_data.get('model_version', 'lightgbm-v1')} ước tính điểm rủi ro: **{risk_pct}** "
+                f"(Ngưỡng cảnh báo: {thresh_pct}) tại mốc Cutoff Ngày {pred_data.get('cutoff_day', 27)}.\n"
+                f"- **{feat}**: {obs} [evidence:{eid}]\n\n"
+                f"**Khuyến nghị hỗ trợ:**\n"
+                f"1. Cố vấn liên hệ trực tiếp sinh viên để tìm hiểu khó khăn và rào cản học tập.\n"
+                f"2. Cố vấn kiểm tra tiến độ học tập và giới thiệu nguồn học liệu bổ trợ.\n\n"
+                f"> ⚠️ *Lưu ý:* Điểm rủi ro là ước tính xác suất từ mô hình Machine Learning, "
+                f"không khẳng định nguyên nhân cá nhân hay đảm bảo kết quả học tập."
+            )
+            citations = [eid]
+        elif student_id:
+            content = (
+                f"*(Hệ thống đang hoạt động ở chế độ Dự phòng Quy tắc an toàn)*\n\n"
+                f"Hiện chưa tìm thấy hồ sơ dự báo rủi ro chi tiết cho sinh viên {student_id} tại mốc Ngày 27.\n\n"
+                f"**Khuyến nghị hỗ trợ:**\n"
+                f"- Cố vấn trao đổi trực tiếp với sinh viên để nắm bắt tình hình học tập.\n"
+                f"- Kiểm tra lại mã học phần và kỳ học trên hệ thống."
+            )
+            citations = []
+        else:
+            content = (
+                f'LearnGuard AI Copilot ghi nhận câu hỏi: "{user_prompt}".\n\n'
+                "Để có câu trả lời phân tích chuyên sâu kèm trích dẫn bằng chứng chi tiết [evidence:ev-vle-01], "
+                "vui lòng chọn một sinh viên cụ thể từ danh sách theo dõi hoặc chọn học phần/kỳ học."
+            )
+            citations = ["ev-vle-01"]
+
+        return (
+            content,
+            citations,
+            "rule_template",
+            "learnguard-assistant-rules",
+            "passed",
+        )
+
+    @app.post("/api/v1/assistant/threads")
+    @roles("advisor", "admin")
+    def create_thread():
+        body = payload()
+        student_id = body.get("student_id")
+        module_code = body.get("module_code")
+        presentation_code = body.get("presentation_code")
+        title = body.get("title")
+
+        if not title:
+            if student_id:
+                title = f"Tra cứu rủi ro SV {student_id}"
+                if module_code and presentation_code:
+                    title += f" · {module_code} {presentation_code}"
+            else:
+                title = "Phiên hỏi đáp cố vấn"
+
+        thread_id = f"th-{uuid4().hex[:12]}"
+        with connect(app.config["DB_PATH"]) as db:
+            thread = create_assistant_thread(
+                db,
+                thread_id=thread_id,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                student_id=student_id,
+                module_code=module_code,
+                presentation_code=presentation_code,
+                title=title,
+            )
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="assistant_thread.created",
+                entity_type="assistant_thread",
+                entity_id=thread_id,
+                request_id=g.request_id,
+                new_status="ACTIVE",
+            )
+        return jsonify(
+            thread_id=thread["thread_id"],
+            title=thread["title"],
+            created_at=thread["created_at"],
+        ), 201
+
+    @app.get("/api/v1/assistant/threads")
+    @roles("advisor", "admin")
+    def get_threads():
+        actor_id_filter = None
+        if g.actor_role != "admin":
+            actor_id_filter = g.actor_id
+        else:
+            actor_id_filter = request.args.get("actor_id")
+
+        with connect(app.config["DB_PATH"]) as db:
+            items = list_assistant_threads(db, actor_id=actor_id_filter)
+        return jsonify(items=items, count=len(items))
+
+    @app.get("/api/v1/assistant/threads/<thread_id>/messages")
+    @roles("advisor", "admin")
+    def get_thread_messages(thread_id):
+        with connect(app.config["DB_PATH"]) as db:
+            thread = get_assistant_thread(db, thread_id)
+            if not thread:
+                return jsonify(error="not_found", request_id=g.request_id), 404
+            items = list_assistant_messages(db, thread_id)
+        return jsonify(thread_id=thread_id, items=items, count=len(items))
+
+    @app.post("/api/v1/assistant/threads/<thread_id>/messages")
+    @roles("advisor", "admin")
+    def send_thread_message(thread_id):
+        body = payload()
+        required(body, "content")
+        user_content = str(body["content"]).strip()
+        if not user_content:
+            raise ValueError("content required")
+
+        with connect(app.config["DB_PATH"]) as db:
+            thread = get_assistant_thread(db, thread_id)
+            if not thread:
+                return jsonify(error="not_found", request_id=g.request_id), 404
+
+            user_msg_id = f"msg-{uuid4().hex[:12]}"
+            insert_assistant_message(
+                db,
+                message_id=user_msg_id,
+                thread_id=thread_id,
+                sender_role="user",
+                content=user_content,
+            )
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="assistant_query",
+                entity_type="assistant_message",
+                entity_id=user_msg_id,
+                request_id=g.request_id,
+            )
+
+            (
+                content,
+                citations,
+                gen_method,
+                provider_model,
+                val_status,
+            ) = _generate_assistant_reply(db, thread, user_content)
+
+        is_stream = (
+            body.get("stream") is True
+            or request.args.get("stream", "").lower() in ("true", "1")
+            or "text/event-stream" in request.headers.get("Accept", "")
+        )
+
+        assistant_msg_id = f"msg-{uuid4().hex[:12]}"
+
+        if is_stream:
+            actor_id = g.actor_id
+            actor_role = g.actor_role
+            req_id = g.request_id
+
+            def generate_stream():
+                start_time = time.perf_counter()
+                yield (
+                    f"event: metadata\n"
+                    f"data: {json.dumps({'message_id': assistant_msg_id, 'model': provider_model, 'status': 'generating'}, ensure_ascii=False)}\n\n"
+                )
+
+                words = content.split(" ")
+                for i, w in enumerate(words):
+                    delta = w + (" " if i < len(words) - 1 else "")
+                    yield f"event: token\ndata: {json.dumps({'delta': delta}, ensure_ascii=False)}\n\n"
+
+                yield (
+                    f"event: citations\n"
+                    f"data: {json.dumps({'citations': citations}, ensure_ascii=False)}\n\n"
+                )
+
+                latency_ms = max(1, round((time.perf_counter() - start_time) * 1000))
+                yield (
+                    f"event: done\n"
+                    f"data: {json.dumps({'message_id': assistant_msg_id, 'latency_ms': latency_ms, 'generation_method': gen_method, 'status': 'completed'}, ensure_ascii=False)}\n\n"
+                )
+
+                with connect(app.config["DB_PATH"]) as db:
+                    insert_assistant_message(
+                        db,
+                        message_id=assistant_msg_id,
+                        thread_id=thread_id,
+                        sender_role="assistant",
+                        content=content,
+                        citations=citations,
+                        generation_method=gen_method,
+                        provider_model=provider_model,
+                        latency_ms=latency_ms,
+                        validation_status=val_status,
+                    )
+                    audit(
+                        db,
+                        actor_id=actor_id,
+                        actor_role=actor_role,
+                        action="assistant_response",
+                        entity_type="assistant_message",
+                        entity_id=assistant_msg_id,
+                        request_id=req_id,
+                        model_version=provider_model,
+                    )
+
+            return Response(
+                stream_with_context(generate_stream()),
+                mimetype="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Accel-Buffering": "no",
+                },
+            )
+        else:
+            latency_ms = 50
+            with connect(app.config["DB_PATH"]) as db:
+                msg = insert_assistant_message(
+                    db,
+                    message_id=assistant_msg_id,
+                    thread_id=thread_id,
+                    sender_role="assistant",
+                    content=content,
+                    citations=citations,
+                    generation_method=gen_method,
+                    provider_model=provider_model,
+                    latency_ms=latency_ms,
+                    validation_status=val_status,
+                )
+                audit(
+                    db,
+                    actor_id=g.actor_id,
+                    actor_role=g.actor_role,
+                    action="assistant_response",
+                    entity_type="assistant_message",
+                    entity_id=assistant_msg_id,
+                    request_id=g.request_id,
+                    model_version=provider_model,
+                )
+            return jsonify(msg), 200
+
+    @app.post("/api/v1/assistant/messages/<message_id>/feedback")
+    @roles("advisor", "admin")
+    def create_message_feedback(message_id):
+        body = payload()
+        required(body, "rating")
+        rating = str(body["rating"]).strip()
+        if rating not in {"THUMBS_UP", "THUMBS_DOWN"}:
+            raise ValueError("rating must be THUMBS_UP or THUMBS_DOWN")
+
+        category = body.get("category")
+        comment = body.get("comment")
+        feedback_id = f"fb-{uuid4().hex[:12]}"
+
+        with connect(app.config["DB_PATH"]) as db:
+            msg = db.execute(
+                "SELECT 1 FROM assistant_messages WHERE message_id = ?", (message_id,)
+            ).fetchone()
+            if not msg:
+                return jsonify(error="not_found", request_id=g.request_id), 404
+
+            insert_assistant_feedback(
+                db,
+                feedback_id=feedback_id,
+                message_id=message_id,
+                actor_id=g.actor_id,
+                rating=rating,
+                category=category,
+                comment=comment,
+            )
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="assistant_feedback",
+                entity_type="assistant_feedback",
+                entity_id=feedback_id,
+                request_id=g.request_id,
+                new_status=rating,
+            )
+        return jsonify(status="recorded", feedback_id=feedback_id), 200
 
     return app

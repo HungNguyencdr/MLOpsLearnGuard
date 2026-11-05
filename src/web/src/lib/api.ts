@@ -95,7 +95,7 @@ export async function backendFetch<T>(
     if (err instanceof ApiError) {
       throw err;
     }
-    if (err instanceof Error && err.name === "AbortError") {
+    if (err && typeof err === "object" && "name" in err && err.name === "AbortError") {
       throw new ApiError({
         status: 504,
         error: "timeout",
