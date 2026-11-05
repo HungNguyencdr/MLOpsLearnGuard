@@ -663,4 +663,3 @@ def insert_assistant_feedback(
         "comment": comment,
         "created_at": now,
     }
-
