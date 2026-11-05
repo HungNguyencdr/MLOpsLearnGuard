@@ -194,7 +194,6 @@ describe("ContextBanner", () => {
     expect(screen.getByText("Sinh viên: 2065691")).toBeInTheDocument();
     expect(screen.getByText("Học phần: AAA")).toBeInTheDocument();
     expect(screen.getByText("Học kỳ: 2013J")).toBeInTheDocument();
-    expect(screen.getByText("Rủi ro: 93.2%")).toBeInTheDocument();
 
     const changeBtn = screen.getByRole("button", { name: "🔄 Đổi bộ lọc" });
     await user.click(changeBtn);

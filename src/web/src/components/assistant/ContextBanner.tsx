@@ -18,20 +18,14 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
   const [editStudentId, setEditStudentId] = useState(context.student_id);
   const [editModule, setEditModule] = useState(context.module_code);
   const [editPresentation, setEditPresentation] = useState(context.presentation_code);
-  const [editRiskScore, setEditRiskScore] = useState(context.risk_score.toString());
-
-  const isHighRisk = context.risk_score >= context.threshold;
-  const riskPercentage = (context.risk_score * 100).toFixed(1);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedRisk = parseFloat(editRiskScore) || context.risk_score;
     onChangeContext?.({
       ...context,
       student_id: editStudentId.trim() || context.student_id,
       module_code: editModule.trim() || context.module_code,
       presentation_code: editPresentation.trim() || context.presentation_code,
-      risk_score: parsedRisk,
     });
     setIsModalOpen(false);
   };
@@ -80,11 +74,6 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
 
           <div className="chip chip-course">
             <span>Học kỳ: {context.presentation_code}</span>
-          </div>
-
-          <div className={`chip ${isHighRisk ? "chip-risk-high" : "chip-risk-low"}`}>
-            <span>Rủi ro: {riskPercentage}%</span>
-            <span>({isHighRisk ? "Cao" : "Thấp"})</span>
           </div>
         </div>
 
@@ -158,22 +147,6 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
                     placeholder="2013J"
                   />
                 </div>
-              </div>
-
-              <div>
-                <label className="field-label" htmlFor="risk-score-input">
-                  Điểm rủi ro mô hình (0.00 – 1.00)
-                </label>
-                <input
-                  id="risk-score-input"
-                  type="number"
-                  step="any"
-                  min="0"
-                  max="1"
-                  className="field-input"
-                  value={editRiskScore}
-                  onChange={(e) => setEditRiskScore(e.target.value)}
-                />
               </div>
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
