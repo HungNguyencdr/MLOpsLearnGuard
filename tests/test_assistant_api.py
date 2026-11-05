@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 # Ensure worktree's src is used even if an editable install exists in site-packages
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -160,6 +162,68 @@ class AssistantApiTests(unittest.TestCase):
         self.assertEqual(history["items"][0]["sender_role"], "user")
         self.assertEqual(history["items"][0]["content"], "Tại sao sinh viên có rủi ro cao?")
         self.assertEqual(history["items"][1]["sender_role"], "assistant")
+
+    @patch.dict(
+        os.environ,
+        {
+            "LEARNGUARD_LLM_PROVIDER": "gemini",
+            "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
+            "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+        },
+        clear=True,
+    )
+    @patch("learnguard.advisor.requests.post")
+    def test_chat_api_calls_gemini_and_persists_generation_metadata(self, post: Mock):
+        """A chat request with a prediction calls Gemini and persists its validated result."""
+        answer = (
+            "Tương tác trang chủ ghi nhận 4 lượt "
+            "[evidence:ev-vle-homepage-01]. Cố vấn có thể trao đổi để xác minh thêm."
+        )
+        response = Mock()
+        response.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": answer}]}}]
+        }
+        post.return_value = response
+
+        thread_res = self.client.post(
+            "/api/v1/assistant/threads",
+            headers=self.advisor_headers,
+            json={
+                "student_id": "2065691",
+                "module_code": "AAA",
+                "presentation_code": "2013J",
+            },
+        )
+        self.assertEqual(thread_res.status_code, 201)
+        thread_id = thread_res.get_json()["thread_id"]
+
+        result = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.advisor_headers,
+            json={"content": "Vì sao rủi ro cao?"},
+        )
+
+        self.assertEqual(result.status_code, 200)
+        message = result.get_json()
+        self.assertEqual(message["content"], answer)
+        self.assertEqual(message["generation_method"], "llm")
+        self.assertEqual(message["provider_model"], "unit-test-gemini")
+        self.assertEqual(message["validation_status"], "passed")
+        self.assertEqual(message["citations"], ["ev-vle-homepage-01"])
+        post.assert_called_once()
+
+        request = post.call_args.kwargs
+        self.assertIn("Vì sao rủi ro cao?", request["json"]["contents"][0]["parts"][0]["text"])
+        self.assertIn("ev-vle-homepage-01", request["json"]["contents"][0]["parts"][0]["text"])
+
+        history = self.client.get(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.advisor_headers,
+        ).get_json()
+        saved = history["items"][-1]
+        self.assertEqual(saved["generation_method"], "llm")
+        self.assertEqual(saved["provider_model"], "unit-test-gemini")
+        self.assertEqual(saved["validation_status"], "passed")
 
     def test_post_message_sse_streaming(self):
         """Post a message with Accept: text/event-stream and verify SSE events stream."""

@@ -3,7 +3,7 @@
 import os
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
 
@@ -276,6 +276,70 @@ class TestAssistantLLM(unittest.TestCase):
             self.assertIsNotNone(prov)
             with self.assertRaises(OSError):
                 prov("sys", "usr")
+
+    @patch.dict(
+        os.environ,
+        {
+            "LEARNGUARD_LLM_PROVIDER": "gemini",
+            "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
+            "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+        },
+        clear=True,
+    )
+    @patch("learnguard.advisor.requests.post")
+    def test_configured_gemini_assistant_provider_sends_prompts(self, post: Mock) -> None:
+        """Gemini adapter uses configured model/key and returns generated text."""
+        response = Mock()
+        response.json.return_value = {
+            "candidates": [
+                {"content": {"parts": [{"text": "Grounded reply"}, {"text": " continued"}]}}
+            ]
+        }
+        post.return_value = response
+
+        provider = configured_assistant_provider()
+        self.assertIsNotNone(provider)
+        self.assertEqual(provider.model, "unit-test-gemini")
+
+        result = provider("system instructions", "advisor question")
+
+        self.assertEqual(result, "Grounded reply continued")
+        response.raise_for_status.assert_called_once_with()
+        post.assert_called_once()
+        url = post.call_args.args[0]
+        self.assertEqual(
+            url,
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "unit-test-gemini:generateContent?key=unit-test-key",
+        )
+        request = post.call_args.kwargs
+        self.assertEqual(request["json"]["systemInstruction"]["parts"][0]["text"], "system instructions")
+        self.assertEqual(request["json"]["contents"][0]["parts"][0]["text"], "advisor question")
+        self.assertEqual(request["timeout"], 30)
+
+    @patch.dict(
+        os.environ,
+        {
+            "LEARNGUARD_LLM_PROVIDER": "gemini",
+            "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
+            "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+        },
+        clear=True,
+    )
+    @patch("learnguard.advisor.requests.post")
+    def test_gemini_request_error_uses_safe_fallback(self, post: Mock) -> None:
+        """A Gemini transport error does not escape the turn or produce an LLM result."""
+        import requests
+
+        post.side_effect = requests.Timeout("test timeout")
+        provider = configured_assistant_provider()
+
+        result = execute_assistant_turn(self.context, "Giải thích rủi ro?", provider)
+
+        self.assertEqual(result["status"], "ASSISTANT_FALLBACK")
+        self.assertEqual(result["generation_method"], "rule_template")
+        self.assertEqual(result["validation_status"], "passed_fallback")
+        post.assert_called_once()
 
 
 if __name__ == "__main__":
