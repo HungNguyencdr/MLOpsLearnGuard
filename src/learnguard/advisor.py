@@ -249,3 +249,41 @@ def configured_provider() -> Callable[[dict], dict] | None:
 
     invoke.model = model
     return invoke
+
+
+def configured_assistant_provider() -> Callable[[str, str], str] | None:
+    """Configured provider for AI Assistant Chat. Returns (system_prompt, user_prompt) -> response_text."""
+    provider = os.getenv("LEARNGUARD_LLM_PROVIDER", "none")
+    if provider == "none":
+        return None
+    if provider != "openai":
+        raise ValueError("unsupported LLM provider")
+    api_key = os.getenv("LEARNGUARD_OPENAI_API_KEY")
+    model = os.getenv("LEARNGUARD_OPENAI_MODEL")
+    if not api_key or not model:
+
+        def unavailable(_system: str, _user: str) -> str:
+            raise OSError("OpenAI API key or model missing")
+
+        return unavailable
+
+    def invoke(system_prompt: str, user_prompt: str) -> str:
+        response = requests.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                "temperature": 0.2,
+            },
+            timeout=15,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return str(data["choices"][0]["message"]["content"])
+
+    invoke.model = model
+    return invoke
