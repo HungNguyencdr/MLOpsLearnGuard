@@ -21,9 +21,9 @@ test("P0 Dashboard → Profile → Citation → AI placeholder → Review", asyn
   await expect(citation).toBeFocused();
 
   await page.getByRole("link", { name: "Trợ lý AI" }).first().click();
-  await expect(page.getByRole("heading", { name: "Trợ lý AI chưa khả dụng" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Chat chưa khả dụng" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Gửi câu hỏi" })).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "Hội thoại AI" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Nhập câu hỏi trợ lý AI" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi câu hỏi" })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("heading", { name: "100001" })).toBeVisible();
 
