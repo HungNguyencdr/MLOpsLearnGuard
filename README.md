@@ -10,8 +10,8 @@ Yêu cầu Python 3.10+ và Node.js 20.9+.
 python -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
-# Tạo hai bearer token riêng bằng bộ sinh ngẫu nhiên an toàn (>= 32 ký tự),
-# rồi điền LEARNGUARD_ADMIN_TOKEN và LEARNGUARD_ADVISOR_TOKEN vào .env.
+# Local/dev: tạo hai bearer token riêng (>= 32 ký tự), điền ADMIN/ADVISOR,
+# rồi sao chép advisor token vào LEARNGUARD_API_TOKEN trong .env.
 .venv\Scripts\python -m learnguard.cli init-db
 .venv\Scripts\python -m learnguard.cli seed-demo
 .venv\Scripts\python -m learnguard.cli serve
@@ -22,14 +22,14 @@ Trong terminal khác, chạy giao diện Next.js:
 ```powershell
 cd src/web
 Copy-Item .env.example .env.local
-# Điền LEARNGUARD_API_TOKEN trong .env.local bằng đúng advisor token ở .env.
+# Chỉ dùng local/dev: điền LEARNGUARD_API_TOKEN trong .env.local bằng advisor token.
 npm ci
 npm run dev
 ```
 
 Mở [http://localhost:3000](http://localhost:3000). Có thể chạy cả hai dịch vụ bằng `docker compose up --build`.
 
-Token mẫu để trống có chủ đích. Backend từ chối khởi động nếu token thiếu, ngắn hơn 32 ký tự hoặc dùng chung cho advisor/admin. Không mở giao diện local này ra mạng: Next.js route handlers hiện dùng một advisor credential phía server và chưa xác thực từng người dùng. Cần OIDC hoặc reverse proxy có xác thực trước khi triển khai cho nhiều người dùng.
+Token mẫu để trống có chủ đích. Shared bearer token chỉ dùng trong local/development. Cho người dùng tổ chức, cấu hình `LEARNGUARD_AUTH_MODE=oidc` cùng issuer/client credentials/JWKS/audience/role claim; backend từ chối token không hợp lệ và user chưa active. Next.js giữ access token trong session Auth.js được mã hóa server-side; browser không nhận advisor token. OIDC cần HTTPS và redirect URI `https://<host>/api/auth/callback/organization` đã đăng ký ở IdP.
 
 `seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**. Xem [runbook](docs/runbook.md) để tạo 33 feature từ OULAD và import dự báo bằng model `.pkl` đã cung cấp; không cần huấn luyện lại. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
 

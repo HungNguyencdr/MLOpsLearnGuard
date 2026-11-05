@@ -22,6 +22,8 @@ class ApiTests(unittest.TestCase):
         self.app = create_app(
             {
                 "TESTING": True,
+                "ENVIRONMENT": "development",
+                "AUTH_MODE": "token",
                 "DB_PATH": str(self.db_path),
                 "ADMIN_TOKEN": "admin-test",
                 "ADVISOR_TOKEN": "advisor-test",
@@ -334,9 +336,20 @@ class ApiTests(unittest.TestCase):
         )
 
     def test_production_requires_distinct_strong_tokens(self):
+        with self.assertRaisesRegex(RuntimeError, "only in local/development"):
+            create_app({
+                "TESTING": False,
+                "ENVIRONMENT": "production",
+                "AUTH_MODE": "token",
+                "DB_PATH": str(self.db_path),
+                "ADMIN_TOKEN": "a" * 40,
+                "ADVISOR_TOKEN": "b" * 40,
+            })
         with self.assertRaisesRegex(RuntimeError, "at least 32 characters"):
             create_app({
                 "TESTING": False,
+                "ENVIRONMENT": "development",
+                "AUTH_MODE": "token",
                 "DB_PATH": str(self.db_path),
                 "ADMIN_TOKEN": "change-me-admin",
                 "ADVISOR_TOKEN": "advisor-short",
@@ -345,6 +358,8 @@ class ApiTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "must be different"):
             create_app({
                 "TESTING": False,
+                "ENVIRONMENT": "development",
+                "AUTH_MODE": "token",
                 "DB_PATH": str(self.db_path),
                 "ADMIN_TOKEN": strong,
                 "ADVISOR_TOKEN": strong,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "@/components/common/Icon";
 import { useCohort } from "@/context/CohortContext";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 
 export const Sidebar: React.FC = () => {
   const pathname = usePathname();
@@ -51,6 +52,7 @@ export const Sidebar: React.FC = () => {
       </nav>
 
       <div className="sidebar-bottom">
+        <LogoutButton />
         {currentCohort?.is_demo && (
           <div className="demo-label">SYNTHETIC DEMO</div>
         )}

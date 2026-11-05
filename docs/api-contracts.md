@@ -1,6 +1,8 @@
 # API contract v1
 
-Bearer token riêng cho advisor/admin lấy từ secret môi trường; production startup từ chối token thiếu, dưới 32 ký tự hoặc trùng nhau. `GET /health` không cần token. `401` khi thiếu/sai token, `403` nếu không đúng vai trò, `404` nếu không tìm thấy, `409` khi version stale/trạng thái đã kết thúc, `422` khi vi phạm schema/luật nghiệp vụ. JSON lỗi có `error`, thường có `detail`, và `request_id`; mọi response có `X-Request-ID`. Role và actor audit được suy ra từ token; header actor do client gửi bị bỏ qua. Token advisor/admin hiện vẫn là credential dùng chung, nên actor trong audit là principal theo vai trò chứ chưa phải danh tính từng người.
+`LEARNGUARD_AUTH_MODE=oidc` xác minh access token JWT theo issuer, audience, JWKS signature, `exp`/`iat`/`sub` và role claim `roles` (mặc định cho phép `advisor`/`admin`). Subject phải được provision và active trong `oidc_users`; user inactive nhận `403 account_disabled`, token thiếu/sai/hết hạn nhận `401`, role không đủ nhận `403`. API không tin `X-Actor-ID`/`X-Actor-Role`; audit actor là `sub` đã xác minh. `LEARNGUARD_AUTH_MODE=token` chỉ được dùng local/development, với bearer tokens riêng theo role.
+
+`GET /health` không cần token. `401` khi thiếu/sai token, `403` nếu không đúng vai trò, `404` nếu không tìm thấy, `409` khi version stale/trạng thái đã kết thúc, `422` khi vi phạm schema/luật nghiệp vụ. JSON lỗi có `error`, thường có `detail`, và `request_id`; mọi response có `X-Request-ID`. Admin có thể provision/thu hồi subject qua `PUT /api/v1/admin/oidc-users/{subject}` với body `{"active": true|false}`; thao tác được audit. Cấp admin đầu tiên bằng CLI trên host tin cậy: `python -m learnguard.cli set-oidc-user-active --subject '<OIDC_SUB>' --active true`.
 
 | Method | Endpoint | Role | Kết quả |
 |---|---|---|---|
@@ -18,6 +20,8 @@ Bearer token riêng cho advisor/admin lấy từ secret môi trường; producti
 | POST | `/api/v1/interventions/{id}/follow-ups` | advisor/admin | Ghi follow-up thủ công |
 | GET | `/api/v1/audit-events` | admin | Audit events; `limit` (1–200, mặc định 100), `offset` (mặc định 0) |
 | GET | `/api/v1/metrics` | admin | Tổng số theo trạng thái |
+| GET | `/api/v1/auth/whoami` | advisor/admin | Subject đã xác minh và role |
+| PUT | `/api/v1/admin/oidc-users/{subject}` | admin | Provision, activate hoặc revoke subject OIDC |
 
 `RiskPrediction.status` là `READY`, `INSUFFICIENT_DATA` hoặc `PREDICTION_FAILED`. Chỉ `READY` có `risk_score`, `threshold`, `predicted_label`. `AdvisorBrief.status` là `BRIEF_VALIDATED`, `BRIEF_FALLBACK` hoặc `BRIEF_FAILED`. Brief fallback có `generation_method=rule_template` và luôn cần human review. Review brief và quyết định case là hai bản ghi độc lập.
 

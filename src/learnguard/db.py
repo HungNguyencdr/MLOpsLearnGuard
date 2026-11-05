@@ -73,6 +73,10 @@ BEGIN SELECT RAISE(ABORT, 'audit is append only'); END;
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS oidc_users (
+  subject TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
 """
 
 
@@ -116,6 +120,28 @@ def init_db(path: str | Path) -> None:
             "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
             (3, utc_now()),
         )
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (4, utc_now()),
+        )
+
+
+def oidc_subject_is_active(db, subject: str) -> bool:
+    row = db.execute("SELECT active FROM oidc_users WHERE subject=?", (subject,)).fetchone()
+    return bool(row and row[0])
+
+
+def oidc_subject_status(db, subject: str) -> bool | None:
+    row = db.execute("SELECT active FROM oidc_users WHERE subject=?", (subject,)).fetchone()
+    return bool(row[0]) if row else None
+
+
+def set_oidc_subject_active(db, subject: str, active: bool) -> None:
+    db.execute(
+        "INSERT INTO oidc_users(subject, active, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(subject) DO UPDATE SET active=excluded.active, updated_at=excluded.updated_at",
+        (subject, int(active), utc_now()),
+    )
 
 
 def audit(

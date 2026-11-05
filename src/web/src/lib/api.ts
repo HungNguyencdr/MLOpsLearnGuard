@@ -1,4 +1,6 @@
+import "server-only";
 import { ApiClientError } from "./types";
+import { assertSameOrigin, backendAccessToken } from "@/auth";
 
 export class ApiError extends Error {
   status: number;
@@ -19,15 +21,6 @@ export class ApiError extends Error {
 }
 
 const API_BASE = (process.env.LEARNGUARD_API_URL || "http://127.0.0.1:5000").replace(/\/$/, "");
-const API_TOKEN = process.env.LEARNGUARD_API_TOKEN;
-
-function requireApiToken(): string {
-  if (!API_TOKEN || API_TOKEN.length < 32 || API_TOKEN.startsWith("change-me")) {
-    throw new Error("LEARNGUARD_API_TOKEN must be set to a secret of at least 32 characters");
-  }
-  return API_TOKEN;
-}
-
 export async function backendFetch<T>(
   path: string,
   init?: RequestInit & { timeoutMs?: number }
@@ -39,7 +32,20 @@ export async function backendFetch<T>(
   const url = `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
 
   const headers = new Headers(init?.headers || {});
-  headers.set("Authorization", `Bearer ${requireApiToken()}`);
+  if (init?.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
+    try {
+      await assertSameOrigin();
+    } catch {
+      throw new ApiError({ status: 403, error: "csrf_validation_failed", detail: "Yêu cầu không cùng nguồn." });
+    }
+  }
+  let accessToken: string;
+  try {
+    accessToken = await backendAccessToken();
+  } catch {
+    throw new ApiError({ status: 401, error: "authentication_required", detail: "Cần đăng nhập để tiếp tục." });
+  }
+  headers.set("Authorization", `Bearer ${accessToken}`);
   if (!headers.has("Content-Type") && init?.body) {
     headers.set("Content-Type", "application/json");
   }

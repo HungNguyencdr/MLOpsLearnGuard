@@ -21,7 +21,7 @@ from .contracts import (
     StudentKey,
 )
 from .data import prepare
-from .db import connect, init_db, insert_predictions
+from .db import connect, init_db, insert_predictions, set_oidc_subject_active
 from .ml import model_manifest, predict_rows
 from .pretrained import pretrained_manifest, score_pretrained_models
 
@@ -38,6 +38,7 @@ def main() -> None:
             "batch-predict",
             "inspect-pretrained",
             "score-pretrained",
+            "set-oidc-user-active",
             "serve",
         ],
     )
@@ -47,12 +48,21 @@ def main() -> None:
     parser.add_argument("--idempotency-key")
     parser.add_argument("--features-csv", help="33-feature CSV for standalone scoring")
     parser.add_argument("--output-csv", help="new output CSV for standalone scores")
+    parser.add_argument("--subject", help="OIDC subject to activate/deactivate")
+    parser.add_argument("--active", choices=["true", "false"])
     parser.add_argument("--model", choices=["lgb", "lr", "both"], default=None)
     args = parser.parse_args()
     db_path = os.getenv("LEARNGUARD_DB", "learnguard.db")
     if args.command == "init-db":
         init_db(db_path)
         print(f"Initialized {db_path}")
+    elif args.command == "set-oidc-user-active":
+        if not args.subject or not args.active:
+            parser.error("set-oidc-user-active requires --subject and --active true|false")
+        init_db(db_path)
+        with connect(db_path) as db:
+            set_oidc_subject_active(db, args.subject, args.active == "true")
+        print(f"OIDC subject status updated active={args.active}")
     elif args.command == "prepare":
         csv, manifest = prepare(args.raw_dir, args.processed_dir)
         print(f"Snapshots: {csv}\nManifest: {manifest}")

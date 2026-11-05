@@ -26,8 +26,12 @@ from .db import (
     list_cohorts,
     list_predictions,
     list_predictions_summary,
+    oidc_subject_is_active,
+    oidc_subject_status,
+    set_oidc_subject_active,
     utc_now,
 )
+from .oidc import InvalidAccessToken, verify_access_token
 
 
 class MalformedJSON(ValueError):
@@ -39,12 +43,33 @@ def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
     app.config.update(
         DB_PATH=os.getenv("LEARNGUARD_DB", "learnguard.db"),
+        AUTH_MODE=os.getenv("LEARNGUARD_AUTH_MODE", "token"),
+        ENVIRONMENT=os.getenv("LEARNGUARD_ENV", "production"),
         ADMIN_TOKEN=os.getenv("LEARNGUARD_ADMIN_TOKEN"),
         ADVISOR_TOKEN=os.getenv("LEARNGUARD_ADVISOR_TOKEN"),
+        OIDC_ISSUER=os.getenv("LEARNGUARD_OIDC_ISSUER"),
+        OIDC_AUDIENCE=os.getenv("LEARNGUARD_OIDC_AUDIENCE"),
+        OIDC_JWKS_URL=os.getenv("LEARNGUARD_OIDC_JWKS_URL"),
+        OIDC_ROLES_CLAIM=os.getenv("LEARNGUARD_OIDC_ROLES_CLAIM", "roles"),
+        OIDC_ADVISOR_ROLE=os.getenv("LEARNGUARD_OIDC_ADVISOR_ROLE", "advisor"),
+        OIDC_ADMIN_ROLE=os.getenv("LEARNGUARD_OIDC_ADMIN_ROLE", "admin"),
     )
     if config:
         app.config.update(config)
-    if not app.config.get("TESTING"):
+    auth_mode = app.config["AUTH_MODE"]
+    if auth_mode not in {"token", "oidc"}:
+        raise RuntimeError("LEARNGUARD_AUTH_MODE must be token or oidc")
+    if (
+        auth_mode == "token"
+        and not app.config.get("TESTING")
+        and app.config["ENVIRONMENT"] not in {"local", "development", "test"}
+    ):
+        raise RuntimeError("shared bearer tokens are allowed only in local/development")
+    if auth_mode == "oidc" and not all(
+        app.config.get(key) for key in ("OIDC_ISSUER", "OIDC_AUDIENCE", "OIDC_JWKS_URL")
+    ):
+        raise RuntimeError("OIDC issuer, audience and JWKS URL are required")
+    if auth_mode == "token" and not app.config.get("TESTING"):
         admin_token = app.config.get("ADMIN_TOKEN")
         advisor_token = app.config.get("ADVISOR_TOKEN")
         valid_tokens = all(
@@ -69,17 +94,37 @@ def create_app(config: dict | None = None) -> Flask:
             and all(char.isalnum() or char in "-_" for char in supplied_request_id)
         )
         g.request_id = supplied_request_id if valid_request_id else uuid4().hex
+        g.auth_status = "anonymous"
         authorization = request.headers.get("Authorization", "")
         scheme, separator, token = authorization.partition(" ")
         token = token.strip() if separator and scheme.lower() == "bearer" else ""
-        if token and hmac.compare_digest(token, app.config["ADMIN_TOKEN"] or ""):
-            g.actor_id = "shared-admin-credential"
-            g.actor_role = "admin"
-        elif token and hmac.compare_digest(token, app.config["ADVISOR_TOKEN"] or ""):
-            g.actor_id = "shared-advisor-credential"
-            g.actor_role = "advisor"
-        else:
-            g.actor_id, g.actor_role = "anonymous", "anonymous"
+        g.actor_id, g.actor_role = "anonymous", "anonymous"
+        if not token:
+            return
+        if app.config["AUTH_MODE"] == "token":
+            if hmac.compare_digest(token, app.config["ADMIN_TOKEN"] or ""):
+                g.actor_id, g.actor_role = "shared-admin-credential", "admin"
+            elif hmac.compare_digest(token, app.config["ADVISOR_TOKEN"] or ""):
+                g.actor_id, g.actor_role = "shared-advisor-credential", "advisor"
+            return
+        try:
+            principal = verify_access_token(
+                token,
+                issuer=app.config["OIDC_ISSUER"],
+                audience=app.config["OIDC_AUDIENCE"],
+                jwks_url=app.config["OIDC_JWKS_URL"],
+                roles_claim=app.config["OIDC_ROLES_CLAIM"],
+                advisor_role=app.config["OIDC_ADVISOR_ROLE"],
+                admin_role=app.config["OIDC_ADMIN_ROLE"],
+            )
+        except InvalidAccessToken:
+            return
+        with connect(app.config["DB_PATH"]) as db:
+            if not oidc_subject_is_active(db, principal.subject):
+                g.auth_status = "inactive"
+                return
+        g.actor_id = principal.subject
+        g.actor_role = principal.role or "authenticated"
 
     @app.after_request
     def request_header(response):
@@ -110,6 +155,8 @@ def create_app(config: dict | None = None) -> Flask:
             @wraps(function)
             def wrapped(*args, **kwargs):
                 if g.actor_role == "anonymous":
+                    if g.auth_status == "inactive":
+                        return jsonify(error="account_disabled", request_id=g.request_id), 403
                     return jsonify(error="authentication_required", request_id=g.request_id), 401
                 if g.actor_role not in allowed:
                     return jsonify(error="forbidden", request_id=g.request_id), 403
@@ -175,6 +222,37 @@ def create_app(config: dict | None = None) -> Flask:
         with connect(app.config["DB_PATH"]) as db:
             items = list_cohorts(db)
         return jsonify(items=items, count=len(items))
+
+    @app.get("/api/v1/auth/whoami")
+    @roles("advisor", "admin")
+    def whoami():
+        return jsonify(subject=g.actor_id, role=g.actor_role)
+
+    @app.put("/api/v1/admin/oidc-users/<subject>")
+    @roles("admin")
+    def update_oidc_user(subject):
+        body = payload()
+        only_fields(body, "active")
+        required(body, "active")
+        if not isinstance(body["active"], bool):
+            raise ValueError("active must be a boolean")
+        if not subject or len(subject) > 255:
+            raise ValueError("invalid OIDC subject")
+        with connect(app.config["DB_PATH"]) as db:
+            previous = oidc_subject_status(db, subject)
+            set_oidc_subject_active(db, subject, body["active"])
+            audit(
+                db,
+                actor_id=g.actor_id,
+                actor_role=g.actor_role,
+                action="oidc_user_status.updated",
+                entity_type="oidc_user",
+                entity_id=subject,
+                request_id=g.request_id,
+                previous_status="active" if previous is True else "inactive" if previous is False else "unprovisioned",
+                new_status="active" if body["active"] else "inactive",
+            )
+        return jsonify(subject=subject, active=body["active"]), 200
 
     @app.get("/api/v1/cohorts/<cohort_id>/predictions")
     @roles("advisor", "admin")
