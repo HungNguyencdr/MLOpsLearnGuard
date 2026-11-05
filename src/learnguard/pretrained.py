@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 import sklearn
 
+from .contracts import FEATURE_SCHEMA_VERSION, FEATURES
+
 PACKAGE_DIR = Path(__file__).resolve().parent
 MANIFEST_PATH = PACKAGE_DIR / "pretrained_models.json"
 IDENTITY_COLUMNS = ("id_student", "code_module", "code_presentation", "snapshot_id")
@@ -26,8 +28,15 @@ def pretrained_manifest() -> dict:
 def load_pretrained_model(name: str):
     """Load a checked model only with its original scikit-learn runtime."""
     manifest = pretrained_manifest()
+    if manifest.get("feature_schema") != FEATURE_SCHEMA_VERSION:
+        raise ValueError("pretrained registry feature schema does not match application")
+    if manifest.get("features") != list(FEATURES):
+        raise ValueError("pretrained registry feature order does not match application")
     if name not in manifest["models"]:
         raise ValueError(f"unknown pretrained model: {name}")
+    threshold = manifest.get("thresholds", {}).get(name)
+    if not isinstance(threshold, (int, float)) or not 0 <= threshold <= 1:
+        raise ValueError(f"{name} has invalid threshold metadata")
     expected_version = manifest["runtime_sklearn_version"]
     if sklearn.__version__ != expected_version:
         raise RuntimeError(

@@ -19,7 +19,14 @@ export class ApiError extends Error {
 }
 
 const API_BASE = (process.env.LEARNGUARD_API_URL || "http://127.0.0.1:5000").replace(/\/$/, "");
-const API_TOKEN = process.env.LEARNGUARD_API_TOKEN || "change-me-advisor";
+const API_TOKEN = process.env.LEARNGUARD_API_TOKEN;
+
+function requireApiToken(): string {
+  if (!API_TOKEN || API_TOKEN.length < 32 || API_TOKEN.startsWith("change-me")) {
+    throw new Error("LEARNGUARD_API_TOKEN must be set to a secret of at least 32 characters");
+  }
+  return API_TOKEN;
+}
 
 export async function backendFetch<T>(
   path: string,
@@ -32,7 +39,7 @@ export async function backendFetch<T>(
   const url = `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
 
   const headers = new Headers(init?.headers || {});
-  headers.set("Authorization", `Bearer ${API_TOKEN}`);
+  headers.set("Authorization", `Bearer ${requireApiToken()}`);
   if (!headers.has("Content-Type") && init?.body) {
     headers.set("Content-Type", "application/json");
   }
@@ -92,7 +99,7 @@ export async function backendFetch<T>(
     throw new ApiError({
       status: 500,
       error: "network_error",
-      detail: `Không kết nối được tới Flask API tại ${API_BASE}: ${err instanceof Error ? err.message : String(err)}`,
+      detail: "Không kết nối được tới dịch vụ LearnGuard.",
     });
   } finally {
     clearTimeout(timer);

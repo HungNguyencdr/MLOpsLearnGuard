@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS feature_snapshots (
 );
 CREATE TABLE IF NOT EXISTS prediction_runs (
   run_id TEXT PRIMARY KEY, idempotency_key TEXT UNIQUE NOT NULL, model_version TEXT NOT NULL,
-  created_at TEXT NOT NULL, record_count INTEGER NOT NULL
+  created_at TEXT NOT NULL, record_count INTEGER NOT NULL, dataset_sha256 TEXT
 );
 CREATE TABLE IF NOT EXISTS risk_predictions (
   prediction_id TEXT PRIMARY KEY, run_id TEXT, cohort_id TEXT NOT NULL,
@@ -63,12 +63,16 @@ CREATE TABLE IF NOT EXISTS audit_events (
   event_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, actor_id TEXT NOT NULL,
   actor_role TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL, previous_status TEXT, new_status TEXT,
-  model_version TEXT, prompt_version TEXT, request_id TEXT NOT NULL
+  model_version TEXT, prompt_version TEXT, request_id TEXT NOT NULL,
+  guidelines_version TEXT
 );
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_events
 BEGIN SELECT RAISE(ABORT, 'audit is append only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_events
 BEGIN SELECT RAISE(ABORT, 'audit is append only'); END;
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL
+);
 """
 
 
@@ -94,6 +98,24 @@ def connect(path: str | Path):
 def init_db(path: str | Path) -> None:
     with connect(path) as db:
         db.executescript(SCHEMA)
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (1, utc_now()),
+        )
+        columns = {row[1] for row in db.execute("PRAGMA table_info(prediction_runs)")}
+        if "dataset_sha256" not in columns:
+            db.execute("ALTER TABLE prediction_runs ADD COLUMN dataset_sha256 TEXT")
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (2, utc_now()),
+        )
+        audit_columns = {row[1] for row in db.execute("PRAGMA table_info(audit_events)")}
+        if "guidelines_version" not in audit_columns:
+            db.execute("ALTER TABLE audit_events ADD COLUMN guidelines_version TEXT")
+        db.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (3, utc_now()),
+        )
 
 
 def audit(
@@ -109,9 +131,14 @@ def audit(
     new_status: str | None = None,
     model_version: str | None = None,
     prompt_version: str | None = None,
+    guidelines_version: str | None = None,
 ) -> None:
     db.execute(
-        """INSERT INTO audit_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO audit_events (
+          event_id, timestamp, actor_id, actor_role, action, entity_type, entity_id,
+          previous_status, new_status, model_version, prompt_version, request_id,
+          guidelines_version
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             str(uuid4()),
             utc_now(),
@@ -125,6 +152,7 @@ def audit(
             model_version,
             prompt_version,
             request_id,
+            guidelines_version,
         ),
     )
 
@@ -138,17 +166,52 @@ def insert_predictions(
     request_id: str,
     snapshots: dict[str, dict] | None = None,
 ) -> bool:
-    if db.execute(
-        "SELECT 1 FROM prediction_runs WHERE idempotency_key=?", (idempotency_key,)
-    ).fetchone():
+    dataset_sha256 = manifest.get("inference_dataset_sha256", manifest.get("dataset_sha256"))
+    existing_run = db.execute(
+        "SELECT model_version, dataset_sha256 FROM prediction_runs WHERE idempotency_key=?",
+        (idempotency_key,),
+    ).fetchone()
+    if existing_run:
+        existing_sha = existing_run["dataset_sha256"]
+        if existing_run["model_version"] != manifest["model_version"]:
+            raise ValueError("idempotency key was already used with a different model")
+        if dataset_sha256 and existing_sha and existing_sha != dataset_sha256:
+            raise ValueError("idempotency key was already used with a different dataset")
+        if dataset_sha256 and not existing_sha:
+            default_key = f"{manifest['model_version']}:{dataset_sha256}"
+            if idempotency_key != default_key:
+                raise ValueError("existing run has no dataset checksum; choose a new idempotency key")
         return False
+    model_metadata = {
+        key: value
+        for key, value in manifest.items()
+        if key
+        not in {
+            "dataset_sha256",
+            "inference_dataset_sha256",
+            "dataset_sha256_semantics",
+            "data_manifest_sha256",
+            "source_fingerprint",
+            "raw_source_files",
+            "source_manifest_verified",
+        }
+    }
     db.execute(
         "INSERT OR IGNORE INTO model_versions VALUES (?, ?)",
-        (manifest["model_version"], json.dumps(manifest)),
+        (manifest["model_version"], json.dumps(model_metadata)),
     )
     db.execute(
-        "INSERT INTO prediction_runs VALUES (?, ?, ?, ?, ?)",
-        (run_id, idempotency_key, manifest["model_version"], utc_now(), len(predictions)),
+        "INSERT INTO prediction_runs "
+        "(run_id, idempotency_key, model_version, created_at, record_count, dataset_sha256) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            run_id,
+            idempotency_key,
+            manifest["model_version"],
+            utc_now(),
+            len(predictions),
+            dataset_sha256,
+        ),
     )
     for prediction in predictions:
         data = prediction.to_dict()
@@ -424,4 +487,5 @@ def insert_brief(
         new_status=brief.status,
         model_version=model_version,
         prompt_version=brief.prompt_version,
+        guidelines_version=brief.guidelines_version,
     )

@@ -62,7 +62,9 @@ def load_oulad(raw_dir: str | Path) -> tuple[dict[str, pd.DataFrame], dict]:
     return frames, manifest
 
 
-def build_snapshots(frames: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
+def build_snapshots(
+    frames: dict[str, pd.DataFrame], source_fingerprint: str | None = None
+) -> tuple[pd.DataFrame, dict]:
     """Match notebook cohort and feature calculations at the day-27 cutoff."""
     info = frames["studentInfo"]
     reg = frames["studentRegistration"]
@@ -130,7 +132,9 @@ def build_snapshots(frames: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict
         .astype(str)
         .agg("|".join, axis=1)
         .map(
-            lambda key: hashlib.sha256(f"{FEATURE_SCHEMA_VERSION}|{key}".encode()).hexdigest()[:20]
+            lambda key: hashlib.sha256(
+                f"{FEATURE_SCHEMA_VERSION}|{source_fingerprint or 'unspecified-source'}|{key}".encode()
+            ).hexdigest()[:20]
         )
     )
     counts.update(
@@ -138,6 +142,10 @@ def build_snapshots(frames: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict
             "snapshots": len(output),
             "zero_vle_activity": int(output.vle_active_days.eq(0).sum()),
             "assessment_history": len(assessment_features),
+            "no_assessment_history": int(output.assess_submitted_count.eq(0).sum()),
+            "missing_feature_values": {
+                name: int(output[name].isna().sum()) for name in FEATURES if output[name].isna().any()
+            },
         }
     )
     return output[
@@ -147,7 +155,13 @@ def build_snapshots(frames: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict
 
 def prepare(raw_dir: str | Path, output_dir: str | Path) -> tuple[Path, Path]:
     frames, manifest = load_oulad(raw_dir)
-    snapshots, counts = build_snapshots(frames)
+    source_fingerprint = hashlib.sha256(
+        json.dumps(
+            {name: details["sha256"] for name, details in sorted(manifest["files"].items())},
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    snapshots, counts = build_snapshots(frames, source_fingerprint=source_fingerprint)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     csv_path = output_dir / "features_day27.csv"
@@ -155,6 +169,7 @@ def prepare(raw_dir: str | Path, output_dir: str | Path) -> tuple[Path, Path]:
     manifest.update(
         {
             "feature_schema_version": FEATURE_SCHEMA_VERSION,
+            "source_fingerprint": source_fingerprint,
             "quality": counts,
             "output_sha256": _sha(csv_path),
             "assessment_score_availability_verified": False,

@@ -1,10 +1,11 @@
 # API contract v1
 
-Bearer token từ `.env` cho advisor/admin. `GET /health` không cần token. `401` khi thiếu token, `403` nếu không đúng vai trò, `404` nếu không tìm thấy, `409` khi version stale, `422` khi vi phạm schema/luật nghiệp vụ. Mỗi response có `X-Request-ID`.
+Bearer token riêng cho advisor/admin lấy từ secret môi trường; production startup từ chối token thiếu, dưới 32 ký tự hoặc trùng nhau. `GET /health` không cần token. `401` khi thiếu/sai token, `403` nếu không đúng vai trò, `404` nếu không tìm thấy, `409` khi version stale/trạng thái đã kết thúc, `422` khi vi phạm schema/luật nghiệp vụ. JSON lỗi có `error`, thường có `detail`, và `request_id`; mọi response có `X-Request-ID`. Role và actor audit được suy ra từ token; header actor do client gửi bị bỏ qua. Token advisor/admin hiện vẫn là credential dùng chung, nên actor trong audit là principal theo vai trò chứ chưa phải danh tính từng người.
 
 | Method | Endpoint | Role | Kết quả |
 |---|---|---|---|
 | GET | `/api/v1/cohorts/{module%7Cpresentation}/predictions` | advisor/admin | `{items,count}` |
+| GET | `/api/v1/cohorts/{cohort_id}/predictions/summary` | advisor/admin | Kết quả phân trang; hỗ trợ `page`, `page_size` (1–100), `risk_only`, `search`, `status`, `sort_by` (`risk_score` hoặc `id_student`) và `sort_dir` (`asc`/`desc`) |
 | GET | `/api/v1/risk-predictions/{id}` | advisor/admin | `RiskPrediction` |
 | GET | `/api/v1/risk-predictions/{id}/evidence` | advisor/admin | `{prediction_id,items}` |
 | POST | `/api/v1/risk-predictions/{id}/advisor-briefs` | advisor/admin | `AdvisorBrief`, idempotent |
@@ -15,9 +16,22 @@ Bearer token từ `.env` cho advisor/admin. `GET /health` không cần token. `4
 | POST | `/api/v1/case-decisions/{id}/interventions` | advisor/admin | Tạo hỗ trợ thủ công sau quyết định `intervene` |
 | GET | `/api/v1/risk-predictions/{id}/interventions` | advisor/admin | Danh sách hỗ trợ |
 | POST | `/api/v1/interventions/{id}/follow-ups` | advisor/admin | Ghi follow-up thủ công |
-| GET | `/api/v1/audit-events` | admin | Audit events |
+| GET | `/api/v1/audit-events` | admin | Audit events; `limit` (1–200, mặc định 100), `offset` (mặc định 0) |
 | GET | `/api/v1/metrics` | admin | Tổng số theo trạng thái |
 
 `RiskPrediction.status` là `READY`, `INSUFFICIENT_DATA` hoặc `PREDICTION_FAILED`. Chỉ `READY` có `risk_score`, `threshold`, `predicted_label`. `AdvisorBrief.status` là `BRIEF_VALIDATED`, `BRIEF_FALLBACK` hoặc `BRIEF_FAILED`. Brief fallback có `generation_method=rule_template` và luôn cần human review. Review brief và quyết định case là hai bản ghi độc lập.
 
 Batch inference chạy qua CLI và được ghi theo idempotency key; HTTP không train/chạy batch model.
+
+## Quy tắc ghi lặp và transaction
+
+- Tạo brief là idempotent theo prediction: lần đầu trả `201`, lần sau trả brief hiện hữu với `200`.
+- Review dùng optimistic versioning: `base_version` cũ trả `409 stale_version`; sau `approve` hoặc `reject` không nhận thêm review. `edit` tăng version và giữ nguyên lịch sử.
+- Case decision là lịch sử quyết định: mỗi lần POST hợp lệ tạo một bản ghi mới. Đây không phải thao tác idempotent; client cần tránh tự retry POST khi response bị mất.
+- Mỗi decision `intervene` có thể có nhiều intervention; mỗi intervention có thể có nhiều follow-up. Gửi lại POST tạo bản ghi và audit event mới, vì vậy đây là thao tác ghi lịch sử, không phải retry an toàn.
+- Mỗi thay đổi nghiệp vụ và audit event của nó được ghi trong cùng transaction. Nếu một phần thất bại, cả thao tác rollback.
+- Audit list có phân trang offset/limit; audit không cho sửa/xóa qua DB trigger.
+
+## Lưu trữ và migration
+
+Hiện backend vẫn dùng SQLite. Khởi động ứng dụng tạo schema idempotently và ghi baseline vào `schema_migrations`; dữ liệu hiện có được giữ nguyên. PostgreSQL chưa được cấu hình hoặc xác minh trong phiên bản hiện tại, nên yêu cầu PostgreSQL cho triển khai pilot vẫn là điều kiện chưa đạt; không đổi `LEARNGUARD_DB` sang PostgreSQL URI vì backend hiện chỉ hỗ trợ đường dẫn SQLite.

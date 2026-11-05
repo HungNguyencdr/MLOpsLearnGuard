@@ -62,12 +62,19 @@ def model_manifest(name: str, dataset_sha256: str) -> dict:
         "artifact": entry["file"],
         "artifact_sha256": entry["sha256"],
         "dataset_sha256": dataset_sha256,
+        "inference_dataset_sha256": dataset_sha256,
+        "dataset_sha256_semantics": "SHA-256 of the feature snapshot CSV used for this inference run",
+        "training_dataset_sha256": registry.get("training_dataset_sha256"),
+        "source_notebook": registry.get("source_notebook"),
+        "source_notebook_sha256": registry.get("source_notebook_sha256"),
         "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "features": list(FEATURES),
         "cutoff_day": CUTOFF_DAY,
         "threshold": registry["thresholds"][name],
         "threshold_source": "notebook validation F1, cell 10",
-        "assessment_score_availability_verified": False,
+        "assessment_score_availability_verified": registry.get(
+            "assessment_score_availability_verified", False
+        ),
         "notebook": "scripts/ouladdataminer.ipynb",
     }
 

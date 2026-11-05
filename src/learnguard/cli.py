@@ -90,9 +90,23 @@ def main() -> None:
         init_db(db_path)
         frame = pd.read_csv(args.snapshot_csv, dtype={"id_student": str})
         model_name = args.model or "lgb"
-        manifest = model_manifest(
-            model_name, hashlib.sha256(Path(args.snapshot_csv).read_bytes()).hexdigest()
-        )
+        snapshot_path = Path(args.snapshot_csv)
+        dataset_sha256 = hashlib.sha256(snapshot_path.read_bytes()).hexdigest()
+        manifest = model_manifest(model_name, dataset_sha256)
+        source_manifest_path = snapshot_path.with_name("data_manifest.json")
+        manifest["source_manifest_verified"] = False
+        if source_manifest_path.is_file():
+            source_bytes = source_manifest_path.read_bytes()
+            source_manifest = json.loads(source_bytes)
+            if source_manifest.get("output_sha256") == dataset_sha256:
+                manifest.update(
+                    {
+                        "source_manifest_verified": True,
+                        "data_manifest_sha256": hashlib.sha256(source_bytes).hexdigest(),
+                        "source_fingerprint": source_manifest.get("source_fingerprint"),
+                        "raw_source_files": source_manifest.get("files", {}),
+                    }
+                )
         predictions = predict_rows(frame, model_name)
         snapshots = {}
         for _, row in frame.iterrows():
@@ -103,7 +117,9 @@ def main() -> None:
                     None if pd.isna(value) else value.item() if hasattr(value, "item") else value
                 )
             snapshots[str(row.snapshot_id)] = values
-        key = args.idempotency_key or f"{manifest['model_version']}:{manifest['dataset_sha256']}"
+        key = args.idempotency_key or (
+            f"{manifest['model_version']}:{manifest['inference_dataset_sha256']}"
+        )
         with connect(db_path) as db:
             inserted = insert_predictions(
                 db,

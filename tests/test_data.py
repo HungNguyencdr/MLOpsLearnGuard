@@ -1,3 +1,5 @@
+import json
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -95,6 +97,15 @@ class DataTests(unittest.TestCase):
             self.assertEqual(len(manifest["files"]), 6)
             csv, path = prepare(raw, Path(temp) / "processed")
             self.assertTrue(csv.is_file() and path.is_file())
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["output_sha256"], hashlib.sha256(csv.read_bytes()).hexdigest())
+            self.assertTrue(manifest["source_fingerprint"])
+            self.assertIn("no_assessment_history", manifest["quality"])
+
+    def test_snapshot_ids_change_with_raw_source_fingerprint(self):
+        first, _ = build_snapshots(self.frames(), source_fingerprint="source-v1")
+        second, _ = build_snapshots(self.frames(), source_fingerprint="source-v2")
+        self.assertTrue(set(first.snapshot_id).isdisjoint(set(second.snapshot_id)))
 
 
 if __name__ == "__main__":
