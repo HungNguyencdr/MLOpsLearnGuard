@@ -214,6 +214,7 @@ class TestAssistantLLM(unittest.TestCase):
 
     def test_execute_assistant_turn_with_mock_provider_success(self) -> None:
         """execute_assistant_turn returns LLM response when provider produces valid citations."""
+
         def mock_provider(sys: str, usr: str) -> str:
             return (
                 "Sinh viên có lượt tương tác trang chủ rất thấp [evidence:ev-vle-homepage-01] "
@@ -224,12 +225,11 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertEqual(result["status"], "ASSISTANT_READY")
         self.assertEqual(result["generation_method"], "llm")
         self.assertEqual(result["validation_status"], "passed")
-        self.assertEqual(
-            result["citations"], ["ev-assess-avg-02", "ev-vle-homepage-01"]
-        )
+        self.assertEqual(result["citations"], ["ev-assess-avg-02", "ev-vle-homepage-01"])
 
     def test_execute_assistant_turn_with_hallucinating_provider_triggers_fallback(self) -> None:
         """execute_assistant_turn falls back to rule_template when provider invents fake evidence IDs."""
+
         def hallucinating_provider(sys: str, usr: str) -> str:
             return "Sinh viên vắng mặt nhiều [evidence:ev-fake-id-999]."
 
@@ -239,6 +239,7 @@ class TestAssistantLLM(unittest.TestCase):
 
     def test_execute_assistant_turn_with_unsafe_provider_triggers_fallback(self) -> None:
         """execute_assistant_turn falls back when provider uses forbidden words."""
+
         def unsafe_provider(sys: str, usr: str) -> str:
             return "Sinh viên lười biếng [evidence:ev-vle-homepage-01]."
 
@@ -248,6 +249,7 @@ class TestAssistantLLM(unittest.TestCase):
 
     def test_execute_assistant_turn_with_provider_exception_triggers_fallback(self) -> None:
         """execute_assistant_turn falls back gracefully when provider raises TimeoutError."""
+
         def throwing_provider(sys: str, usr: str) -> str:
             raise TimeoutError("LLM API timeout")
 
