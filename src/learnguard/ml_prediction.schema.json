@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learnguard.local/schemas/ml-prediction-v1.json",
+  "title": "LearnGuard ML prediction output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "prediction_id",
+    "student_key",
+    "cutoff_day",
+    "status",
+    "model_version",
+    "feature_snapshot_id",
+    "risk_score",
+    "predicted_label",
+    "threshold",
+    "risk_factors",
+    "limitations",
+    "is_demo",
+    "shap"
+  ],
+  "properties": {
+    "schema_version": {"const": "learnguard-ml-prediction-v1"},
+    "prediction_id": {"type": "string", "minLength": 1},
+    "student_key": {"$ref": "#/$defs/studentKey"},
+    "cutoff_day": {"const": 27},
+    "status": {
+      "enum": ["READY", "INSUFFICIENT_DATA", "PREDICTION_FAILED"]
+    },
+    "model_version": {"type": "string", "minLength": 1},
+    "feature_snapshot_id": {"type": "string", "minLength": 1},
+    "risk_score": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Probability of the at_risk class; distinct from SHAP raw output."
+    },
+    "predicted_label": {"type": ["integer", "null"], "enum": [0, 1, null]},
+    "threshold": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "risk_factors": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "Top three contributions by absolute SHAP value, not a complete additive decomposition.",
+      "items": {"$ref": "#/$defs/riskFactor"}
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}},
+    "is_demo": {"type": "boolean"},
+    "shap": {
+      "oneOf": [
+        {"$ref": "#/$defs/shapMetadata"},
+        {"type": "null"}
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "READY"}}, "required": ["status"]},
+      "then": {
+        "properties": {
+          "risk_score": {"type": "number", "minimum": 0, "maximum": 1},
+          "predicted_label": {"type": "integer", "enum": [0, 1]},
+          "threshold": {"type": "number", "minimum": 0, "maximum": 1}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {"enum": ["INSUFFICIENT_DATA", "PREDICTION_FAILED"]}
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "risk_score": {"type": "null"},
+          "predicted_label": {"type": "null"},
+          "threshold": {"type": "null"},
+          "risk_factors": {"maxItems": 0},
+          "shap": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {"const": "READY"},
+          "is_demo": {"const": false}
+        },
+        "required": ["status", "is_demo"]
+      },
+      "then": {
+        "properties": {
+          "shap": {"$ref": "#/$defs/shapMetadata"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "studentKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id_student", "code_module", "code_presentation"],
+      "properties": {
+        "id_student": {"type": "string", "minLength": 1},
+        "code_module": {"type": "string", "minLength": 1},
+        "code_presentation": {"type": "string", "minLength": 1}
+      }
+    },
+    "riskFactor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "feature",
+        "observed_value",
+        "shap_value",
+        "evidence_id",
+        "source_refs"
+      ],
+      "properties": {
+        "feature": {"type": "string", "minLength": 1},
+        "observed_value": {"type": ["integer", "number", "string"]},
+        "shap_value": {
+          "type": "number",
+          "description": "Contribution in the output space declared by shap.output_space."
+        },
+        "evidence_id": {"type": "string", "minLength": 1},
+        "source_refs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "shapMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "explained_class",
+        "output_space",
+        "base_value",
+        "contribution_scope"
+      ],
+      "properties": {
+        "explained_class": {"const": "at_risk"},
+        "output_space": {
+          "const": "raw",
+          "description": "Raw model margin/log-odds, not probability."
+        },
+        "base_value": {
+          "type": "number",
+          "description": "SHAP explainer expected value in the declared raw output space."
+        },
+        "contribution_scope": {
+          "const": "top_k",
+          "description": "Only top three contributions are emitted; their sum does not reconstruct the output."
+        }
+      }
+    }
+  }
+}
