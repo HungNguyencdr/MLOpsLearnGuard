@@ -16,11 +16,15 @@ DDL = [
     "ALTER TABLE oulad.imports ADD COLUMN dataset_version TEXT",
     "ALTER TABLE oulad.imports ADD COLUMN row_count BIGINT",
     "ALTER TABLE oulad.imports ADD COLUMN content_sha256 TEXT",
-    "UPDATE oulad.imports SET dataset_version = 'oulad-' || left(dataset_sha256, 16) "
-    "WHERE dataset_version IS NULL",
-    "UPDATE oulad.imports i SET row_count = ("
-    "SELECT COUNT(*) FROM oulad.source_rows r WHERE r.dataset_sha256 = i.dataset_sha256"
-    ") WHERE i.row_count IS NULL",
+    (
+        "UPDATE oulad.imports SET dataset_version = 'oulad-' || left(dataset_sha256, 16) "
+        "WHERE dataset_version IS NULL"
+    ),
+    (
+        "UPDATE oulad.imports i SET row_count = ("
+        "SELECT COUNT(*) FROM oulad.source_rows r WHERE r.dataset_sha256 = i.dataset_sha256"
+        ") WHERE i.row_count IS NULL"
+    ),
     "CREATE INDEX idx_oulad_import_version ON oulad.imports(dataset_version)",
     "ALTER TABLE prediction_runs ADD COLUMN dataset_version TEXT",
     "ALTER TABLE prediction_runs ADD COLUMN source_dataset_sha256 TEXT",
