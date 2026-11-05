@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { RiskPrediction } from "@/lib/types";
 import { errorMessage, requestJson } from "@/lib/client";
@@ -10,6 +10,7 @@ import { EvidencePanel } from "./EvidencePanel";
 import { EvidenceDrawer } from "@/components/evidence/EvidenceDrawer";
 import { BriefCard } from "@/components/brief/BriefCard";
 import { CaseWorkflow } from "@/components/cases/CaseWorkflow";
+import { StudentChat } from "@/components/cases/StudentChat";
 
 export function PredictionDetail({ predictionId }: { predictionId: string }) {
   const [prediction, setPrediction] = useState<RiskPrediction | null>(null);
@@ -17,6 +18,48 @@ export function PredictionDetail({ predictionId }: { predictionId: string }) {
   const [loading, setLoading] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<string | undefined>(undefined);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const chatCloseRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    chatCloseRef.current = () => setChatOpen(false);
+  }, []);
+
+  // Handle Escape key to close Chat
+  useEffect(() => {
+    if (!chatOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        chatCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [chatOpen]);
+
+  const handleRecord = async () => {
+    setIsRecording(true);
+    try {
+      await requestJson(`/api/predictions/${encodeURIComponent(predictionId)}/case-decisions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          disposition: "monitor",
+          reason: "Cố vấn ghi nhận can thiệp và đưa vào danh sách theo dõi",
+          action_owner: "Cố vấn học tập",
+          follow_up_day: "Đang theo dõi tiến độ tuần này",
+        }),
+      });
+      setRefreshKey((k) => k + 1);
+    } catch (cause) {
+      alert(errorMessage(cause));
+    } finally {
+      setIsRecording(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -77,21 +120,57 @@ export function PredictionDetail({ predictionId }: { predictionId: string }) {
           </p>
         </div>
       ) : (
-        <div className="detail-grid">
-          <div>
-            <PredictionSummary prediction={prediction} />
-            <EvidencePanel
-              prediction={prediction}
-              onOpenDrawer={handleOpenEvidence}
-            />
+        <div className={`detail-main-layout ${chatOpen ? "has-chat-panel" : ""}`}>
+          <div className="detail-grid">
+            <div>
+              <PredictionSummary
+                prediction={prediction}
+                onOpenChat={() => setChatOpen((prev) => !prev)}
+                onOpenHistory={() => setHistoryOpen(true)}
+                chatOpen={chatOpen}
+                onRecordIntervention={handleRecord}
+                isRecording={isRecording}
+              />
+              <BriefCard
+                predictionId={predictionId}
+                onSelectEvidence={handleOpenEvidence}
+              />
+              <CaseWorkflow
+                predictionId={predictionId}
+                prediction={prediction}
+                historyOpen={historyOpen}
+                onCloseHistory={() => setHistoryOpen(false)}
+                refreshTrigger={refreshKey}
+              />
+            </div>
+            <aside className="review-column">
+              <EvidencePanel
+                prediction={prediction}
+                onOpenDrawer={handleOpenEvidence}
+              />
+            </aside>
           </div>
-          <aside className="review-column">
-            <BriefCard
-              predictionId={predictionId}
-              onSelectEvidence={handleOpenEvidence}
-            />
-            <CaseWorkflow predictionId={predictionId} />
-          </aside>
+
+          {chatOpen && (
+            <>
+              <div
+                className="chat-backdrop"
+                onClick={() => setChatOpen(false)}
+                aria-hidden="true"
+              />
+              <aside
+                className="chat-dock-panel"
+                role="complementary"
+                aria-label="Trao đổi với sinh viên"
+              >
+                <StudentChat
+                  studentId={prediction.student_key.id_student}
+                  studentName={prediction.student_key.id_student}
+                  onClose={() => setChatOpen(false)}
+                />
+              </aside>
+            </>
+          )}
         </div>
       )}
 

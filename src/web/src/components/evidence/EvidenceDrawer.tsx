@@ -39,23 +39,42 @@ export const EvidenceDrawer: React.FC<EvidenceDrawerProps> = ({
 }) => {
   const drawerRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef(close);
 
-  // Keyboard navigation & accessibility: Escape to close
+  useEffect(() => {
+    closeRef.current = close;
+  }, [close]);
+
   useEffect(() => {
     if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        close();
+        closeRef.current();
+      } else if (e.key === "Tab") {
+        const focusable = drawerRef.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    // Auto-focus close button when dialog opens
     closeButtonRef.current?.focus();
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      if (previousFocus?.isConnected) previousFocus.focus();
     };
-  }, [open, close]);
+  }, [open]);
 
   // Scroll to selected evidence if specified
   useEffect(() => {
@@ -68,6 +87,7 @@ export const EvidenceDrawer: React.FC<EvidenceDrawerProps> = ({
   }, [open, selectedEvidenceId]);
 
   if (!open) return null;
+  const hasUnknownCitation = Boolean(selectedEvidenceId && !riskFactors.some((factor) => factor.evidence_id === selectedEvidenceId));
 
   return (
     <div
@@ -104,7 +124,7 @@ export const EvidenceDrawer: React.FC<EvidenceDrawerProps> = ({
           </button>
         </div>
 
-        {selectedEvidenceId && (
+        {selectedEvidenceId && !hasUnknownCitation && (
           <div
             style={{
               padding: "8px 12px",
@@ -124,6 +144,12 @@ export const EvidenceDrawer: React.FC<EvidenceDrawerProps> = ({
               Đang mở bằng chứng từ Citation: <b>{selectedEvidenceId}</b>
             </span>
           </div>
+        )}
+
+        {hasUnknownCitation && (
+          <p className="fallback-note" role="alert">
+            Không tìm thấy bằng chứng {selectedEvidenceId} trong dự báo này. Vui lòng kiểm tra lại citation.
+          </p>
         )}
 
         {riskFactors.length === 0 ? (

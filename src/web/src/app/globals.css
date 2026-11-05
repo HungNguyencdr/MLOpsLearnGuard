@@ -1018,8 +1018,20 @@ tbody tr:hover {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
   padding: 14px 20px;
+  border: 0;
   border-top: 1px solid #edf0ee;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.evidence-panel .signal:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
 }
 
 .signal > span {
@@ -1766,3 +1778,121 @@ td, .student-name b, .course { font-size: 12px; }
 .student-name span, .brief-head small, .decision-card > p, .decision-options small { font-size: 11px; }
 .primary, .secondary, .brief-actions button { font-size: 12px; }
 .brief-card textarea { font-size: 12px; }
+
+/* Modern animations for verified actions */
+@keyframes checkmark-burst {
+  0% { transform: scale(0.3); opacity: 0; }
+  60% { transform: scale(1.25); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes verified-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }
+  70% { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+.verified-btn {
+  background: #059669 !important;
+  border-color: #059669 !important;
+  color: #ffffff !important;
+  animation: verified-pulse 1.8s infinite !important;
+  cursor: default !important;
+}
+
+.verified-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: checkmark-burst 0.35s ease-out;
+  font-weight: 800;
+  margin-right: 6px;
+}
+
+/* ==========================================================================
+   Responsive Chat Panel & Drawer System
+   ========================================================================== */
+
+.detail-main-layout {
+  position: relative;
+  width: 100%;
+}
+
+.chat-backdrop {
+  display: none;
+}
+
+/* Desktop (>= 1280px): In-layout Side Panel */
+@media (min-width: 1280px) {
+  .detail-main-layout.has-chat-panel {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+  }
+  .detail-main-layout.has-chat-panel .detail-grid {
+    flex: 1;
+    min-width: 0;
+  }
+  .detail-main-layout.has-chat-panel .chat-dock-panel {
+    width: 390px;
+    flex-shrink: 0;
+    position: sticky;
+    top: 20px;
+    height: calc(100vh - 40px);
+    max-height: 850px;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+/* Tablet (768px - 1279px): Slide-in Drawer with Backdrop */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .chat-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 1045;
+  }
+  .chat-dock-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 390px;
+    max-width: 90vw;
+    height: 100vh;
+    z-index: 1050;
+    box-shadow: -8px 0 32px rgba(15, 23, 42, 0.25);
+    display: flex;
+    flex-direction: column;
+    animation: drawer-slide 0.2s ease-out;
+  }
+}
+
+/* Mobile (< 768px): Fullscreen Sheet */
+@media (max-width: 767px) {
+  .chat-dock-panel {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 1050;
+    display: flex;
+    flex-direction: column;
+    border-radius: 0 !important;
+  }
+  .chat-dock-panel .student-chat-widget {
+    border-radius: 0 !important;
+    border: none !important;
+    height: 100% !important;
+    max-height: 100% !important;
+  }
+}
+
+@keyframes drawer-slide {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
