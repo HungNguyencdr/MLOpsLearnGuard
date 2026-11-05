@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AdvisorBrief } from "@/lib/types";
 import { ClientApiError, errorMessage, requestJson } from "@/lib/client";
+import { formatObservation } from "@/lib/presentation";
 import { Icon } from "@/components/common/Icon";
 import { StatusBadge } from "@/components/StatusBadge";
 
 export function BriefCard({
   predictionId,
-  onSelectEvidence,
 }: {
   predictionId: string;
   onSelectEvidence?: (evidenceId: string) => void;
@@ -19,7 +19,6 @@ export function BriefCard({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [showOriginal, setShowOriginal] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -113,7 +112,7 @@ export function BriefCard({
               <Icon name="spark" size={16} />
             </span>
             <div>
-              <h2>Advisor Brief</h2>
+              <h2>Bản tóm tắt dành cho cố vấn</h2>
               <small>Đang tải thông tin…</small>
             </div>
           </div>
@@ -133,17 +132,14 @@ export function BriefCard({
             <Icon name="spark" size={16} />
           </span>
           <div>
-            <h2>Advisor Brief</h2>
-            <small>
-              {brief?.status === "BRIEF_FALLBACK"
-                ? "Mẫu quy tắc dự phòng"
-                : "Bản tóm tắt hỗ trợ cố vấn ra quyết định"}
-            </small>
+            <h2>Bản tóm tắt dành cho cố vấn</h2>
           </div>
         </div>
-        <StatusBadge tone={brief?.status === "BRIEF_FALLBACK" ? "info" : "neutral"}>
-          {brief?.status || "Chưa tạo"}
-        </StatusBadge>
+        {brief?.status && brief.status !== "BRIEF_FALLBACK" && (
+          <StatusBadge tone="neutral">
+            {brief.status}
+          </StatusBadge>
+        )}
       </div>
 
       {message && (
@@ -158,136 +154,24 @@ export function BriefCard({
             Chưa có tóm tắt tự động cho hồ sơ này. Cố vấn có thể tạo mới để xem xét các phát hiện chính.
           </p>
           <button className="primary" disabled={busy} onClick={createBrief}>
-            {busy ? "Đang tạo…" : "Tạo Advisor Brief"}
+            {busy ? "Đang tạo…" : "Tạo bản tóm tắt dành cho cố vấn"}
           </button>
         </div>
       ) : (
         <>
-          {brief.status === "BRIEF_FALLBACK" && (
-            <div className="fallback-note">
-              <b>BRIEF_FALLBACK</b>
-              Nội dung được tạo từ mẫu quy tắc dự phòng, cần cố vấn đối chiếu kỹ với bằng chứng thực tế.
-            </div>
-          )}
-
-          {/* Revised vs Original Summary Display */}
           <div style={{ margin: "12px 0" }}>
-            {brief.revised_text ? (
-              <div
-                style={{
-                  background: "rgba(16, 185, 129, 0.05)",
-                  border: "1px solid rgba(16, 185, 129, 0.25)",
-                  borderRadius: "8px",
-                  padding: "12px 14px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: "6px",
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 700,
-                      color: "var(--green, #059669)",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.5px",
-                    }}
-                  >
-                    ✓ Bản tóm tắt đã được cố vấn hiệu chỉnh
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowOriginal(!showOriginal)}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "var(--accent, #2563eb)",
-                      fontSize: "12px",
-                      cursor: "pointer",
-                      textDecoration: "underline",
-                      padding: 0,
-                    }}
-                  >
-                    {showOriginal ? "Ẩn bản gốc" : "Xem bản gốc trước khi sửa"}
-                  </button>
-                </div>
-                <p className="brief-summary" style={{ margin: 0, fontWeight: 500 }}>
-                  {brief.revised_text}
-                </p>
-
-                {showOriginal && (
-                  <div
-                    style={{
-                      marginTop: "10px",
-                      paddingTop: "8px",
-                      borderTop: "1px dashed rgba(0,0,0,0.1)",
-                      fontSize: "12px",
-                      color: "var(--muted)",
-                    }}
-                  >
-                    <b style={{ display: "block", marginBottom: "4px" }}>Bản tóm tắt ban đầu từ hệ thống:</b>
-                    <p style={{ margin: 0, fontStyle: "italic" }}>{brief.summary}</p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="brief-summary">{brief.summary}</p>
-            )}
+            <p className="brief-summary">{brief.revised_text || brief.summary}</p>
           </div>
 
-          {/* Observations with clickable citations */}
+          {/* Observations */}
           {brief.observations.length > 0 && (
             <div className="brief-details">
               <b>Quan sát và bằng chứng liên quan</b>
               <ul>
                 {brief.observations.map((item, index) => (
                   <li key={index} style={{ marginBottom: "6px" }}>
-                    <span>{item.text} </span>
-                    {item.evidence_refs && item.evidence_refs.length > 0 && (
-                      <span style={{ display: "inline-flex", gap: "4px", marginLeft: "6px" }}>
-                        {item.evidence_refs.map((ref) => (
-                          <button
-                            key={ref}
-                            type="button"
-                            onClick={() => onSelectEvidence?.(ref)}
-                            title={`Nhấp để mở chi tiết bằng chứng ${ref}`}
-                            aria-label={`Mở bằng chứng ${ref}`}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              padding: "2px 6px",
-                              fontSize: "11px",
-                              fontFamily: "var(--font-mono, monospace)",
-                              background: "rgba(59, 130, 246, 0.1)",
-                              color: "var(--accent, #2563eb)",
-                              border: "1px solid rgba(59, 130, 246, 0.25)",
-                              borderRadius: "4px",
-                              cursor: "pointer",
-                              fontWeight: 600,
-                            }}
-                          >
-                            [{ref}]
-                          </button>
-                        ))}
-                      </span>
-                    )}
+                    <span>{formatObservation(item.text)}</span>
                   </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {brief.uncertainties.length > 0 && (
-            <div className="brief-details">
-              <b>Yếu tố chưa chắc chắn</b>
-              <ul>
-                {brief.uncertainties.map((item, index) => (
-                  <li key={index}>{item}</li>
                 ))}
               </ul>
             </div>
@@ -328,9 +212,6 @@ export function BriefCard({
                   </span>{" "}
                   · Phiên bản <b>v{brief.version}</b>
                 </span>
-                {brief.latest_review.actor_id && (
-                  <small style={{ color: "var(--muted)" }}>Bởi: {brief.latest_review.actor_id}</small>
-                )}
               </div>
               {brief.latest_review.reason && (
                 <p style={{ margin: "4px 0 0 0", color: "var(--muted)", fontStyle: "italic" }}>
@@ -341,7 +222,7 @@ export function BriefCard({
           )}
 
           {/* Review Action Controls */}
-          {!finalReview ? (
+          {!finalReview && (
             <div style={{ marginTop: "14px" }}>
               <label className="field-label" htmlFor="brief-edit">
                 Nội dung hiệu chỉnh (khi chọn &quot;Lưu chỉnh sửa&quot;)
@@ -392,20 +273,6 @@ export function BriefCard({
                   Duyệt brief
                 </button>
               </div>
-            </div>
-          ) : (
-            <div
-              style={{
-                marginTop: "12px",
-                padding: "8px",
-                background: "rgba(0,0,0,0.02)",
-                borderRadius: "4px",
-                fontSize: "12px",
-                color: "var(--muted)",
-                textAlign: "center",
-              }}
-            >
-              Hồ sơ brief này đã được hoàn tất đánh giá ({brief.latest_review?.decision}).
             </div>
           )}
         </>
