@@ -1,11 +1,42 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${LEARNGUARD_POSTGRES_DB:?Set LEARNGUARD_POSTGRES_DB in .env}
+      POSTGRES_USER: learnguard_migrator
+      POSTGRES_PASSWORD: ${LEARNGUARD_MIGRATOR_DB_PASSWORD:?Set LEARNGUARD_MIGRATOR_DB_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U learnguard_migrator -d ${LEARNGUARD_POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: .
+    command: ["python", "scripts/bootstrap_postgres.py"]
+    environment:
+      LEARNGUARD_ENV: ${LEARNGUARD_ENV:?Set LEARNGUARD_ENV in .env}
+      LEARNGUARD_MIGRATION_DATABASE_URL: postgresql+psycopg://learnguard_migrator:${LEARNGUARD_MIGRATOR_DB_PASSWORD:?Set LEARNGUARD_MIGRATOR_DB_PASSWORD in .env}@postgres:5432/${LEARNGUARD_POSTGRES_DB}
+      LEARNGUARD_DB_ADMIN_URL: ${LEARNGUARD_DB_ADMIN_URL:-postgresql+psycopg://learnguard_migrator:${LEARNGUARD_MIGRATOR_DB_PASSWORD:?Set LEARNGUARD_MIGRATOR_DB_PASSWORD in .env}@postgres:5432/${LEARNGUARD_POSTGRES_DB}}
+      LEARNGUARD_DATABASE_URL: postgresql+psycopg://learnguard_runtime:${LEARNGUARD_RUNTIME_DB_PASSWORD:?Set LEARNGUARD_RUNTIME_DB_PASSWORD in .env}@postgres:5432/${LEARNGUARD_POSTGRES_DB}
+      LEARNGUARD_RUNTIME_DB_PASSWORD: ${LEARNGUARD_RUNTIME_DB_PASSWORD:?Set LEARNGUARD_RUNTIME_DB_PASSWORD in .env}
+    volumes:
+      - state:/migration-state:ro
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
   backend:
     build: .
     environment:
-      LEARNGUARD_DB: /state/learnguard.db
+      LEARNGUARD_DATABASE_URL: postgresql+psycopg://learnguard_runtime:${LEARNGUARD_RUNTIME_DB_PASSWORD:?Set LEARNGUARD_RUNTIME_DB_PASSWORD in .env}@postgres:5432/${LEARNGUARD_POSTGRES_DB}
       LEARNGUARD_HOST: 0.0.0.0
-      LEARNGUARD_ENV: ${LEARNGUARD_ENV:-development}
-      LEARNGUARD_AUTH_MODE: ${LEARNGUARD_AUTH_MODE:-token}
+      LEARNGUARD_ENV: ${LEARNGUARD_ENV:?Set LEARNGUARD_ENV in .env}
+      LEARNGUARD_AUTH_MODE: ${LEARNGUARD_AUTH_MODE:?Set LEARNGUARD_AUTH_MODE in .env}
       LEARNGUARD_ADMIN_TOKEN: ${LEARNGUARD_ADMIN_TOKEN:-}
       LEARNGUARD_ADVISOR_TOKEN: ${LEARNGUARD_ADVISOR_TOKEN:-}
       LEARNGUARD_OIDC_ISSUER: ${LEARNGUARD_OIDC_ISSUER:-}
@@ -21,14 +52,16 @@ services:
       LEARNGUARD_LLM_DATA_SHARING_APPROVED: ${LEARNGUARD_LLM_DATA_SHARING_APPROVED:-false}
       LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION: ${LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION:-}
     volumes:
-      - state:/state
       - ./data:/app/data
       - ./artifacts:/app/artifacts
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:5000:5000"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/ready', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -40,14 +73,14 @@ services:
     environment:
       LEARNGUARD_API_URL: http://backend:5000
       LEARNGUARD_API_TOKEN: ${LEARNGUARD_API_TOKEN:-}
-      LEARNGUARD_ENV: ${LEARNGUARD_ENV:-development}
-      LEARNGUARD_AUTH_MODE: ${LEARNGUARD_AUTH_MODE:-token}
+      LEARNGUARD_ENV: ${LEARNGUARD_ENV:?Set LEARNGUARD_ENV in .env}
+      LEARNGUARD_AUTH_MODE: ${LEARNGUARD_AUTH_MODE:?Set LEARNGUARD_AUTH_MODE in .env}
       LEARNGUARD_OIDC_ISSUER: ${LEARNGUARD_OIDC_ISSUER:-}
       LEARNGUARD_OIDC_CLIENT_ID: ${LEARNGUARD_OIDC_CLIENT_ID:-}
       LEARNGUARD_OIDC_CLIENT_SECRET: ${LEARNGUARD_OIDC_CLIENT_SECRET:-}
       LEARNGUARD_OIDC_SCOPE: ${LEARNGUARD_OIDC_SCOPE:-openid profile}
       LEARNGUARD_SESSION_SECRET: ${LEARNGUARD_SESSION_SECRET:-}
-      AUTH_URL: ${AUTH_URL:-http://127.0.0.1:3000}
+      AUTH_URL: ${AUTH_URL:?Set AUTH_URL in .env}
       PORT: 3000
     depends_on:
       backend:
@@ -56,4 +89,5 @@ services:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
 volumes:
+  postgres:
   state:

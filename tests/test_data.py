@@ -60,7 +60,7 @@ class DataTests(unittest.TestCase):
         }
 
     def test_notebook_features_and_cutoff(self):
-        output, quality = build_snapshots(self.frames())
+        output, quality = build_snapshots(self.frames(), "fixture-source")
         self.assertEqual(set(output.id_student), {1, 3})
         self.assertEqual(len(FEATURES), 33)
         self.assertEqual(set(FEATURES).issubset(output.columns), True)
@@ -78,12 +78,12 @@ class DataTests(unittest.TestCase):
 
     def test_future_events_do_not_change_features(self):
         frames = self.frames()
-        before, _ = build_snapshots(frames)
+        before, _ = build_snapshots(frames, "fixture-source")
         frames["studentVle"].loc[frames["studentVle"].date.eq(28), "sum_click"] = 100000
         frames["studentAssessment"].loc[
             frames["studentAssessment"].date_submitted.eq(28), "score"
         ] = 1
-        after, _ = build_snapshots(frames)
+        after, _ = build_snapshots(frames, "fixture-source")
         pd.testing.assert_frame_equal(before, after)
 
     def test_prepare_manifest(self):

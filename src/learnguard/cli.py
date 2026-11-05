@@ -21,7 +21,7 @@ from .contracts import (
     StudentKey,
 )
 from .data import prepare
-from .db import connect, init_db, insert_predictions, set_oidc_subject_active
+from .db import connect, init_db, insert_predictions, set_oidc_subject_active, utc_now
 from .ml import model_manifest, predict_rows
 from .pretrained import pretrained_manifest, score_pretrained_models
 
@@ -39,21 +39,54 @@ def main() -> None:
             "inspect-pretrained",
             "score-pretrained",
             "set-oidc-user-active",
+            "migrate",
+            "import-oulad",
+            "migrate-sqlite-to-postgres",
             "serve",
         ],
     )
     parser.add_argument("--raw-dir", default="data/raw")
     parser.add_argument("--processed-dir", default="data/processed")
     parser.add_argument("--snapshot-csv", default="data/processed/features_day27.csv")
+    parser.add_argument("--dataset-version", help="pinned OULAD dataset version for prepare")
+    parser.add_argument("--dataset-sha256", help="pinned OULAD dataset checksum for prepare")
+    parser.add_argument(
+        "--allow-unverified-source",
+        action="store_true",
+        help="allow batch-predict without a verified data_manifest.json next to the snapshot",
+    )
     parser.add_argument("--idempotency-key")
     parser.add_argument("--features-csv", help="33-feature CSV for standalone scoring")
     parser.add_argument("--output-csv", help="new output CSV for standalone scores")
     parser.add_argument("--subject", help="OIDC subject to activate/deactivate")
     parser.add_argument("--active", choices=["true", "false"])
+    parser.add_argument("--sqlite-db", help="existing SQLite System DB to copy into PostgreSQL")
     parser.add_argument("--model", choices=["lgb", "lr", "both"], default=None)
     args = parser.parse_args()
-    db_path = os.getenv("LEARNGUARD_DB", "learnguard.db")
-    if args.command == "init-db":
+    db_path = os.getenv("LEARNGUARD_DATABASE_URL") or os.getenv("LEARNGUARD_DB", "learnguard.db")
+    if args.command == "migrate":
+        from alembic import command
+        from alembic.config import Config
+
+        command.upgrade(Config("alembic.ini"), "head")
+        print("PostgreSQL schema migrated to head")
+    elif args.command == "import-oulad":
+        if not db_path.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")):
+            parser.error("import-oulad requires LEARNGUARD_DATABASE_URL to point to PostgreSQL")
+        from .postgres_data import import_oulad_source
+
+        result = import_oulad_source(args.raw_dir, db_path.replace("postgres://", "postgresql+psycopg://", 1).replace("postgresql://", "postgresql+psycopg://", 1))
+        print(json.dumps(result, sort_keys=True))
+    elif args.command == "migrate-sqlite-to-postgres":
+        if not args.sqlite_db:
+            parser.error("migrate-sqlite-to-postgres requires --sqlite-db")
+        if not db_path.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")):
+            parser.error("migrate-sqlite-to-postgres requires LEARNGUARD_DATABASE_URL to point to PostgreSQL")
+        from .migration import migrate_sqlite_to_postgres
+
+        result = migrate_sqlite_to_postgres(args.sqlite_db, db_path.replace("postgres://", "postgresql+psycopg://", 1).replace("postgresql://", "postgresql+psycopg://", 1))
+        print(json.dumps(result, sort_keys=True))
+    elif args.command == "init-db":
         init_db(db_path)
         print(f"Initialized {db_path}")
     elif args.command == "set-oidc-user-active":
@@ -64,7 +97,16 @@ def main() -> None:
             set_oidc_subject_active(db, args.subject, args.active == "true")
         print(f"OIDC subject status updated active={args.active}")
     elif args.command == "prepare":
-        csv, manifest = prepare(args.raw_dir, args.processed_dir)
+        postgres_url = db_path if db_path.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")) else None
+        if (args.dataset_version or args.dataset_sha256) and not postgres_url:
+            parser.error("pinned dataset selection requires LEARNGUARD_DATABASE_URL (PostgreSQL)")
+        csv, manifest = prepare(
+            args.raw_dir,
+            args.processed_dir,
+            database_url=postgres_url,
+            dataset_version=args.dataset_version,
+            dataset_sha256=args.dataset_sha256,
+        )
         print(f"Snapshots: {csv}\nManifest: {manifest}")
     elif args.command == "inspect-pretrained":
         print(json.dumps(pretrained_manifest(), indent=2))
@@ -98,25 +140,33 @@ def main() -> None:
         if args.model == "both":
             parser.error("batch-predict accepts one model: lgb or lr")
         init_db(db_path)
+        run_started_at = utc_now()
         frame = pd.read_csv(args.snapshot_csv, dtype={"id_student": str})
         model_name = args.model or "lgb"
         snapshot_path = Path(args.snapshot_csv)
         dataset_sha256 = hashlib.sha256(snapshot_path.read_bytes()).hexdigest()
-        manifest = model_manifest(model_name, dataset_sha256)
+        source_manifest = None
+        data_manifest_sha256 = None
         source_manifest_path = snapshot_path.with_name("data_manifest.json")
-        manifest["source_manifest_verified"] = False
         if source_manifest_path.is_file():
             source_bytes = source_manifest_path.read_bytes()
-            source_manifest = json.loads(source_bytes)
-            if source_manifest.get("output_sha256") == dataset_sha256:
-                manifest.update(
-                    {
-                        "source_manifest_verified": True,
-                        "data_manifest_sha256": hashlib.sha256(source_bytes).hexdigest(),
-                        "source_fingerprint": source_manifest.get("source_fingerprint"),
-                        "raw_source_files": source_manifest.get("files", {}),
-                    }
+            candidate = json.loads(source_bytes)
+            if candidate.get("output_sha256") == dataset_sha256:
+                source_manifest = candidate
+                data_manifest_sha256 = hashlib.sha256(source_bytes).hexdigest()
+            elif not args.allow_unverified_source:
+                parser.error(
+                    "data_manifest.json does not match the snapshot CSV; rerun prepare"
                 )
+        if source_manifest is None and not args.allow_unverified_source:
+            parser.error(
+                "batch-predict requires data_manifest.json next to the snapshot; "
+                "run prepare first or pass --allow-unverified-source"
+            )
+        manifest = model_manifest(
+            model_name, dataset_sha256, source_manifest, data_manifest_sha256
+        )
+        manifest["run_started_at"] = run_started_at
         predictions = predict_rows(frame, model_name)
         snapshots = {}
         for _, row in frame.iterrows():
@@ -128,19 +178,25 @@ def main() -> None:
                 )
             snapshots[str(row.snapshot_id)] = values
         key = args.idempotency_key or (
-            f"{manifest['model_version']}:{manifest['inference_dataset_sha256']}"
+            f"{manifest['model_version']}:{FEATURE_SCHEMA_VERSION}:{dataset_sha256}"
         )
+        run_id = f"run-{uuid4().hex[:20]}"
         with connect(db_path) as db:
             inserted = insert_predictions(
                 db,
                 predictions,
                 manifest,
-                f"run-{uuid4().hex[:20]}",
+                run_id,
                 key,
                 uuid4().hex,
                 snapshots=snapshots,
+                started_at=run_started_at,
             )
-        print(f"{'Imported' if inserted else 'Already imported'} {len(predictions)} predictions")
+        trace = manifest.get("source_dataset_version") or "unpinned"
+        print(
+            f"{'Imported' if inserted else 'Already imported'} {len(predictions)} predictions; "
+            f"run={run_id if inserted else 'existing'}; dataset={trace}"
+        )
     elif args.command == "seed-demo":
         init_db(db_path)
         key = StudentKey("synthetic-001", "DEMO", "2026J")

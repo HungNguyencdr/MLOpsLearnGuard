@@ -48,7 +48,7 @@ def create_app(config: dict | None = None) -> Flask:
     load_dotenv()
     app = Flask(__name__)
     app.config.update(
-        DB_PATH=os.getenv("LEARNGUARD_DB", "learnguard.db"),
+        DB_PATH=os.getenv("LEARNGUARD_DATABASE_URL") or os.getenv("LEARNGUARD_DB", "learnguard.db"),
         AUTH_MODE=os.getenv("LEARNGUARD_AUTH_MODE", "token"),
         ENVIRONMENT=os.getenv("LEARNGUARD_ENV", "production"),
         ADMIN_TOKEN=os.getenv("LEARNGUARD_ADMIN_TOKEN"),
@@ -209,12 +209,18 @@ def create_app(config: dict | None = None) -> Flask:
         return jsonify(error="method_not_allowed", request_id=g.request_id), 405
 
     @app.errorhandler(sqlite3.Error)
-    def database_error(error):
-        app.logger.exception("database_error request_id=%s", g.request_id)
+    def database_error(_error):
+        # Database drivers may include SQL fragments or values in exceptions.
+        app.logger.error("database_error request_id=%s", g.request_id)
         return jsonify(error="database_unavailable", request_id=g.request_id), 503
 
+    @app.get("/live")
+    def live():
+        return jsonify(status="ok")
+
     @app.get("/health")
-    def health():
+    @app.get("/ready")
+    def readiness():
         try:
             with connect(app.config["DB_PATH"]) as db:
                 db.execute("SELECT 1 FROM risk_predictions LIMIT 1").fetchone()
@@ -442,7 +448,7 @@ def create_app(config: dict | None = None) -> Flask:
             if row["version"] != review.base_version:
                 return jsonify(error="stale_version", current_version=row["version"]), 409
             previous = db.execute(
-                "SELECT decision FROM advisor_reviews WHERE brief_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                "SELECT decision FROM advisor_reviews WHERE brief_id=? ORDER BY created_at DESC, review_id DESC LIMIT 1",
                 (brief_id,),
             ).fetchone()
             if previous and previous[0] in {"approve", "reject"}:
@@ -702,7 +708,7 @@ def create_app(config: dict | None = None) -> Flask:
         if student_id:
             row = db.execute(
                 "SELECT payload_json FROM risk_predictions WHERE json_extract(payload_json, '$.student_key.id_student') = ? "
-                "ORDER BY rowid DESC LIMIT 1",
+                "ORDER BY prediction_id DESC LIMIT 1",
                 (student_id,),
             ).fetchone()
             if row:

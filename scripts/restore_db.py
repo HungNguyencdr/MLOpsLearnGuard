@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sqlite3
 import tempfile
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from backup_db import validate
+from backup_db import sha256_file, validate
 
 
 def main() -> None:
@@ -23,6 +24,12 @@ def main() -> None:
     target, backup = args.db.resolve(), args.from_backup.resolve()
     if target == backup or not backup.is_file():
         parser.error("backup must exist and differ from target DB")
+    manifest_path = backup.with_suffix(backup.suffix + ".manifest.json")
+    if manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        digest = sha256_file(backup)
+        if digest != manifest.get("backup_sha256"):
+            raise RuntimeError("backup checksum does not match its manifest")
     validate(backup)
     target.parent.mkdir(parents=True, exist_ok=True)
     safety_copy_created = target.exists()
