@@ -20,6 +20,11 @@ export interface MockOptions {
   paginate?: boolean;
 }
 
+const session = {
+  authenticated: true,
+  user: { id: "advisor-1", name: "Cố vấn", role: "advisor" },
+};
+
 export async function installMockApi(page: Page, options: MockOptions = {}) {
   let currentBrief: AdvisorBrief | null = options.noBrief ? null : structuredClone(brief);
   let cohortFailed = false;
@@ -38,6 +43,11 @@ export async function installMockApi(page: Page, options: MockOptions = {}) {
     const fulfill = async (payload: unknown, status = 200) => {
       await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(payload) });
     };
+
+    if (method === "GET" && path === "/api/session") {
+      await fulfill(session);
+      return;
+    }
 
     if (method === "GET" && path === "/api/cohorts") {
       if (options.cohortFailureOnce && !cohortFailed) {
