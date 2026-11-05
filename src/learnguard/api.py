@@ -1,5 +1,3 @@
-"""Flask application factory and advisor workflow API."""
-
 from __future__ import annotations
 
 import hmac
@@ -14,7 +12,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from flask import Flask, Response, g, jsonify, request, stream_with_context
 
-from .advisor import configured_provider, generate_brief
+from .advisor import configured_assistant_provider, configured_provider, generate_brief
 from .contracts import CUTOFF_DAY, AdvisorReview, CaseDecision
 from .db import (
     audit,
@@ -719,6 +717,7 @@ def create_app(config: dict | None = None) -> Flask:
     def _generate_assistant_reply(
         db, thread: dict, user_prompt: str
     ) -> tuple[str, list[str], str, str, str]:
+        """Build grounded reply via LLM when configured; otherwise rule-template fallback."""
         student_id = thread.get("student_id")
         pred_data = None
         if student_id:
@@ -735,24 +734,57 @@ def create_app(config: dict | None = None) -> Flask:
                 except (json.JSONDecodeError, TypeError):
                     pred_data = None
 
-        try:
-            from . import assistant_context
+        # Prefer multi-provider LLM path when prediction context is available.
+        if pred_data:
+            try:
+                from . import assistant_context
 
-            if pred_data and hasattr(assistant_context, "build_student_assistant_context"):
                 ctx = assistant_context.build_student_assistant_context(pred_data)
-                if hasattr(assistant_context, "generate_assistant_fallback"):
-                    res = assistant_context.generate_assistant_fallback(ctx, user_prompt)
-                    return (
-                        res["content"],
-                        res.get("citations", []),
-                        res.get("generation_method", "rule_template"),
-                        "learnguard-assistant-rules",
-                        res.get("validation_status", "passed"),
-                    )
-        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
-            pass
+                provider = configured_assistant_provider()
+                result = assistant_context.execute_assistant_turn(ctx, user_prompt, provider)
+                model_name = getattr(provider, "model", None) if provider else None
+                return (
+                    result["content"],
+                    result.get("citations", []),
+                    result.get("generation_method", "rule_template"),
+                    model_name or "learnguard-assistant-rules",
+                    result.get("validation_status", "passed"),
+                )
+            except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+                pass
+
+        # No prediction context: still try LLM with a minimal system prompt if configured.
+        provider = configured_assistant_provider()
+        if provider is not None and not pred_data:
+            try:
+                system = (
+                    "Bạn là LearnGuard AI Copilot hỗ trợ cố vấn học tập. "
+                    "Không bịa số liệu. Nếu thiếu hồ sơ sinh viên, yêu cầu chọn sinh viên cụ thể."
+                )
+                content = provider(system, user_prompt)
+                model_name = getattr(provider, "model", None) or "llm"
+                return content, [], "llm", model_name, "passed"
+            except (OSError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+                app.logger.warning(
+                    "assistant fallback triggered without prediction context: %s", exc
+                )
 
         if pred_data:
+            try:
+                from . import assistant_context
+
+                ctx = assistant_context.build_student_assistant_context(pred_data)
+                res = assistant_context.generate_assistant_fallback(ctx, user_prompt)
+                return (
+                    res["content"],
+                    res.get("citations", []),
+                    res.get("generation_method", "rule_template"),
+                    "learnguard-assistant-rules",
+                    res.get("validation_status", "passed_fallback"),
+                )
+            except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+                pass
+
             risk_score = pred_data.get("risk_score")
             risk_pct = f"{risk_score:.1%}" if risk_score is not None else "N/A"
             threshold = pred_data.get("threshold", 0.4004)
@@ -1054,3 +1086,19 @@ def create_app(config: dict | None = None) -> Flask:
         return jsonify(status="recorded", feedback_id=feedback_id), 200
 
     return app
+
+
+if __name__ == "__main__":
+    app = create_app()
+    app.run(
+        host=os.getenv("LEARNGUARD_HOST", "127.0.0.1"),
+        port=int(os.getenv("LEARNGUARD_PORT", "5000")),
+    )
+
+
+if __name__ == "__main__":
+    app = create_app()
+    app.run(
+        host=os.getenv("LEARNGUARD_HOST", "127.0.0.1"),
+        port=int(os.getenv("LEARNGUARD_PORT", "5000")),
+    )

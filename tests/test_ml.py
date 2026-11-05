@@ -5,9 +5,18 @@ from pathlib import Path
 
 import pandas as pd
 import sklearn
+from jsonschema import ValidationError
 
 from learnguard.api import create_app
-from learnguard.contracts import FEATURE_SCHEMA_VERSION, FEATURES
+from learnguard.contracts import (
+    FEATURE_SCHEMA_VERSION,
+    FEATURES,
+    RiskFactor,
+    RiskPrediction,
+    SHAPMetadata,
+    StudentKey,
+    validate_prediction_schema,
+)
 from learnguard.db import connect, insert_predictions, list_cohorts
 from learnguard.ml import model_manifest, predict_rows, validate_snapshots
 from learnguard.pretrained import pretrained_manifest
@@ -96,6 +105,27 @@ class MlTests(unittest.TestCase):
         frame["future_score"] = 99
         with self.assertRaisesRegex(ValueError, "unapproved"):
             validate_snapshots(frame)
+
+    def test_prediction_output_json_schema_validation(self):
+        prediction = RiskPrediction(
+            prediction_id="pred-schema-test",
+            student_key=StudentKey("1", "AAA", "2014J"),
+            cutoff_day=27,
+            status="READY",
+            model_version="notebook-lgb-test",
+            feature_snapshot_id="snap-1",
+            risk_score=0.73,
+            predicted_label=1,
+            threshold=0.4004,
+            risk_factors=[RiskFactor("vle_total_clicks", 12, 0.18, "ev-1", ["snap-1"])],
+            shap=SHAPMetadata("at_risk", "raw", -0.42, "top_k"),
+        )
+        payload = prediction.to_dict()
+        validate_prediction_schema(payload)
+
+        payload["risk_score"] = "0.73"
+        with self.assertRaises(ValidationError):
+            validate_prediction_schema(payload)
 
 
 if __name__ == "__main__":

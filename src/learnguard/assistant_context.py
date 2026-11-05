@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-EVIDENCE_TAG_PATTERN = re.compile(r"\[evidence:(ev-[a-zA-Z0-9\-]+)\]")
+EVIDENCE_TAG_PATTERN = re.compile(r"\[evidence:([^\]]+)\]")
 
 ALLOWED_SUPPORT_OPTIONS: list[str] = [
     "Cố vấn liên hệ trực tiếp sinh viên để tìm hiểu khó khăn và rào cản học tập.",
@@ -42,8 +42,8 @@ NGUYÊN TẮC BẮT BUỘC (GUARDRAILS):
    - Mọi dữ liệu dừng ở cuối ngày 27 (kết thúc tuần 4).
    - KHÔNG đưa ra khuyến nghị như "cần liên hệ trước tuần 4" vì thời điểm này đã là cuối tuần 4.
 4. TÔN TRỌNG TÍNH BẤT ĐỊNH (UNCERTAINTY):
-   - Luôn nhấn mạnh điểm số rủi ro là ước tính xác suất từ mô hình Machine Learning, không phải định mệnh hay kết luận chắc chắn.
-   - Không đưa ra các phán xét tâm lý, đạo đức (lười biếng, chán nản, trầm cảm).
+   - Luôn nhấn mạnh điểm số rủi ro là ước tính xác suất từ mô hình Machine Learning, không phải định mệnh hay kết luận tuyệt đối.
+   - Không đưa ra các phán xét tâm lý, đạo đức (lười biếng, chán nản, trầm cảm). Tuyệt đối không dùng từ "chắc chắn" trong câu trả lời.
 5. KHÔNG TỰ HÀNH ĐỘNG:
    - Bạn chỉ đóng vai trò tư vấn, gợi ý. Quyết định can thiệp cuối cùng thuộc về Cố vấn.
 
@@ -159,8 +159,9 @@ def build_assistant_user_prompt(context: dict[str, Any], user_query: str) -> str
 {user_query}
 
 LƯU Ý BẮT BUỘC KHI TRẢ LỜI:
-- Chỉ trích dẫn các mã bằng chứng xuất hiện trong danh sách VERIFIED EVIDENCE ở trên bằng cú pháp [evidence:ev-xxx].
-- Không phỏng đoán tâm lý (lười, thiếu động lực) hay khẳng định tuyệt đối (chắc chắn).
+- Chỉ trích dẫn các mã bằng chứng xuất hiện trong danh sách VERIFIED EVIDENCE ở trên bằng cú pháp [evidence:MÃ_ID]. Giữ nguyên vẹn toàn bộ chuỗi ký tự của mã ID, tuyệt đối không cắt ngắn hay bỏ bớt ký tự.
+- Tuyệt đối không dùng từ "chắc chắn" trong phản hồi (kể cả câu phủ định, hãy dùng "ước lượng xác suất" hoặc "chưa thể khẳng định").
+- Không phỏng đoán tâm lý (lười, thiếu động lực) hay nguyên nhân chủ quan của sinh viên.
 - Mọi khuyến nghị phải nằm trong khuôn khổ sau mốc Ngày 27."""
     return prompt
 
@@ -258,7 +259,7 @@ def execute_assistant_turn(
                     "generation_method": "llm",
                     "validation_status": "passed",
                 }
-        except (ValueError, KeyError, TypeError, TimeoutError, OSError, RuntimeError):
+        except (ValueError, KeyError, TypeError, TimeoutError, OSError, RuntimeError, IndexError):
             return generate_assistant_fallback(context, user_query)
 
     return generate_assistant_fallback(context, user_query)

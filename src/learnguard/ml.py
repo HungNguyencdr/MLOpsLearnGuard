@@ -15,7 +15,9 @@ from .contracts import (
     STATIC_FEATURES,
     RiskFactor,
     RiskPrediction,
+    SHAPMetadata,
     StudentKey,
+    validate_prediction_schema,
 )
 from .pretrained import load_pretrained_model, pretrained_manifest
 
@@ -143,6 +145,13 @@ def _contributions(model, inputs: pd.DataFrame, groups: list[list[int]], explain
     return np.column_stack([values[:, positions].sum(axis=1) for positions in groups])
 
 
+def _base_value(explainer) -> float:
+    values = np.asarray(explainer.expected_value, dtype=float).reshape(-1)
+    if not values.size:
+        raise ValueError("SHAP explainer has no base value")
+    return float(values[-1])
+
+
 def predict_rows(frame: pd.DataFrame, model_name: str = "lgb") -> list[RiskPrediction]:
     validate_snapshots(frame)
     model = load_pretrained_model(model_name)
@@ -151,6 +160,12 @@ def predict_rows(frame: pd.DataFrame, model_name: str = "lgb") -> list[RiskPredi
     model_version = f"notebook-{model_name}-{registry['models'][model_name]['sha256'][:12]}"
     groups = _feature_columns(model)
     explainer = _explainer(model, len(model.named_steps["preprocessor"].get_feature_names_out()))
+    shap_metadata = SHAPMetadata(
+        explained_class="at_risk",
+        output_space="raw",
+        base_value=_base_value(explainer),
+        contribution_scope="top_k",
+    )
     predictions = []
     for start in range(0, len(frame), 512):
         part = frame.iloc[start : start + 512]
@@ -222,6 +237,9 @@ def predict_rows(frame: pd.DataFrame, model_name: str = "lgb") -> list[RiskPredi
                         "Điểm bài tập trong OULAD chưa có thời điểm công bố; có nguy cơ temporal leakage.",
                         "SHAP mô tả đóng góp của model, không chứng minh nguyên nhân.",
                     ],
+                    shap=shap_metadata,
                 )
             )
+    for prediction in predictions:
+        validate_prediction_schema(prediction.to_dict())
     return predictions
