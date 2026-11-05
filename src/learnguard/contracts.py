@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from typing import Any
 
+PREDICTION_SCHEMA_VERSION = "learnguard-ml-prediction-v1"
 CUTOFF_DAY = 27
 FEATURE_SCHEMA_VERSION = "oulad-notebook-day27-v1"
 STATIC_FEATURES = (
@@ -94,6 +97,26 @@ class RiskFactor:
     def __post_init__(self) -> None:
         if self.feature not in FEATURES or not self.evidence_id:
             raise ValueError("invalid risk factor")
+        if not math.isfinite(self.shap_value):
+            raise ValueError("SHAP value must be finite")
+
+
+@dataclass(frozen=True)
+class SHAPMetadata:
+    explained_class: str
+    output_space: str
+    base_value: float
+    contribution_scope: str
+
+    def __post_init__(self) -> None:
+        if self.explained_class != "at_risk":
+            raise ValueError("unsupported explained class")
+        if self.output_space not in {"raw", "probability"}:
+            raise ValueError("unsupported SHAP output space")
+        if not math.isfinite(self.base_value):
+            raise ValueError("SHAP base value must be finite")
+        if self.contribution_scope not in {"top_k", "all_features"}:
+            raise ValueError("unsupported SHAP contribution scope")
 
 
 @dataclass(frozen=True)
@@ -110,6 +133,8 @@ class RiskPrediction:
     risk_factors: list[RiskFactor] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
     is_demo: bool = False
+    schema_version: str = PREDICTION_SCHEMA_VERSION
+    shap: SHAPMetadata | None = None
 
     def __post_init__(self) -> None:
         if self.cutoff_day != CUTOFF_DAY or self.status not in PREDICTION_STATUSES:
@@ -128,6 +153,23 @@ class RiskPrediction:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@lru_cache(maxsize=1)
+def _prediction_validator():
+    from importlib.resources import files
+    import json
+
+    from jsonschema import Draft202012Validator
+
+    schema_path = files("learnguard").joinpath("ml_prediction.schema.json")
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+def validate_prediction_schema(prediction: dict[str, Any]) -> None:
+    _prediction_validator().validate(prediction)
 
 
 @dataclass(frozen=True)
