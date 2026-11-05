@@ -82,10 +82,6 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
             <span>Rủi ro: {riskPercentage}%</span>
             <span>({isHighRisk ? "Cao" : "Thấp"})</span>
           </div>
-
-          <div className="chip chip-cutoff">
-            <span>⏱️ Cutoff: Ngày {context.cutoff_day}</span>
-          </div>
         </div>
 
         <button

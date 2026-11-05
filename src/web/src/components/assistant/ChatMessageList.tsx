@@ -32,13 +32,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         <h3>LearnGuard AI Copilot sẵn sàng hỗ trợ</h3>
         <p>
           {studentId
-            ? `Tôi có thể giải thích các yếu tố đóng góp vào dự báo rủi ro, đối chiếu dữ liệu OULAD ngày 0–27 và gợi ý phương án can thiệp học tập cho sinh viên ${studentId}.`
+            ? `Tôi có thể giải thích các yếu tố đóng góp vào dự báo rủi ro và gợi ý phương án can thiệp học tập cho sinh viên ${studentId}.`
             : "Đặt câu hỏi hoặc chọn các câu hỏi gợi ý bên dưới để giải thích các yếu tố đóng góp vào dự báo rủi ro học tập của sinh viên."}
         </p>
 
         <div className="guardrails-list">
           <span className="guardrail-tag">🛡️ Bằng chứng thực tế OULAD</span>
-          <span className="guardrail-tag">⏱️ Cố định mốc Cutoff Ngày 27</span>
           <span className="guardrail-tag">👤 Cố vấn là người ra quyết định</span>
         </div>
       </div>

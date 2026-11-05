@@ -39,7 +39,7 @@ export const SuggestedPrompts: React.FC<SuggestedPromptsProps> = ({
         },
         {
           id: "cutoff-history",
-          label: "Tóm tắt dữ liệu nộp bài trước ngày 27?",
+          label: "Tóm tắt lịch sử nộp bài tập gần nhất?",
           icon: "⏱️",
         },
       ]
