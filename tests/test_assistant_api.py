@@ -66,7 +66,10 @@ class AssistantApiTests(unittest.TestCase):
             insert_predictions(
                 db,
                 [prediction],
-                {"model_version": "lightgbm-v1.2", "feature_schema_version": FEATURE_SCHEMA_VERSION},
+                {
+                    "model_version": "lightgbm-v1.2",
+                    "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                },
                 "run-assistant-1",
                 "idemp-key-1",
                 "req-seed-1",
@@ -228,7 +231,11 @@ class AssistantApiTests(unittest.TestCase):
         fb_res = self.client.post(
             f"/api/v1/assistant/messages/{msg_id}/feedback",
             headers=self.advisor_headers,
-            json={"rating": "THUMBS_UP", "category": "HELPFUL", "comment": "Bằng chứng rất rõ ràng."},
+            json={
+                "rating": "THUMBS_UP",
+                "category": "HELPFUL",
+                "comment": "Bằng chứng rất rõ ràng.",
+            },
         )
         self.assertEqual(fb_res.status_code, 200)
         fb_data = fb_res.get_json()

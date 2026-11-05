@@ -136,11 +136,11 @@ def build_assistant_user_prompt(context: dict[str, Any], user_query: str) -> str
     limitations_text = "\n".join(f"- {lim}" for lim in context.get("limitations", []))
 
     prompt = f"""=== CONTEXT SINH VIÊN ===
-- Mã sinh viên: {context.get('student_id')}
-- Học phần: {context.get('module')} | Kỳ: {context.get('presentation')}
-- Mốc cutoff: Ngày {context.get('cutoff_day', 27)}
-- Điểm rủi ro mô hình: {context.get('risk_score', 0):.1%} (Ngưỡng cảnh báo: {context.get('threshold', 0.4):.1%})
-- Phiên bản mô hình: {context.get('model_version')}
+- Mã sinh viên: {context.get("student_id")}
+- Học phần: {context.get("module")} | Kỳ: {context.get("presentation")}
+- Mốc cutoff: Ngày {context.get("cutoff_day", 27)}
+- Điểm rủi ro mô hình: {context.get("risk_score", 0):.1%} (Ngưỡng cảnh báo: {context.get("threshold", 0.4):.1%})
+- Phiên bản mô hình: {context.get("model_version")}
 
 === BẰNG CHỨNG HỢP LỆ (VERIFIED EVIDENCE) ===
 {evidence_text}
@@ -187,9 +187,7 @@ def validate_assistant_response(
 validate_response_citations = validate_assistant_response
 
 
-def generate_assistant_fallback(
-    context: dict[str, Any], user_prompt: str = ""
-) -> dict[str, Any]:
+def generate_assistant_fallback(context: dict[str, Any], user_prompt: str = "") -> dict[str, Any]:
     """Sinh phản hồi rule-template an toàn khi LLM gặp sự cố hoặc vi phạm guardrails."""
     evidence_items = list(context.get("valid_evidence", {}).items())
     top_factor_lines = []
@@ -264,4 +262,3 @@ def execute_assistant_turn(
             return generate_assistant_fallback(context, user_query)
 
     return generate_assistant_fallback(context, user_query)
-

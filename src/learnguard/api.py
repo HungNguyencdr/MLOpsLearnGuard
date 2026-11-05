@@ -611,7 +611,7 @@ def create_app(config: dict | None = None) -> Flask:
             citations = []
         else:
             content = (
-                f"LearnGuard AI Copilot ghi nhận câu hỏi: \"{user_prompt}\".\n\n"
+                f'LearnGuard AI Copilot ghi nhận câu hỏi: "{user_prompt}".\n\n'
                 "Để có câu trả lời phân tích chuyên sâu kèm trích dẫn bằng chứng chi tiết [evidence:ev-vle-01], "
                 "vui lòng chọn một sinh viên cụ thể từ danh sách theo dõi hoặc chọn học phần/kỳ học."
             )

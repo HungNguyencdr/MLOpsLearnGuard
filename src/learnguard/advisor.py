@@ -287,4 +287,3 @@ def configured_assistant_provider() -> Callable[[str, str], str] | None:
 
     invoke.model = model
     return invoke
-
