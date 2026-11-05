@@ -331,39 +331,43 @@ class ApiTests(unittest.TestCase):
         latest = audit_events[0]
         self.assertEqual(latest["actor_id"], "shared-advisor-credential")
         self.assertEqual(latest["actor_role"], "advisor")
-        self.assertEqual(
-            self.client.get("/api/v1/audit-events", headers=headers).status_code, 403
-        )
+        self.assertEqual(self.client.get("/api/v1/audit-events", headers=headers).status_code, 403)
 
     def test_production_requires_distinct_strong_tokens(self):
         with self.assertRaisesRegex(RuntimeError, "only in local/development"):
-            create_app({
-                "TESTING": False,
-                "ENVIRONMENT": "production",
-                "AUTH_MODE": "token",
-                "DB_PATH": str(self.db_path),
-                "ADMIN_TOKEN": "a" * 40,
-                "ADVISOR_TOKEN": "b" * 40,
-            })
+            create_app(
+                {
+                    "TESTING": False,
+                    "ENVIRONMENT": "production",
+                    "AUTH_MODE": "token",
+                    "DB_PATH": str(self.db_path),
+                    "ADMIN_TOKEN": "a" * 40,
+                    "ADVISOR_TOKEN": "b" * 40,
+                }
+            )
         with self.assertRaisesRegex(RuntimeError, "at least 32 characters"):
-            create_app({
-                "TESTING": False,
-                "ENVIRONMENT": "development",
-                "AUTH_MODE": "token",
-                "DB_PATH": str(self.db_path),
-                "ADMIN_TOKEN": "change-me-admin",
-                "ADVISOR_TOKEN": "advisor-short",
-            })
+            create_app(
+                {
+                    "TESTING": False,
+                    "ENVIRONMENT": "development",
+                    "AUTH_MODE": "token",
+                    "DB_PATH": str(self.db_path),
+                    "ADMIN_TOKEN": "change-me-admin",
+                    "ADVISOR_TOKEN": "advisor-short",
+                }
+            )
         strong = "a" * 40
         with self.assertRaisesRegex(RuntimeError, "must be different"):
-            create_app({
-                "TESTING": False,
-                "ENVIRONMENT": "development",
-                "AUTH_MODE": "token",
-                "DB_PATH": str(self.db_path),
-                "ADMIN_TOKEN": strong,
-                "ADVISOR_TOKEN": strong,
-            })
+            create_app(
+                {
+                    "TESTING": False,
+                    "ENVIRONMENT": "development",
+                    "AUTH_MODE": "token",
+                    "DB_PATH": str(self.db_path),
+                    "ADMIN_TOKEN": strong,
+                    "ADVISOR_TOKEN": strong,
+                }
+            )
 
     def test_schema_errors_missing_records_and_repeat_policy(self):
         missing = self.client.get("/api/v1/risk-predictions/absent", headers=self.advisor)
@@ -399,10 +403,14 @@ class ApiTests(unittest.TestCase):
         self.assertNotEqual(first.json["decision_id"], second.json["decision_id"])
         intervention_url = f"/api/v1/case-decisions/{first.json['decision_id']}/interventions"
         created = self.client.post(
-            intervention_url, json={"action": "Office hours", "owner": "advisor"}, headers=self.advisor
+            intervention_url,
+            json={"action": "Office hours", "owner": "advisor"},
+            headers=self.advisor,
         )
         repeated = self.client.post(
-            intervention_url, json={"action": "Office hours", "owner": "advisor"}, headers=self.advisor
+            intervention_url,
+            json={"action": "Office hours", "owner": "advisor"},
+            headers=self.advisor,
         )
         self.assertEqual(created.status_code, 201)
         self.assertEqual(repeated.status_code, 201)

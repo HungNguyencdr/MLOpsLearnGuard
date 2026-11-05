@@ -25,14 +25,26 @@ UNCERTAINTY = "Các tín hiệu trên không xác định nguyên nhân cá nhâ
 SAFE_CATEGORIES = {
     "gender": {"F", "M"},
     "region": {
-        "East Anglian Region", "East Midlands Region", "Ireland", "London Region",
-        "North Region", "North Western Region", "Scotland", "South East Region",
-        "South Region", "South West Region", "Wales", "West Midlands Region",
+        "East Anglian Region",
+        "East Midlands Region",
+        "Ireland",
+        "London Region",
+        "North Region",
+        "North Western Region",
+        "Scotland",
+        "South East Region",
+        "South Region",
+        "South West Region",
+        "Wales",
+        "West Midlands Region",
         "Yorkshire Region",
     },
     "highest_education": {
-        "A Level or Equivalent", "HE Qualification", "Lower Than A Level",
-        "No Formal quals", "Post Graduate Qualification",
+        "A Level or Equivalent",
+        "HE Qualification",
+        "Lower Than A Level",
+        "No Formal quals",
+        "Post Graduate Qualification",
     },
     "imd_band": {f"{start}-{start + 10}%" for start in range(0, 100, 10)},
     "age_band": {"0-35", "35-55", "55<"},
@@ -112,7 +124,9 @@ def context_from_prediction(prediction: dict) -> dict:
             }
         )
     limitations = prediction.get("limitations", [])
-    if not isinstance(limitations, list) or not all(isinstance(value, str) for value in limitations):
+    if not isinstance(limitations, list) or not all(
+        isinstance(value, str) for value in limitations
+    ):
         raise ValueError("prediction limitations are invalid")
     limitations = [value for value in limitations if value in SAFE_LIMITATIONS]
     return {
@@ -248,12 +262,14 @@ def configured_provider() -> Callable[[dict], dict] | None:
         and os.getenv("LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION") == GUIDELINES_VERSION
     )
     if not approved:
+
         def disabled(_: dict) -> dict:
             raise OSError("LLM approvals are incomplete")
 
         disabled.validation_status = "provider_disabled"
         return disabled
     if provider != "openai":
+
         def unavailable_provider(_: dict) -> dict:
             raise OSError("unsupported LLM provider")
 

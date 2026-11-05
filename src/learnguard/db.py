@@ -87,12 +87,12 @@ class _PostgresConnection:
                 if end < 0:
                     pieces.append(sql[i:])
                     break
-                pieces.append(sql[i:end + 1])
+                pieces.append(sql[i : end + 1])
                 i = end
             elif sql.startswith("/*", i):
                 end = sql.find("*/", i + 2)
                 end = len(sql) - 2 if end < 0 else end
-                pieces.append(sql[i:end + 2])
+                pieces.append(sql[i : end + 2])
                 i = end + 1
             elif char == "?":
                 pieces.append(f":p{index}")
@@ -102,7 +102,9 @@ class _PostgresConnection:
             i += 1
         sql = "".join(pieces)
         bind_values = {f"p{i}": value for i, value in enumerate(params or ())}
-        ignore_conflicts = bool(re.search(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", sql, flags=re.IGNORECASE))
+        ignore_conflicts = bool(
+            re.search(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", sql, flags=re.IGNORECASE)
+        )
         sql = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", sql, flags=re.IGNORECASE)
         if ignore_conflicts and "ON CONFLICT" not in sql.upper():
             sql = sql.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
@@ -120,10 +122,26 @@ class _PostgresConnection:
                 f"json_extract(r.payload_json, '{path}')",
                 f"r.payload_json::jsonb #>> '{{{pg_path}}}'",
             )
-        sql = re.sub(r"r\.payload_json::jsonb #>> '(\{risk_score\})'", r"(r.payload_json::jsonb #>> '\1')::double precision", sql)
-        sql = re.sub(r"(?<!r\.)payload_json::jsonb #>> '(\{risk_score\})'", r"(payload_json::jsonb #>> '\1')::double precision", sql)
-        sql = re.sub(r"r\.payload_json::jsonb #>> '(\{predicted_label\})'", r"(r.payload_json::jsonb #>> '\1')::integer", sql)
-        sql = re.sub(r"(?<!r\.)payload_json::jsonb #>> '(\{predicted_label\})'", r"(payload_json::jsonb #>> '\1')::integer", sql)
+        sql = re.sub(
+            r"r\.payload_json::jsonb #>> '(\{risk_score\})'",
+            r"(r.payload_json::jsonb #>> '\1')::double precision",
+            sql,
+        )
+        sql = re.sub(
+            r"(?<!r\.)payload_json::jsonb #>> '(\{risk_score\})'",
+            r"(payload_json::jsonb #>> '\1')::double precision",
+            sql,
+        )
+        sql = re.sub(
+            r"r\.payload_json::jsonb #>> '(\{predicted_label\})'",
+            r"(r.payload_json::jsonb #>> '\1')::integer",
+            sql,
+        )
+        sql = re.sub(
+            r"(?<!r\.)payload_json::jsonb #>> '(\{predicted_label\})'",
+            r"(payload_json::jsonb #>> '\1')::integer",
+            sql,
+        )
         return sql, bind_values
 
     def execute(self, sql, params=()):
@@ -143,6 +161,7 @@ class _PostgresConnection:
 
 def _postgres_url(value: str) -> bool:
     return value.startswith(POSTGRES_PREFIXES)
+
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -285,9 +304,11 @@ def init_db(path: str | Path) -> None:
     if _postgres_url(str(path)):
         from sqlalchemy import inspect
 
-        engine = _engine(str(path).replace("postgres://", "postgresql+psycopg://", 1).replace(
-            "postgresql://", "postgresql+psycopg://", 1
-        ))
+        engine = _engine(
+            str(path)
+            .replace("postgres://", "postgresql+psycopg://", 1)
+            .replace("postgresql://", "postgresql+psycopg://", 1)
+        )
         tables = set(inspect(engine).get_table_names())
         if "alembic_version" not in tables or "risk_predictions" not in tables:
             raise RuntimeError("PostgreSQL schema is not migrated; run `learnguard migrate` first")
@@ -335,9 +356,7 @@ def init_db(path: str | Path) -> None:
         ):
             if column not in columns:
                 db.execute(f"ALTER TABLE prediction_runs ADD COLUMN {column} {column_type}")
-        snapshot_columns = {
-            row[1] for row in db.execute("PRAGMA table_info(feature_snapshots)")
-        }
+        snapshot_columns = {row[1] for row in db.execute("PRAGMA table_info(feature_snapshots)")}
         if "dataset_version" not in snapshot_columns:
             db.execute("ALTER TABLE feature_snapshots ADD COLUMN dataset_version TEXT")
         db.execute(
@@ -432,20 +451,18 @@ def insert_predictions(
         if dataset_sha256 and existing_sha and existing_sha != dataset_sha256:
             raise ValueError("idempotency key was already used with a different dataset")
         if dataset_version and existing_run["dataset_version"] not in (None, dataset_version):
-            raise ValueError(
-                "idempotency key was already used with a different dataset version"
-            )
+            raise ValueError("idempotency key was already used with a different dataset version")
         if source_dataset_sha256 and existing_run["source_dataset_sha256"] not in (
             None,
             source_dataset_sha256,
         ):
-            raise ValueError(
-                "idempotency key was already used with different source dataset files"
-            )
+            raise ValueError("idempotency key was already used with different source dataset files")
         if dataset_sha256 and not existing_sha:
             default_key = f"{manifest['model_version']}:{dataset_sha256}"
             if idempotency_key != default_key:
-                raise ValueError("existing run has no dataset checksum; choose a new idempotency key")
+                raise ValueError(
+                    "existing run has no dataset checksum; choose a new idempotency key"
+                )
         return False
     if dataset_sha256 and feature_schema_version:
         # Same model, snapshot CSV and feature schema: a different idempotency

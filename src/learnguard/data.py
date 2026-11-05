@@ -332,7 +332,9 @@ def build_snapshots(
             "assessment_history": len(assessment_features),
             "no_assessment_history": int(output.assess_submitted_count.eq(0).sum()),
             "missing_feature_values": {
-                name: int(output[name].isna().sum()) for name in FEATURES if output[name].isna().any()
+                name: int(output[name].isna().sum())
+                for name in FEATURES
+                if output[name].isna().any()
             },
         }
     )

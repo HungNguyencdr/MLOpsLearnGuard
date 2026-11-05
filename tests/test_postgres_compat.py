@@ -51,7 +51,9 @@ class PostgresCompatibilityTests(unittest.TestCase):
             "INSERT INTO advisor_briefs VALUES (?, ?)", ("brief-1", "prediction-1")
         )
         self.assertNotIn("ON CONFLICT", sql)
-        sql, _ = _PostgresConnection._sql_and_params("SELECT MAX(is_demo) FROM risk_predictions", ())
+        sql, _ = _PostgresConnection._sql_and_params(
+            "SELECT MAX(is_demo) FROM risk_predictions", ()
+        )
         self.assertEqual(sql, "SELECT MAX(is_demo) FROM risk_predictions")
 
 

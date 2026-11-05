@@ -75,16 +75,28 @@ def main() -> None:
             parser.error("import-oulad requires LEARNGUARD_DATABASE_URL to point to PostgreSQL")
         from .postgres_data import import_oulad_source
 
-        result = import_oulad_source(args.raw_dir, db_path.replace("postgres://", "postgresql+psycopg://", 1).replace("postgresql://", "postgresql+psycopg://", 1))
+        result = import_oulad_source(
+            args.raw_dir,
+            db_path.replace("postgres://", "postgresql+psycopg://", 1).replace(
+                "postgresql://", "postgresql+psycopg://", 1
+            ),
+        )
         print(json.dumps(result, sort_keys=True))
     elif args.command == "migrate-sqlite-to-postgres":
         if not args.sqlite_db:
             parser.error("migrate-sqlite-to-postgres requires --sqlite-db")
         if not db_path.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")):
-            parser.error("migrate-sqlite-to-postgres requires LEARNGUARD_DATABASE_URL to point to PostgreSQL")
+            parser.error(
+                "migrate-sqlite-to-postgres requires LEARNGUARD_DATABASE_URL to point to PostgreSQL"
+            )
         from .migration import migrate_sqlite_to_postgres
 
-        result = migrate_sqlite_to_postgres(args.sqlite_db, db_path.replace("postgres://", "postgresql+psycopg://", 1).replace("postgresql://", "postgresql+psycopg://", 1))
+        result = migrate_sqlite_to_postgres(
+            args.sqlite_db,
+            db_path.replace("postgres://", "postgresql+psycopg://", 1).replace(
+                "postgresql://", "postgresql+psycopg://", 1
+            ),
+        )
         print(json.dumps(result, sort_keys=True))
     elif args.command == "init-db":
         init_db(db_path)
@@ -97,7 +109,11 @@ def main() -> None:
             set_oidc_subject_active(db, args.subject, args.active == "true")
         print(f"OIDC subject status updated active={args.active}")
     elif args.command == "prepare":
-        postgres_url = db_path if db_path.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")) else None
+        postgres_url = (
+            db_path
+            if db_path.startswith(("postgres://", "postgresql://", "postgresql+psycopg://"))
+            else None
+        )
         if (args.dataset_version or args.dataset_sha256) and not postgres_url:
             parser.error("pinned dataset selection requires LEARNGUARD_DATABASE_URL (PostgreSQL)")
         csv, manifest = prepare(
@@ -161,9 +177,7 @@ def main() -> None:
                 "batch-predict requires data_manifest.json next to the snapshot; "
                 "run prepare first or pass --allow-unverified-source"
             )
-        manifest = model_manifest(
-            model_name, dataset_sha256, source_manifest, data_manifest_sha256
-        )
+        manifest = model_manifest(model_name, dataset_sha256, source_manifest, data_manifest_sha256)
         manifest["run_started_at"] = run_started_at
         predictions = predict_rows(frame, model_name)
         snapshots = {}

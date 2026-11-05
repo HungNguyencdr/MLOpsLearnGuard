@@ -79,8 +79,7 @@ def create_app(config: dict | None = None) -> Flask:
         admin_token = app.config.get("ADMIN_TOKEN")
         advisor_token = app.config.get("ADVISOR_TOKEN")
         valid_tokens = all(
-            isinstance(token, str) and len(token) >= 32
-            for token in (admin_token, advisor_token)
+            isinstance(token, str) and len(token) >= 32 for token in (admin_token, advisor_token)
         )
         if not valid_tokens:
             raise RuntimeError(
@@ -95,9 +94,8 @@ def create_app(config: dict | None = None) -> Flask:
     def identify():
         g.started_at = time.perf_counter()
         supplied_request_id = request.headers.get("X-Request-ID", "")
-        valid_request_id = (
-            1 <= len(supplied_request_id) <= 128
-            and all(char.isalnum() or char in "-_" for char in supplied_request_id)
+        valid_request_id = 1 <= len(supplied_request_id) <= 128 and all(
+            char.isalnum() or char in "-_" for char in supplied_request_id
         )
         g.request_id = supplied_request_id if valid_request_id else uuid4().hex
         g.auth_status = "anonymous"
@@ -261,7 +259,11 @@ def create_app(config: dict | None = None) -> Flask:
                 entity_type="oidc_user",
                 entity_id=subject,
                 request_id=g.request_id,
-                previous_status="active" if previous is True else "inactive" if previous is False else "unprovisioned",
+                previous_status="active"
+                if previous is True
+                else "inactive"
+                if previous is False
+                else "unprovisioned",
                 new_status="active" if body["active"] else "inactive",
             )
         return jsonify(subject=subject, active=body["active"]), 200
@@ -280,10 +282,16 @@ def create_app(config: dict | None = None) -> Flask:
             page = int(request.args.get("page", "1"))
             page_size = int(request.args.get("page_size", "20"))
         except ValueError:
-            return jsonify(error="invalid_parameter", detail="page/page_size must be integers", request_id=g.request_id), 422
+            return jsonify(
+                error="invalid_parameter",
+                detail="page/page_size must be integers",
+                request_id=g.request_id,
+            ), 422
         raw_risk_only = request.args.get("risk_only", "false").lower()
         if raw_risk_only not in {"true", "false", "1", "0", "yes", "no"}:
-            return jsonify(error="invalid_parameter", detail="invalid risk_only", request_id=g.request_id), 422
+            return jsonify(
+                error="invalid_parameter", detail="invalid risk_only", request_id=g.request_id
+            ), 422
         risk_only = raw_risk_only in ("true", "1", "yes")
         search = request.args.get("search", None, type=str)
         status = request.args.get("status", None, type=str)
@@ -656,9 +664,17 @@ def create_app(config: dict | None = None) -> Flask:
                 limit = int(request.args.get("limit", "100"))
                 offset = int(request.args.get("offset", "0"))
             except ValueError:
-                return jsonify(error="invalid_parameter", detail="limit/offset must be integers", request_id=g.request_id), 422
+                return jsonify(
+                    error="invalid_parameter",
+                    detail="limit/offset must be integers",
+                    request_id=g.request_id,
+                ), 422
             if not 1 <= limit <= 200 or offset < 0:
-                return jsonify(error="invalid_parameter", detail="limit must be 1..200 and offset >= 0", request_id=g.request_id), 422
+                return jsonify(
+                    error="invalid_parameter",
+                    detail="limit must be 1..200 and offset >= 0",
+                    request_id=g.request_id,
+                ), 422
             rows = db.execute(
                 "SELECT * FROM audit_events ORDER BY timestamp DESC, event_id DESC LIMIT ? OFFSET ?",
                 (limit, offset),

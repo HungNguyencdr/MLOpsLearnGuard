@@ -47,7 +47,9 @@ def validate(path: Path) -> dict:
 def main() -> None:
     load_dotenv()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", type=Path, default=Path(os.getenv("LEARNGUARD_DB", "learnguard.db")))
+    parser.add_argument(
+        "--db", type=Path, default=Path(os.getenv("LEARNGUARD_DB", "learnguard.db"))
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     source, output = args.db.resolve(), args.output.resolve()
@@ -59,7 +61,10 @@ def main() -> None:
     os.close(fd)
     temp = Path(temp_name)
     try:
-        with sqlite3.connect(f"file:{source}?mode=ro", uri=True) as src, sqlite3.connect(temp) as dst:
+        with (
+            sqlite3.connect(f"file:{source}?mode=ro", uri=True) as src,
+            sqlite3.connect(temp) as dst,
+        ):
             src.backup(dst)
         manifest = validate(temp)
         os.chmod(temp, 0o600)
@@ -69,7 +74,9 @@ def main() -> None:
     digest = sha256_file(output)
     manifest.update({"backup_sha256": digest, "backup_bytes": output.stat().st_size})
     manifest_temp = manifest_path.with_suffix(manifest_path.suffix + ".tmp")
-    manifest_temp.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    manifest_temp.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     os.chmod(manifest_temp, 0o600)
     os.replace(manifest_temp, manifest_path)
     print(f"backup=ok schema_version={manifest['schema_version']} sha256={digest} integrity=ok")

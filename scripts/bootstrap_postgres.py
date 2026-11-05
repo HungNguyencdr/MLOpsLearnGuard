@@ -20,18 +20,20 @@ def main():
     with psycopg.connect(admin_url, autocommit=True) as conn:
         admin_user = conn.execute("SELECT current_user").fetchone()[0]
         database_name = conn.execute("SELECT current_database()").fetchone()[0]
-        exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", ("learnguard_runtime",)).fetchone()
+        exists = conn.execute(
+            "SELECT 1 FROM pg_roles WHERE rolname = %s", ("learnguard_runtime",)
+        ).fetchone()
         if exists:
             conn.execute(
-                sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS").format(
-                    sql.Identifier("learnguard_runtime"), sql.Literal(runtime_password)
-                )
+                sql.SQL(
+                    "ALTER ROLE {} WITH LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+                ).format(sql.Identifier("learnguard_runtime"), sql.Literal(runtime_password))
             )
         else:
             conn.execute(
-                sql.SQL("CREATE ROLE {} WITH LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS").format(
-                    sql.Identifier("learnguard_runtime"), sql.Literal(runtime_password)
-                )
+                sql.SQL(
+                    "CREATE ROLE {} WITH LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+                ).format(sql.Identifier("learnguard_runtime"), sql.Literal(runtime_password))
             )
         migrator_exists = conn.execute(
             "SELECT 1 FROM pg_roles WHERE rolname = %s", ("learnguard_migrator",)
@@ -58,9 +60,7 @@ def main():
         ).fetchall()
         for (granted_role,) in memberships:
             conn.execute(
-                sql.SQL("REVOKE {} FROM learnguard_runtime").format(
-                    sql.Identifier(granted_role)
-                )
+                sql.SQL("REVOKE {} FROM learnguard_runtime").format(sql.Identifier(granted_role))
             )
 
     with psycopg.connect(migration_url) as conn:
@@ -90,7 +90,9 @@ def main():
             )
         )
         conn.execute("GRANT USAGE ON SCHEMA public, oulad TO learnguard_runtime")
-        conn.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO learnguard_runtime")
+        conn.execute(
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO learnguard_runtime"
+        )
         conn.execute("REVOKE UPDATE, DELETE ON audit_events FROM learnguard_runtime")
         conn.execute("REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM learnguard_runtime")
         conn.execute("GRANT SELECT ON alembic_version TO learnguard_runtime")
@@ -98,8 +100,12 @@ def main():
         conn.execute("REVOKE UPDATE, DELETE ON oulad.source_rows FROM learnguard_runtime")
         conn.execute("GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA oulad TO learnguard_runtime")
         conn.execute("GRANT UPDATE ON oulad.imports TO learnguard_runtime")
-        conn.execute("ALTER DEFAULT PRIVILEGES FOR ROLE learnguard_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO learnguard_runtime")
-        conn.execute("ALTER DEFAULT PRIVILEGES FOR ROLE learnguard_migrator IN SCHEMA oulad GRANT SELECT, INSERT ON TABLES TO learnguard_runtime")
+        conn.execute(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE learnguard_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO learnguard_runtime"
+        )
+        conn.execute(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE learnguard_migrator IN SCHEMA oulad GRANT SELECT, INSERT ON TABLES TO learnguard_runtime"
+        )
         checks = conn.execute(
             """SELECT
                  has_database_privilege('learnguard_runtime', current_database(), 'CREATE'),
@@ -116,7 +122,9 @@ def main():
                FROM pg_roles runtime WHERE runtime.rolname='learnguard_runtime'"""
         ).fetchone()
         if not checks or any(checks):
-            raise RuntimeError("Runtime role still has schema, audit, ownership, or elevated privileges")
+            raise RuntimeError(
+                "Runtime role still has schema, audit, ownership, or elevated privileges"
+            )
     print("PostgreSQL schema ready; migrations ran as owner and runtime has no DDL grants")
 
 

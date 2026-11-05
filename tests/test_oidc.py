@@ -32,7 +32,9 @@ class OidcTokenTests(unittest.TestCase):
         return jwt.encode(claims, self.private_key, algorithm="RS256", headers={"kid": "test-key"})
 
     def verify(self, token):
-        key_client = SimpleNamespace(get_signing_key_from_jwt=lambda _token: SimpleNamespace(key=self.public_key))
+        key_client = SimpleNamespace(
+            get_signing_key_from_jwt=lambda _token: SimpleNamespace(key=self.public_key)
+        )
         with patch("learnguard.oidc.PyJWKClient", return_value=key_client):
             return verify_access_token(
                 token,

@@ -98,7 +98,9 @@ class DataTests(unittest.TestCase):
             csv, path = prepare(raw, Path(temp) / "processed")
             self.assertTrue(csv.is_file() and path.is_file())
             manifest = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(manifest["output_sha256"], hashlib.sha256(csv.read_bytes()).hexdigest())
+            self.assertEqual(
+                manifest["output_sha256"], hashlib.sha256(csv.read_bytes()).hexdigest()
+            )
             self.assertTrue(manifest["source_fingerprint"])
             self.assertIn("no_assessment_history", manifest["quality"])
 
