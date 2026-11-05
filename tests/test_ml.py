@@ -117,9 +117,7 @@ class MlTests(unittest.TestCase):
             risk_score=0.73,
             predicted_label=1,
             threshold=0.4004,
-            risk_factors=[
-                RiskFactor("vle_total_clicks", 12, 0.18, "ev-1", ["snap-1"])
-            ],
+            risk_factors=[RiskFactor("vle_total_clicks", 12, 0.18, "ev-1", ["snap-1"])],
             shap=SHAPMetadata("at_risk", "raw", -0.42, "top_k"),
         )
         payload = prediction.to_dict()

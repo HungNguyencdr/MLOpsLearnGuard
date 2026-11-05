@@ -157,8 +157,8 @@ class RiskPrediction:
 
 @lru_cache(maxsize=1)
 def _prediction_validator():
-    from importlib.resources import files
     import json
+    from importlib.resources import files
 
     from jsonschema import Draft202012Validator
 
