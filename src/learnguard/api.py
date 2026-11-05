@@ -546,6 +546,8 @@ def create_app(config: dict | None = None) -> Flask:
             if row:
                 try:
                     pred_data = json.loads(row[0])
+                    if student_id and isinstance(pred_data, dict) and "student_id" not in pred_data:
+                        pred_data["student_id"] = student_id
                 except (json.JSONDecodeError, TypeError):
                     pred_data = None
 

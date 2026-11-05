@@ -78,6 +78,16 @@ def build_student_assistant_context(
     module = prediction.get("module") or prediction.get("code_module")
     presentation = prediction.get("presentation") or prediction.get("code_presentation")
 
+    sk = prediction.get("student_key")
+    if isinstance(sk, dict):
+        student_id = student_id or sk.get("id_student")
+        module = module or sk.get("code_module")
+        presentation = presentation or sk.get("code_presentation")
+    elif hasattr(sk, "id_student"):
+        student_id = student_id or getattr(sk, "id_student", None)
+        module = module or getattr(sk, "code_module", None)
+        presentation = presentation or getattr(sk, "code_presentation", None)
+
     return {
         "student_id": student_id,
         "module": module,
