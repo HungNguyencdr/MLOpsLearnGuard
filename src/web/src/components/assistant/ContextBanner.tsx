@@ -38,13 +38,13 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-700">
-        <div className="flex items-center gap-2 flex-wrap">
+      <div className="assistant-context-banner">
+        <div className="banner-chips">
           {onToggleSidebar && (
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="lg:hidden inline-flex items-center p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-md"
+              className="sidebar-toggle-btn"
               aria-label="Mở danh sách hội thoại"
             >
               <svg
@@ -65,31 +65,25 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
             </button>
           )}
 
-          <div className="flex items-center gap-1.5 font-bold text-slate-900">
-            <span className="w-2 h-2 rounded-full bg-emerald-600" />
+          <div className="context-title">
+            <span className="pulse-dot" />
             <span>Ngữ cảnh tra cứu:</span>
           </div>
 
-          <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-slate-200 rounded-md font-mono font-semibold text-slate-800">
+          <div className="chip chip-student">
             <span>SV {context.student_id}</span>
           </div>
 
-          <div className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 rounded-md text-slate-600 font-medium">
+          <div className="chip chip-course">
             <span>{context.module_code} · {context.presentation_code}</span>
           </div>
 
-          <div
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-bold text-[11px] ${
-              isHighRisk
-                ? "bg-rose-50 text-rose-700 border border-rose-200"
-                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-            }`}
-          >
+          <div className={`chip ${isHighRisk ? "chip-risk-high" : "chip-risk-low"}`}>
             <span>Rủi ro: {riskPercentage}%</span>
             <span>({isHighRisk ? "Cao" : "Thấp"})</span>
           </div>
 
-          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[11px]">
+          <div className="chip chip-cutoff">
             <span>⏱️ Cutoff: Ngày {context.cutoff_day}</span>
           </div>
         </div>
@@ -97,106 +91,100 @@ export const ContextBanner: React.FC<ContextBannerProps> = ({
         <button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition"
+          className="change-context-btn"
         >
-          <span>🔄 Đổi ngữ cảnh</span>
+          <span>🔄</span>
+          <span>Đổi ngữ cảnh</span>
         </button>
       </div>
 
       {/* Change Context Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
-                Thay đổi Ngữ cảnh Tra cứu AI
-              </h3>
+        <div className="modal-overlay">
+          <div className="context-modal-box">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+              <h3 style={{ margin: 0 }}>Thay đổi Ngữ cảnh Tra cứu AI</h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none"
+                style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--muted)" }}
+                aria-label="Đóng hộp thoại"
               >
-                ×
+                ✕
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
+            <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               <div>
-                <label htmlFor="context-student-id" className="block font-semibold text-slate-700 mb-1">
+                <label className="field-label" htmlFor="student-id-input">
                   Mã Sinh viên (Student ID)
                 </label>
                 <input
-                  id="context-student-id"
+                  id="student-id-input"
                   type="text"
+                  className="field-input"
                   value={editStudentId}
                   onChange={(e) => setEditStudentId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500 font-mono"
-                  placeholder="2065691"
+                  placeholder="Ví dụ: 2065691"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
-                  <label htmlFor="context-module-code" className="block font-semibold text-slate-700 mb-1">
-                    Học phần (Module)
+                  <label className="field-label" htmlFor="module-input">
+                    Mã Học phần
                   </label>
                   <input
-                    id="context-module-code"
+                    id="module-input"
                     type="text"
+                    className="field-input"
                     value={editModule}
                     onChange={(e) => setEditModule(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     placeholder="AAA"
-                    required
                   />
                 </div>
+
                 <div>
-                  <label htmlFor="context-presentation-code" className="block font-semibold text-slate-700 mb-1">
-                    Kỳ học (Presentation)
+                  <label className="field-label" htmlFor="presentation-input">
+                    Kỳ học
                   </label>
                   <input
-                    id="context-presentation-code"
+                    id="presentation-input"
                     type="text"
+                    className="field-input"
                     value={editPresentation}
                     onChange={(e) => setEditPresentation(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     placeholder="2013J"
-                    required
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="context-risk-score" className="block font-semibold text-slate-700 mb-1">
-                  Điểm Rủi ro Mô phỏng (0.0 - 1.0)
+                <label className="field-label" htmlFor="risk-score-input">
+                  Điểm rủi ro mô hình (0.00 – 1.00)
                 </label>
                 <input
-                  id="context-risk-score"
+                  id="risk-score-input"
                   type="number"
-                  step="0.01"
+                  step="any"
                   min="0"
                   max="1"
+                  className="field-input"
                   value={editRiskScore}
                   onChange={(e) => setEditRiskScore(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500 font-mono"
-                  placeholder="0.932"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
                 <button
                   type="button"
+                  className="secondary"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
                 >
-                  Đóng
+                  Hủy
                 </button>
-                <button
-                  type="submit"
-                  onClick={handleSave}
-                  className="px-4 py-1.5 bg-emerald-700 text-white rounded-md hover:bg-emerald-800 font-semibold cursor-pointer"
-                >
+                <button type="submit" className="primary">
                   Áp dụng ngữ cảnh
                 </button>
               </div>

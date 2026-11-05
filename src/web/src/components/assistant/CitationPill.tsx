@@ -24,11 +24,11 @@ export const CitationPill: React.FC<CitationPillProps> = ({
       type="button"
       onClick={handleClick}
       aria-label={`Xem chi tiết bằng chứng ${evidenceId}`}
-      title={`Bằng chứng: ${evidenceId} (Click để mở chi tiết OULAD/SHAP)`}
-      className={`inline-flex items-center gap-1 px-2 py-0.5 mx-1 my-0.5 text-xs font-semibold rounded-full border transition-all cursor-pointer select-none bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 hover:border-emerald-400 active:scale-95 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${className}`}
+      title={`Bằng chứng: ${evidenceId} (Nhấp để mở chi tiết OULAD & SHAP)`}
+      className={`citation-pill ${className}`}
     >
-      <span aria-hidden="true" className="text-amber-500 font-bold">⚡</span>
-      <span className="font-mono">{evidenceId}</span>
+      <span aria-hidden="true" className="bolt">⚡</span>
+      <span>{evidenceId}</span>
     </button>
   );
 };

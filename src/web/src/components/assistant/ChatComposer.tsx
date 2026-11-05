@@ -15,7 +15,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onStopGeneration,
   isStreaming = false,
   disabled = false,
-  placeholder = "Nhập câu hỏi dành cho Trợ lý AI (ví dụ: Tại sao sinh viên có rủi ro cao?)...",
+  placeholder = "Nhập câu hỏi dành cho Trợ lý AI (ví dụ: Các yếu tố nào đóng góp vào dự báo rủi ro?)...",
 }) => {
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -26,7 +26,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       textareaRef.current.style.height = "auto";
       textareaRef.current.style.height = `${Math.min(
         textareaRef.current.scrollHeight,
-        180
+        160
       )}px`;
     }
   }, [text]);
@@ -48,36 +48,32 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   return (
-    <div className="relative flex flex-col bg-white border border-slate-300 rounded-xl shadow-xs focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all">
-      <div className="p-2 sm:p-3">
-        <textarea
-          ref={textareaRef}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          disabled={disabled}
-          placeholder={placeholder}
-          rows={1}
-          aria-label="Nhập câu hỏi trợ lý AI"
-          className="w-full resize-none border-0 bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-0 leading-relaxed max-h-[180px] overflow-y-auto"
-        />
-      </div>
+    <div className="composer-input-box">
+      <textarea
+        ref={textareaRef}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={handleKeyDown}
+        disabled={disabled}
+        placeholder={placeholder}
+        rows={1}
+        aria-label="Nhập câu hỏi trợ lý AI"
+      />
 
-      <div className="flex items-center justify-between px-3 py-2 bg-slate-50/70 border-t border-slate-100 rounded-b-xl text-xs text-slate-500">
-        <span className="hidden sm:inline">
-          Nhấn <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-300 rounded shadow-2xs">Enter</kbd> để gửi, <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-300 rounded shadow-2xs">Shift + Enter</kbd> xuống dòng
+      <div className="box-bottom">
+        <span>
+          Nhấn <b>Enter</b> để gửi, <b>Shift + Enter</b> xuống dòng
         </span>
-        <span className="sm:hidden">LearnGuard Copilot</span>
 
-        <div className="flex items-center gap-2 ml-auto">
+        <div>
           {isStreaming ? (
             <button
               type="button"
               onClick={onStopGeneration}
               aria-label="Dừng sinh câu trả lời"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-300 rounded-lg hover:bg-rose-100 active:scale-95 transition cursor-pointer"
+              className="stop-button"
             >
-              <span className="w-2 h-2 rounded-xs bg-rose-600 animate-pulse" />
+              <span className="pulse-dot" style={{ width: "8px", height: "8px", background: "var(--red)", borderRadius: "50%" }} />
               <span>Dừng sinh</span>
             </button>
           ) : (
@@ -86,13 +82,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               onClick={handleSubmit}
               disabled={!text.trim() || disabled}
               aria-label="Gửi câu hỏi"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
+              className="send-button"
             >
               <span>Gửi</span>
               <svg
                 aria-hidden="true"
-                width={14}
-                height={14}
+                width={13}
+                height={13}
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"

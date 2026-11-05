@@ -14,7 +14,7 @@ import { RiskFactor } from "@/lib/types";
 const INITIAL_THREADS: AssistantThread[] = [
   {
     id: "thread-2065691",
-    title: "SV 2065691 · Phân tích rủi ro 93.2%",
+    title: "SV 2065691 · Phân tích rủi ro",
     student_id: "2065691",
     module_code: "AAA",
     presentation_code: "2013J",
@@ -32,7 +32,7 @@ const INITIAL_THREADS: AssistantThread[] = [
   },
   {
     id: "thread-cohort-summary",
-    title: "Báo cáo chung Cohort AAA 2013J",
+    title: "Báo cáo Cohort AAA 2013J",
     module_code: "AAA",
     presentation_code: "2013J",
     updated_at: "3 ngày trước",
@@ -125,37 +125,35 @@ export const AssistantContainer: React.FC = () => {
   };
 
   return (
-    <div className="flex h-[calc(100vh-80px)] w-full overflow-hidden bg-white border border-slate-200 rounded-xl shadow-xs">
-      {/* Desktop Sidebar */}
+    <div className="assistant-workspace-layout">
+      {/* Desktop Conversation Sidebar */}
       <AssistantSidebar
         threads={threads}
         activeThreadId={activeThreadId}
         onSelectThread={handleSelectThread}
         onCreateThread={handleCreateThread}
-        className="hidden lg:flex"
       />
 
-      {/* Mobile Sidebar Overlay */}
+      {/* Mobile Sidebar Overlay & Drawer */}
       {isMobileSidebarOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
+        <>
           <div
-            className="fixed inset-0 bg-black/40"
+            className="assistant-backdrop"
             onClick={() => setIsMobileSidebarOpen(false)}
           />
-          <div className="relative z-50 flex">
-            <AssistantSidebar
-              threads={threads}
-              activeThreadId={activeThreadId}
-              onSelectThread={handleSelectThread}
-              onCreateThread={handleCreateThread}
-              onCloseMobile={() => setIsMobileSidebarOpen(false)}
-            />
-          </div>
-        </div>
+          <AssistantSidebar
+            threads={threads}
+            activeThreadId={activeThreadId}
+            onSelectThread={handleSelectThread}
+            onCreateThread={handleCreateThread}
+            onCloseMobile={() => setIsMobileSidebarOpen(false)}
+            className="drawer-open"
+          />
+        </>
       )}
 
       {/* Main Conversation Workspace */}
-      <section className="flex-1 flex flex-col min-w-0 bg-slate-50/40 relative">
+      <section className="assistant-main-chat">
         {/* Context Banner */}
         <ContextBanner
           context={context}
@@ -165,7 +163,7 @@ export const AssistantContainer: React.FC = () => {
 
         {/* Error notification if any */}
         {error && (
-          <div className="mx-4 mt-2 p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 flex items-center justify-between">
+          <div className="fallback-note" style={{ margin: "10px 20px 0" }}>
             <span>⚠️ {error}</span>
           </div>
         )}
@@ -180,20 +178,18 @@ export const AssistantContainer: React.FC = () => {
         />
 
         {/* Bottom Input Area */}
-        <div className="p-3 sm:p-4 bg-white border-t border-slate-200">
+        <div className="assistant-bottom-composer">
           <SuggestedPrompts
             onSelectPrompt={sendMessage}
             riskScore={context.risk_score}
             disabled={isStreaming}
           />
 
-          <div className="mt-2">
-            <ChatComposer
-              onSendMessage={sendMessage}
-              onStopGeneration={stopGeneration}
-              isStreaming={isStreaming}
-            />
-          </div>
+          <ChatComposer
+            onSendMessage={sendMessage}
+            onStopGeneration={stopGeneration}
+            isStreaming={isStreaming}
+          />
         </div>
       </section>
 
@@ -202,7 +198,6 @@ export const AssistantContainer: React.FC = () => {
         open={isDrawerOpen}
         close={() => setIsDrawerOpen(false)}
         riskFactors={DEFAULT_RISK_FACTORS}
-        snapshotId={`snap-${context.student_id}-d27`}
         selectedEvidenceId={selectedEvidenceId}
       />
     </div>
