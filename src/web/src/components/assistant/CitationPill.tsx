@@ -4,12 +4,14 @@ import React from "react";
 
 export interface CitationPillProps {
   evidenceId: string;
+  label?: string;
   onClick?: (evidenceId: string) => void;
   className?: string;
 }
 
 export const CitationPill: React.FC<CitationPillProps> = ({
   evidenceId,
+  label,
   onClick,
   className = "",
 }) => {
@@ -19,6 +21,8 @@ export const CitationPill: React.FC<CitationPillProps> = ({
     onClick?.(evidenceId);
   };
 
+  const displayLabel = label || "Xem bằng chứng";
+
   return (
     <button
       type="button"
@@ -26,9 +30,10 @@ export const CitationPill: React.FC<CitationPillProps> = ({
       aria-label={`Xem chi tiết bằng chứng ${evidenceId}`}
       title={`Bằng chứng: ${evidenceId} (Nhấp để mở chi tiết OULAD & SHAP)`}
       className={`citation-pill ${className}`}
+      data-evidence-id={evidenceId}
     >
       <span aria-hidden="true" className="bolt">⚡</span>
-      <span>{evidenceId}</span>
+      <span>{displayLabel}</span>
     </button>
   );
 };

@@ -23,7 +23,7 @@ describe("CitationPill", () => {
       name: "Xem chi tiết bằng chứng ev-vle-homepage-01",
     });
     expect(button).toBeInTheDocument();
-    expect(screen.getByText("ev-vle-homepage-01")).toBeInTheDocument();
+    expect(screen.getByText("Xem bằng chứng")).toBeInTheDocument();
 
     await user.click(button);
     expect(handleClick).toHaveBeenCalledWith("ev-vle-homepage-01");
@@ -36,8 +36,7 @@ describe("CitationPill", () => {
 
     const { container } = render(<div>{nodes}</div>);
     expect(container).toHaveTextContent("Sinh viên click");
-    expect(screen.getByText("ev-01")).toBeInTheDocument();
-    expect(screen.getByText("ev-02")).toBeInTheDocument();
+    expect(screen.getAllByText("Xem bằng chứng")).toHaveLength(2);
   });
 });
 

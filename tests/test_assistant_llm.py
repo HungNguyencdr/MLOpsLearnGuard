@@ -9,7 +9,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 from learnguard.advisor import configured_assistant_provider
 from learnguard.assistant_context import (
-    ALLOWED_SUPPORT_OPTIONS,
     UNCERTAINTY_STATEMENT,
     build_assistant_system_prompt,
     build_assistant_user_prompt,
@@ -163,7 +162,7 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_fallback_generator_structure(self) -> None:
-        """Fallback generator returns properly formatted markdown with top 3 citations and status."""
+        """Fallback generator returns properly formatted natural Vietnamese paragraphs without technical IDs."""
         fallback = generate_assistant_fallback(self.context, "Giải thích rủi ro?")
         self.assertEqual(fallback["status"], "ASSISTANT_FALLBACK")
         self.assertEqual(fallback["generation_method"], "rule_template")
@@ -172,27 +171,49 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertIn("85.2%", fallback["content"])
         self.assertIn("40.0%", fallback["content"])
         self.assertIn(UNCERTAINTY_STATEMENT, fallback["content"])
-        self.assertIn(ALLOWED_SUPPORT_OPTIONS[0], fallback["content"])
 
-        # Check top 3 citations
+        # Check top citations in metadata, NOT raw tags in conversational prose
         self.assertEqual(len(fallback["citations"]), 3)
         for cid in fallback["citations"]:
-            self.assertIn(f"[evidence:{cid}]", fallback["content"])
+            self.assertNotIn(f"[evidence:{cid}]", fallback["content"])
+            self.assertNotIn(cid, fallback["content"])
+
+        # Technical raw keys and model hashes must NOT be exposed in prose
+        self.assertNotIn("vle_homepage_clicks", fallback["content"])
+        self.assertNotIn("lightgbm-v1", fallback["content"])
+        self.assertNotIn("Hệ thống đang hoạt động ở chế độ Dự phòng", fallback["content"])
 
     def test_fallback_generator_empty_evidence(self) -> None:
         """Fallback generator behaves gracefully when valid_evidence is empty."""
         empty_ctx = dict(self.context, valid_evidence={})
         fallback = generate_assistant_fallback(empty_ctx)
         self.assertEqual(fallback["citations"], [])
-        self.assertIn("Chưa ghi nhận yếu tố nổi bật", fallback["content"])
+        self.assertIn("Hệ thống chưa ghi nhận các tín hiệu", fallback["content"])
+
+    def test_format_feature_signal_differentiates_zero_and_null(self) -> None:
+        """Feature formatter cleanly distinguishes 0 values from null/missing data."""
+        from learnguard.assistant_context import format_feature_signal
+
+        # Zero value
+        zero_res = format_feature_signal("vle_active_days_0_27", 0)
+        self.assertIn("không ghi nhận ngày hoạt động nào", zero_res)
+        self.assertNotIn("chưa ghi nhận dữ liệu", zero_res)
+
+        # Null value
+        null_res = format_feature_signal("vle_active_days_0_27", None)
+        self.assertIn("chưa ghi nhận dữ liệu", null_res)
+        self.assertNotIn("không ghi nhận ngày hoạt động nào", null_res)
+
+        # Non-zero positive value
+        pos_res = format_feature_signal("vle_active_days_0_27", 14)
+        self.assertIn("ghi nhận 14 ngày hoạt động", pos_res)
 
     def test_prompt_builder_contains_system_guardrails(self) -> None:
-        """System prompt contains strict non-negotiable guardrails and citation instructions."""
+        """System prompt contains strict non-negotiable guardrails and natural language instructions."""
         sys_prompt = build_assistant_system_prompt()
         self.assertIn("LearnGuard AI Copilot", sys_prompt)
         self.assertIn("CUTOFF DAY 27", sys_prompt)
         self.assertIn("UNCERTAINTY", sys_prompt)
-        self.assertIn("[evidence:ev-xxx]", sys_prompt)
         self.assertIn("KHÔNG TỰ HÀNH ĐỘNG", sys_prompt)
 
     def test_prompt_builder_includes_context_evidence(self) -> None:
@@ -226,6 +247,8 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertEqual(result["generation_method"], "llm")
         self.assertEqual(result["validation_status"], "passed")
         self.assertEqual(result["citations"], ["ev-assess-avg-02", "ev-vle-homepage-01"])
+        self.assertNotIn("[evidence:", result["content"])
+        self.assertIn("Sinh viên có lượt tương tác trang chủ rất thấp", result["content"])
 
     def test_execute_assistant_turn_with_hallucinating_provider_triggers_fallback(self) -> None:
         """execute_assistant_turn falls back to rule_template when provider invents fake evidence IDs."""

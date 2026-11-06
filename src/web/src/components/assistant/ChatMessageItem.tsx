@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { AssistantMessage, FeedbackRating } from "@/types/assistant";
-import { renderContentWithCitations } from "./CitationPill";
+import { CitationPill, renderContentWithCitations } from "./CitationPill";
 
 export interface ChatMessageItemProps {
   message: AssistantMessage;
@@ -52,14 +52,28 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 
   // Helper to render simple markdown: bold, list items, and citations
   const renderFormattedLine = (line: string, lineIndex: number) => {
-    const isBullet = line.trim().startsWith("- ") || line.trim().startsWith("• ");
-    const isNumbered = /^\d+\.\s/.test(line.trim());
+    // Loại bỏ ký tự escape markdown như \* hoặc \>
+    const raw = line
+      .replace(/\\\*/g, "*")
+      .replace(/\\>/g, ">")
+      .trim();
+
+    // Loại bỏ các dòng cảnh báo kỹ thuật cũ nếu có
+    if (
+      raw.includes("Hệ thống đang hoạt động ở chế độ Dự phòng") ||
+      raw.startsWith("> ⚠️")
+    ) {
+      return null;
+    }
+
+    const isBullet = raw.startsWith("- ") || raw.startsWith("• ");
+    const isNumbered = /^\d+\.\s/.test(raw);
 
     const cleanLine = isBullet
-      ? line.trim().replace(/^[-•]\s*/, "")
+      ? raw.replace(/^[-•]\s*/, "")
       : isNumbered
-      ? line.trim().replace(/^\d+\.\s*/, "")
-      : line;
+      ? raw.replace(/^\d+\.\s*/, "")
+      : raw;
 
     // Split bold text **bold**
     const parts = cleanLine.split(/(\*\*[^*]+\*\*)/g);
@@ -77,7 +91,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 
     if (isBullet) {
       return (
-        <li key={`line-${lineIndex}`} style={{ margin: "3px 0" }}>
+        <li key={`line-${lineIndex}`} style={{ margin: "4px 0" }}>
           {content}
         </li>
       );
@@ -85,18 +99,18 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 
     if (isNumbered) {
       return (
-        <li key={`line-${lineIndex}`} style={{ margin: "3px 0" }}>
+        <li key={`line-${lineIndex}`} style={{ margin: "4px 0" }}>
           {content}
         </li>
       );
     }
 
-    if (!line.trim()) {
-      return <div key={`empty-${lineIndex}`} style={{ height: "6px" }} />;
+    if (!raw) {
+      return <div key={`empty-${lineIndex}`} style={{ height: "8px" }} />;
     }
 
     return (
-      <p key={`line-${lineIndex}`} style={{ margin: "5px 0" }}>
+      <p key={`line-${lineIndex}`} style={{ margin: "8px 0", lineHeight: 1.6 }}>
         {content}
       </p>
     );
@@ -118,7 +132,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
   let badgeLabel = "⚡ LLM Sinh";
   let badgeClass = "llm";
   if (method === "rule_template") {
-    badgeLabel = "🛡️ Quy tắc An toàn";
+    badgeLabel = "🛡️ Chế độ dự phòng";
     badgeClass = "fallback";
   } else if (method === "mock") {
     badgeLabel = "🧪 Mô phỏng";
@@ -126,6 +140,11 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
   }
 
   const lines = message.content.split("\n");
+
+  const inlineCitations = new Set(
+    Array.from(message.content.matchAll(/\[evidence:([^\]]+)\]/g)).map((m) => m[1])
+  );
+  const trayCitations = (message.citations || []).filter((eid) => !inlineCitations.has(eid));
 
   return (
     <div className="assistant-msg-row ai-row">
@@ -154,6 +173,33 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
               data-testid="blinking-cursor"
               aria-label="Đang tạo phản hồi"
             />
+          )}
+
+          {/* Citations Tray */}
+          {trayCitations.length > 0 && (
+            <div
+              className="citations-tray"
+              style={{
+                marginTop: "12px",
+                paddingTop: "8px",
+                borderTop: "1px dashed var(--border, #e2e8f0)",
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ fontSize: "12px", color: "var(--muted, #64748b)", fontWeight: 500 }}>
+                Bằng chứng:
+              </span>
+              {trayCitations.map((eid, idx) => (
+                <CitationPill
+                  key={`tray-${eid}-${idx}`}
+                  evidenceId={eid}
+                  onClick={onSelectCitation}
+                />
+              ))}
+            </div>
           )}
         </div>
 
