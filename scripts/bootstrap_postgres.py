@@ -10,12 +10,18 @@ from alembic.config import Config
 from psycopg import sql
 
 
+def _to_psycopg_url(url: str) -> str:
+    return url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+
 def main():
-    migration_url = os.environ["LEARNGUARD_MIGRATION_DATABASE_URL"]
+    migration_url = _to_psycopg_url(os.environ["LEARNGUARD_MIGRATION_DATABASE_URL"])
     configured_admin_url = os.environ.get("LEARNGUARD_DB_ADMIN_URL")
     if os.environ.get("LEARNGUARD_ENV") == "production" and not configured_admin_url:
         raise RuntimeError("Production requires a separate LEARNGUARD_DB_ADMIN_URL")
-    admin_url = configured_admin_url or migration_url
+    admin_url = _to_psycopg_url(
+        configured_admin_url or os.environ["LEARNGUARD_MIGRATION_DATABASE_URL"]
+    )
     runtime_password = os.environ["LEARNGUARD_RUNTIME_DB_PASSWORD"]
     with psycopg.connect(admin_url, autocommit=True) as conn:
         admin_user = conn.execute("SELECT current_user").fetchone()[0]

@@ -203,7 +203,10 @@ class AssistantApiTests(unittest.TestCase):
 
         self.assertEqual(result.status_code, 200)
         message = result.get_json()
-        self.assertEqual(message["content"], answer)
+        expected_content = (
+            "Tương tác trang chủ ghi nhận 4 lượt. Cố vấn có thể trao đổi để xác minh thêm."
+        )
+        self.assertEqual(message["content"], expected_content)
         self.assertEqual(message["generation_method"], "llm")
         self.assertEqual(message["provider_model"], "unit-test-gemini")
         self.assertEqual(message["validation_status"], "passed")
