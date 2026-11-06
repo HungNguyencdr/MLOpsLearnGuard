@@ -25,18 +25,87 @@ Mỗi dự báo được gắn chặt với bộ ba định danh `(id_student, c
 
 ---
 
-## Hướng Dẫn Cài Đặt & Chạy Môi Trường Local
+## Hướng Dẫn Cài Đặt & Khởi Chạy
 
 ### Yêu Cầu Hệ Thống
+* **Docker & Docker Compose** (khuyên dùng để chạy đầy đủ stack)
 * **Python**: 3.10 trở lên
-* **Node.js**: 20.9 trở lên (khuyên dùng Node 20 LTS hoặc 22)
-* **npm**: 10+
+* **Node.js**: 20.9 trở lên (khuyên dùng Node 20 LTS hoặc 22) & **npm**: 10+
 
 ---
 
-### 1. Khởi động Backend (Flask & ML Engine)
+### Bước 0: Thiết Lập Cấu Hình Môi Trường (`.env`)
 
-Mở terminal tại thư mục gốc của dự án:
+Tại thư mục gốc của dự án, sao chép file mẫu:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Các biến môi trường quan trọng cần lưu ý trong `.env`:
+
+```env
+# 1. Cấu hình Cơ sở dữ liệu PostgreSQL
+LEARNGUARD_POSTGRES_PORT=5433
+LEARNGUARD_POSTGRES_DB=learnguard
+LEARNGUARD_MIGRATOR_DB_PASSWORD=learnguard_migrator_secret_password_32char
+LEARNGUARD_RUNTIME_DB_PASSWORD=learnguard_runtime_secret_password_32char
+LEARNGUARD_DATABASE_URL=postgresql+psycopg://learnguard_runtime:learnguard_runtime_secret_password_32char@postgres:5432/learnguard
+
+# 2. Token xác thực môi trường Local/Dev (tối thiểu 32 ký tự)
+LEARNGUARD_ENV=development
+LEARNGUARD_AUTH_MODE=token
+LEARNGUARD_ADMIN_TOKEN=learnguard-admin-secret-token-local-dev-32chars
+LEARNGUARD_ADVISOR_TOKEN=learnguard-advisor-secret-token-local-dev-32chars
+LEARNGUARD_API_TOKEN=learnguard-advisor-secret-token-local-dev-32chars
+
+# 3. Kích hoạt Trợ lý AI (Google Gemini LLM API Thật)
+LEARNGUARD_LLM_PROVIDER=gemini
+LEARNGUARD_GEMINI_API_KEY=<YOUR_GEMINI_API_KEY>
+LEARNGUARD_GEMINI_MODEL=gemini-3-flash-preview
+LEARNGUARD_LLM_PROVIDER_APPROVED=true
+LEARNGUARD_LLM_DATA_SHARING_APPROVED=true
+LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION=local-provisional-v1
+```
+
+> [!TIP]
+> Để AI Assistant gọi trực tiếp Google Gemini API thay vì sử dụng luật dự phòng (`rule_template`), hãy điền API key hợp lệ vào `LEARNGUARD_GEMINI_API_KEY` và đặt các cờ phê duyệt `APPROVED=true`.
+
+---
+
+### Phương Án 1: Khởi Chạy Bằng Docker Compose (Khuyên dùng)
+
+Đây là cách nhanh nhất và chuẩn hóa nhất để chạy toàn bộ hệ thống gồm **PostgreSQL 17**, **Flask ML Backend**, và **Next.js Web Frontend**:
+
+```powershell
+# 1. Khởi động toàn bộ các dịch vụ
+docker compose up -d --build
+
+# 2. Khởi tạo schema và nạp dữ liệu OULAD vào PostgreSQL (nếu chạy lần đầu)
+python scripts/bootstrap_postgres.py
+```
+
+#### Các Cổng Truy Cập Dịch Vụ:
+* **Giao diện Web Cố vấn**: [http://localhost:3000](http://localhost:3000) (tự động đăng nhập với vai trò Cố vấn học tập).
+* **Workspace Trợ lý AI**: [http://localhost:3000/assistant](http://localhost:3000/assistant).
+* **Flask ML API**: [http://localhost:5000](http://localhost:5000) (kiểm tra sức khỏe tại `http://localhost:5000/ready`).
+* **PostgreSQL Database**: `localhost:5433` (Database: `learnguard`).
+
+```powershell
+# Xem logs của các container
+docker compose logs -f
+
+# Dừng các dịch vụ
+docker compose down
+```
+
+---
+
+### Phương Án 2: Khởi Chạy Từng Thành Phần Trên Máy Host (Local Dev)
+
+Nếu bạn muốn phát triển mã nguồn trực tiếp mà không đóng gói container:
+
+#### 1. Khởi động Backend (Flask & ML Engine)
 
 ```powershell
 # Khởi tạo và kích hoạt môi trường ảo Python
@@ -44,14 +113,10 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1    # Trên Windows PowerShell
 # source .venv/bin/activate   # Trên Linux/macOS
 
-# Cài đặt dependencies (bao gồm dev dependencies)
+# Cài đặt dependencies
 pip install -e ".[dev]"
 
-# Thiết lập file cấu hình môi trường
-Copy-Item .env.example .env
-# Local/dev: tạo hai bearer token riêng (>= 32 ký tự), điền ADMIN/ADVISOR,
-# rồi sao chép advisor token vào LEARNGUARD_API_TOKEN trong .env.
-# Compose khởi chạy PostgreSQL; chạy trực tiếp trên host vẫn có thể dùng SQLite.
+# Khởi tạo cơ sở dữ liệu và seed dữ liệu demo (hoặc chạy scripts/bootstrap_postgres.py nếu dùng Postgres)
 python -m learnguard.cli init-db
 python -m learnguard.cli seed-demo
 
@@ -59,43 +124,24 @@ python -m learnguard.cli seed-demo
 python -m learnguard.cli serve
 ```
 
-> [!NOTE]
-> Lệnh `seed-demo` chỉ tạo dữ liệu giả lập **SYNTHETIC DEMO**. Để tạo đầy đủ 33 đặc trưng từ bộ dữ liệu gốc OULAD và nạp dự báo với model LightGBM/Logistic Regression, tham khảo chi tiết tại [Runbook](docs/runbook.md).
+#### 2. Khởi động Frontend (Next.js App)
 
----
-
-### 2. Khởi động Frontend (Next.js App)
-
-Mở terminal thứ hai và chuyển vào thư mục `src/web`:
+Mở terminal mới tại thư mục `src/web`:
 
 ```powershell
 cd src/web
 
-# Sao chép cấu hình môi trường Next.js
-Copy-Item .env.example .env.local
-# Chỉ dùng local/dev: điền LEARNGUARD_API_TOKEN trong .env.local bằng advisor token.
-# Cài đặt gói thư viện
+# Cài đặt thư viện
 npm ci
 
-# Chạy Next.js ở chế độ phát triển (Turbopack)
+# Khởi chạy Next.js ở chế độ phát triển
 npm run dev
 ```
 
-Truy cập ứng dụng tại trình duyệt: **[http://localhost:3000](http://localhost:3000)**.
+Truy cập ứng dụng tại: **[http://localhost:3000](http://localhost:3000)**.
 
-Token mẫu để trống có chủ đích. Shared bearer token chỉ dùng trong local/development. Cho người dùng tổ chức, cấu hình `LEARNGUARD_AUTH_MODE=oidc` cùng issuer/client credentials/JWKS/audience/role claim; backend từ chối token không hợp lệ và user chưa active. Next.js giữ access token trong session Auth.js được mã hóa server-side; browser không nhận advisor token. OIDC cần HTTPS và redirect URI `https://<host>/api/auth/callback/organization` đã đăng ký ở IdP.
-
-`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**. Xem [runbook](docs/runbook.md) để tạo 33 feature từ OULAD và import dự báo bằng model `.pkl` đã cung cấp; không cần huấn luyện lại. LightGBM trong `src/learnguard/lgb_model.pkl` là engine mặc định; có thể chọn Logistic Regression bằng `--model lr`. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
-
----
-
-### 3. Chạy Bằng Docker Compose (Tùy Chọn)
-
-Bạn có thể chạy đồng thời cả Backend và Frontend qua Docker:
-
-```bash
-docker compose up --build
-```
+> [!NOTE]
+> Trong môi trường `development`, giao diện người dùng tự động liên kết với quyền Cố vấn học tập (`advisor`), không yêu cầu nhập mật khẩu hay cấu hình OIDC phức tạp. Khi triển khai Production, hệ thống hỗ trợ tích hợp SSO chuẩn doanh nghiệp qua `LEARNGUARD_AUTH_MODE=oidc`.
 
 ---
 
