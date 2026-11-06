@@ -112,9 +112,7 @@ def create_app(config: dict | None = None) -> Flask:
         if app.config["AUTH_MODE"] == "token":
             if hmac.compare_digest(token, app.config["ADMIN_TOKEN"] or ""):
                 g.actor_id, g.actor_role = "shared-admin-credential", "admin"
-            elif hmac.compare_digest(token, app.config["ADVISOR_TOKEN"] or ""):
-                g.actor_id, g.actor_role = "shared-advisor-credential", "advisor"
-            elif (
+            elif hmac.compare_digest(token, app.config["ADVISOR_TOKEN"] or "") or (
                 app.config.get("ENVIRONMENT") in {"local", "development"}
                 and not app.config.get("TESTING")
             ):
@@ -926,22 +924,6 @@ def create_app(config: dict | None = None) -> Flask:
     def get_thread_messages(thread_id):
         with connect(app.config["DB_PATH"]) as db:
             thread = get_assistant_thread(db, thread_id)
-            ctx = body.get("context") if isinstance(body.get("context"), dict) else {}
-            if not thread:
-                create_assistant_thread(
-                    db,
-                    thread_id=thread_id,
-                    student_id=ctx.get("student_id"),
-                    module_code=ctx.get("module_code"),
-                    presentation_code=ctx.get("presentation_code"),
-                    title=f"Hội thoại {thread_id}",
-                    actor_id=g.actor_id,
-                )
-                thread = get_assistant_thread(db, thread_id)
-            elif not thread.get("student_id") and ctx.get("student_id"):
-                thread["student_id"] = ctx.get("student_id")
-                thread["module_code"] = ctx.get("module_code")
-                thread["presentation_code"] = ctx.get("presentation_code")
             if not thread:
                 return jsonify(error="not_found", request_id=g.request_id), 404
             items = list_assistant_messages(db, thread_id)

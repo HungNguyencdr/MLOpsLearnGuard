@@ -1,8 +1,6 @@
 import "server-only";
 import NextAuth from "next-auth";
 import type { NextAuthConfig } from "next-auth";
-import { getToken } from "next-auth/jwt";
-import { headers } from "next/headers";
 
 const sessionCookieName = "__Host-lg.authjs.session-token";
 

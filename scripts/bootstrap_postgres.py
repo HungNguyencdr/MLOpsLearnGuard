@@ -19,7 +19,9 @@ def main():
     configured_admin_url = os.environ.get("LEARNGUARD_DB_ADMIN_URL")
     if os.environ.get("LEARNGUARD_ENV") == "production" and not configured_admin_url:
         raise RuntimeError("Production requires a separate LEARNGUARD_DB_ADMIN_URL")
-    admin_url = _to_psycopg_url(configured_admin_url or os.environ["LEARNGUARD_MIGRATION_DATABASE_URL"])
+    admin_url = _to_psycopg_url(
+        configured_admin_url or os.environ["LEARNGUARD_MIGRATION_DATABASE_URL"]
+    )
     runtime_password = os.environ["LEARNGUARD_RUNTIME_DB_PASSWORD"]
     with psycopg.connect(admin_url, autocommit=True) as conn:
         admin_user = conn.execute("SELECT current_user").fetchone()[0]
