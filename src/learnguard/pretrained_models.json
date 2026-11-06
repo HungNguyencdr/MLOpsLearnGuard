@@ -2,18 +2,29 @@
   "runtime_sklearn_version": "1.6.1",
   "feature_schema": "oulad-notebook-day27-v1",
   "source_notebook": "scripts/ouladdataminer.ipynb",
-  "source_notebook_sha256": "b12319bc03f6c49c7a37c5234b7b2b6db6d1b23a687cd3b057dd39db7b9a46ae",
+  "source_notebook_sha256": "3a8909247cc4b63b46bc85f4caa41e2e3d8f55242d12c8f077a28218891cd445",
   "training_dataset_sha256": null,
   "training_split": "row-wise notebook split; not grouped by student or course presentation",
   "assessment_score_availability_verified": false,
   "evaluation_metrics_source": "scripts/ouladdataminer.ipynb test split (4,133 rows); reported in docs/pretrained-models.md",
   "evaluation": {
-    "lgb": {"f1": 0.6928, "pr_auc": 0.7515, "flagged_rate": 0.5642},
-    "lr": {"f1": 0.6633, "pr_auc": 0.6983, "flagged_rate": 0.7060}
+    "lgb": {
+      "f1": 0.6928,
+      "pr_auc": 0.7515,
+      "flagged_rate": 0.5642
+    },
+    "lr": {
+      "f1": 0.6633,
+      "pr_auc": 0.6983,
+      "flagged_rate": 0.706
+    }
   },
   "training_cutoff_verified": true,
   "target_semantics_verified": true,
-  "thresholds": {"lgb": 0.4004, "lr": 0.3596},
+  "thresholds": {
+    "lgb": 0.4004,
+    "lr": 0.3596
+  },
   "threshold_source": "scripts/ouladdataminer.ipynb cell 10, validation F1",
   "features": [
     "gender",
