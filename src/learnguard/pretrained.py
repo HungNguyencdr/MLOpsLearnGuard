@@ -47,7 +47,8 @@ def load_pretrained_model(name: str):
     if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
         raise ValueError(f"{name} artifact checksum mismatch")
     model = joblib.load(path)
-    if list(getattr(model, "feature_names_in_", [])) != manifest["features"]:
+    expected_features = entry.get("features") or manifest["features"]
+    if list(getattr(model, "feature_names_in_", [])) != expected_features:
         raise ValueError(f"{name} artifact feature schema mismatch")
     if not hasattr(model, "predict_proba") or list(getattr(model, "classes_", [])) != [0, 1]:
         raise ValueError(f"{name} must be a binary probability classifier with classes [0, 1]")
@@ -64,12 +65,11 @@ def score_pretrained_models(
         raise ValueError("select one or more distinct pretrained models")
     if unknown := set(names) - set(manifest["models"]):
         raise ValueError(f"unknown pretrained models: {sorted(unknown)}")
-    expected = manifest["features"]
-    if missing := set(expected) - set(frame.columns):
-        raise ValueError(f"pretrained input missing features: {sorted(missing)}")
+    expected_base = manifest["features"]
+    allowed_fields = set(expected_base) | {"assess_cma_avg_score"}
     if forbidden := FORBIDDEN_COLUMNS & set(frame.columns):
         raise ValueError(f"pretrained input contains target/outcome fields: {sorted(forbidden)}")
-    if extra := set(frame.columns) - set(expected) - set(IDENTITY_COLUMNS):
+    if extra := set(frame.columns) - allowed_fields - set(IDENTITY_COLUMNS):
         raise ValueError(f"pretrained input has unapproved fields: {sorted(extra)}")
     if frame.empty:
         raise ValueError("pretrained input has no rows")
@@ -78,8 +78,23 @@ def score_pretrained_models(
     for column in IDENTITY_COLUMNS:
         if column in frame:
             result[column] = frame[column]
-    inputs = frame.loc[:, expected]
+
     for name in names:
+        entry = manifest["models"][name]
+        expected = entry.get("features") or expected_base
+        missing = set(expected) - set(frame.columns)
+        inputs_frame = frame.copy()
+        if missing:
+            if "assess_cma_avg_score" in missing and "assess_avg_score" in inputs_frame.columns:
+                inputs_frame["assess_cma_avg_score"] = inputs_frame["assess_avg_score"]
+                missing.discard("assess_cma_avg_score")
+            if "assess_avg_score" in missing and "assess_cma_avg_score" in inputs_frame.columns:
+                inputs_frame["assess_avg_score"] = inputs_frame["assess_cma_avg_score"]
+                missing.discard("assess_avg_score")
+        if missing:
+            raise ValueError(f"pretrained input missing features: {sorted(missing)}")
+
+        inputs = inputs_frame.loc[:, expected]
         model = load_pretrained_model(name)
         scores = np.asarray(model.predict_proba(inputs), dtype=float)
         if (

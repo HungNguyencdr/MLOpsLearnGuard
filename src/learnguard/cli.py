@@ -61,7 +61,7 @@ def main() -> None:
     parser.add_argument("--subject", help="OIDC subject to activate/deactivate")
     parser.add_argument("--active", choices=["true", "false"])
     parser.add_argument("--sqlite-db", help="existing SQLite System DB to copy into PostgreSQL")
-    parser.add_argument("--model", choices=["lgb", "lr", "both"], default=None)
+    parser.add_argument("--model", choices=["lgb", "lr", "rf", "xgb", "all", "both"], default=None)
     args = parser.parse_args()
     db_path = os.getenv("LEARNGUARD_DATABASE_URL") or os.getenv("LEARNGUARD_DB", "learnguard.db")
     if args.command == "migrate":
@@ -133,7 +133,7 @@ def main() -> None:
         if source.resolve() == output.resolve() or output.exists():
             parser.error("output CSV must be a new file different from the input")
         frame = pd.read_csv(source, dtype={"id_student": str, "snapshot_id": str})
-        names = ("lgb", "lr") if args.model in (None, "both") else (args.model,)
+        names = ("lgb", "lr", "rf", "xgb") if args.model in (None, "all", "both") else (args.model,)
         scores = score_pretrained_models(frame, names)
         output.parent.mkdir(parents=True, exist_ok=True)
         scores.to_csv(output, index=False)
@@ -153,8 +153,8 @@ def main() -> None:
         report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"Scores: {output}\nManifest: {report_path}")
     elif args.command == "batch-predict":
-        if args.model == "both":
-            parser.error("batch-predict accepts one model: lgb or lr")
+        if args.model in ("both", "all"):
+            parser.error("batch-predict accepts one model: lgb, lr, rf, or xgb")
         init_db(db_path)
         run_started_at = utc_now()
         frame = pd.read_csv(args.snapshot_csv, dtype={"id_student": str})
