@@ -100,7 +100,15 @@ def migrate_sqlite_to_postgres(sqlite_path: str | Path, database_url: str) -> di
                 )
                 target_digest = hashlib.sha256()
                 for row in target_cursor:
-                    normalized = [row[column] for column in columns]
+                    values = [row._mapping[column] for column in columns]
+                    normalized = [
+                        bool(value)
+                        if (table, column)
+                        in {("risk_predictions", "is_demo"), ("oidc_users", "active")}
+                        and value is not None
+                        else value
+                        for column, value in zip(columns, values)
+                    ]
                     target_digest.update(
                         json.dumps(
                             normalized, ensure_ascii=False, separators=(",", ":"), default=str

@@ -205,12 +205,9 @@ export function useAssistantChat(
         });
 
         if (!response.ok) {
-          // If backend endpoint is not yet implemented or unreachable, gracefully fallback to mock
-          if (response.status === 404 || response.status === 502 || response.status === 500) {
-            await simulateMockStream(promptText, assistantMsgId, controller.signal);
-            return;
-          }
-          throw new Error(`Lỗi kết nối máy chủ (${response.status})`);
+          const errData = await response.json().catch(() => null);
+          const errMsg = errData?.detail || errData?.error || `Lỗi kết nối máy chủ (${response.status})`;
+          throw new Error(errMsg);
         }
 
         if (!response.body) {
@@ -261,10 +258,10 @@ export function useAssistantChat(
                       citations = parsed.citations;
                     }
                   }
-                } else if (currentEvent === "done") {
+                } else if (currentEvent === "done" || parsed.status === "completed") {
                   if (parsed.latency_ms) latencyMs = parsed.latency_ms;
                   if (parsed.generation_method) generationMethod = parsed.generation_method;
-                } else if (currentEvent === "metadata") {
+                } else if (currentEvent === "metadata" || parsed.status === "generating") {
                   if (parsed.model) {
                     generationMethod = "llm";
                   }
