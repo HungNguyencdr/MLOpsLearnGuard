@@ -127,6 +127,22 @@ class MlTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate_prediction_schema(payload)
 
+    def test_rf_and_xgb_predictions(self):
+        registry = pretrained_manifest()
+        if sklearn.__version__ != registry["runtime_sklearn_version"]:
+            self.skipTest("packaged model requires scikit-learn 1.6.1")
+        frame = self.fixture()
+        for name in ("rf", "xgb"):
+            predictions = predict_rows(frame, model_name=name)
+            self.assertEqual(len(predictions), 1)
+            pred = predictions[0]
+            self.assertEqual(pred.status, "READY")
+            self.assertTrue(pred.model_version.startswith(f"notebook-{name}-"))
+            self.assertGreaterEqual(pred.risk_score, 0.0)
+            self.assertLessEqual(pred.risk_score, 1.0)
+            self.assertEqual(len(pred.risk_factors), 3)
+            self.assertIsNotNone(pred.shap)
+
 
 if __name__ == "__main__":
     unittest.main()

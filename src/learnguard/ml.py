@@ -32,14 +32,15 @@ def validate_snapshots(frame: pd.DataFrame, with_target: bool = False) -> None:
         "schema_version",
         *FEATURES,
     }
-    if with_target:
-        required.add("target")
+    allowed = required | {"target", "assess_cma_avg_score"}
     missing = required - set(frame.columns)
+    if missing == {"assess_avg_score"} and "assess_cma_avg_score" in frame.columns:
+        missing = set()
     if missing:
         raise ValueError(f"snapshot missing {sorted(missing)}")
-    if set(frame.columns) - required - {"target"}:
+    if set(frame.columns) - allowed:
         raise ValueError(
-            f"unapproved snapshot fields: {sorted(set(frame.columns) - required - {'target'})}"
+            f"unapproved snapshot fields: {sorted(set(frame.columns) - allowed)}"
         )
     if (frame.cutoff_day != CUTOFF_DAY).any() or (
         frame.schema_version != FEATURE_SCHEMA_VERSION
@@ -105,8 +106,10 @@ def model_manifest(
 
 def _feature_columns(model) -> list[list[int]]:
     names = model.named_steps["preprocessor"].get_feature_names_out()
+    model_in = getattr(model, "feature_names_in_", None)
+    features = list(model_in) if model_in is not None else list(FEATURES)
     groups = []
-    for feature in FEATURES:
+    for feature in features:
         groups.append(
             [
                 index
@@ -123,7 +126,20 @@ def _explainer(model, transformed_width: int):
     import shap
 
     classifier = model.named_steps["classifier"]
-    if hasattr(classifier, "booster_"):
+    if (
+        hasattr(classifier, "booster_")
+        or hasattr(classifier, "estimators_")
+        or hasattr(classifier, "get_booster")
+    ):
+        if hasattr(classifier, "get_booster"):
+            booster = classifier.get_booster()
+            orig_save_raw = booster.save_raw
+
+            def patched_save_raw(*args, **kwargs):
+                raw = orig_save_raw(*args, **kwargs)
+                return raw.replace(b"[5E-1]", b" 5E-1 ")
+
+            booster.save_raw = patched_save_raw
         return shap.TreeExplainer(classifier)
     return shap.LinearExplainer(classifier, np.zeros((1, transformed_width)))
 
@@ -156,6 +172,13 @@ def predict_rows(frame: pd.DataFrame, model_name: str = "lgb") -> list[RiskPredi
     validate_snapshots(frame)
     model = load_pretrained_model(model_name)
     registry = pretrained_manifest()
+    entry = registry["models"][model_name]
+    raw_features = entry.get("features")
+    if raw_features is None:
+        model_in = getattr(model, "feature_names_in_", None)
+        model_features = list(model_in) if model_in is not None else list(FEATURES)
+    else:
+        model_features = list(raw_features)
     threshold = float(registry["thresholds"][model_name])
     model_version = f"notebook-{model_name}-{registry['models'][model_name]['sha256'][:12]}"
     groups = _feature_columns(model)
@@ -169,14 +192,27 @@ def predict_rows(frame: pd.DataFrame, model_name: str = "lgb") -> list[RiskPredi
     predictions = []
     for start in range(0, len(frame), 512):
         part = frame.iloc[start : start + 512]
-        inputs = part.loc[:, list(FEATURES)].copy()
-        numeric = [name for name in FEATURES if name not in STATIC_FEATURES[:5] + ("disability",)]
+        part_inputs = part.copy()
+        if "assess_cma_avg_score" in model_features and "assess_cma_avg_score" not in part_inputs.columns:
+            if "assess_avg_score" in part_inputs.columns:
+                part_inputs["assess_cma_avg_score"] = part_inputs["assess_avg_score"]
+            else:
+                part_inputs["assess_cma_avg_score"] = 0.0
+        if "assess_avg_score" in model_features and "assess_avg_score" not in part_inputs.columns:
+            if "assess_cma_avg_score" in part_inputs.columns:
+                part_inputs["assess_avg_score"] = part_inputs["assess_cma_avg_score"]
+            else:
+                part_inputs["assess_avg_score"] = 0.0
+        inputs = part_inputs.loc[:, model_features].copy()
+        numeric = [
+            name for name in model_features if name not in STATIC_FEATURES[:5] + ("disability",)
+        ]
         numeric_values = inputs[numeric].apply(pd.to_numeric, errors="coerce")
         invalid = pd.Series(
             np.isinf(numeric_values.to_numpy(dtype=float)).any(axis=1), index=part.index
         )
         scores = np.full(len(part), np.nan)
-        contributions = np.zeros((len(part), len(FEATURES)))
+        contributions = np.zeros((len(part), len(model_features)))
         if (~invalid).any():
             valid_inputs = inputs.loc[~invalid]
             scores[~invalid.to_numpy()] = model.predict_proba(valid_inputs)[:, 1]
@@ -205,8 +241,8 @@ def predict_rows(frame: pd.DataFrame, model_name: str = "lgb") -> list[RiskPredi
             top = np.argsort(-np.abs(contributions[index]))[:3]
             factors = []
             for position in top:
-                feature = FEATURES[position]
-                value = row[feature]
+                feature = model_features[position]
+                value = row.get(feature) if feature in row else part_inputs.loc[row.name, feature]
                 if pd.isna(value):
                     value = "Thiếu dữ liệu"
                 if isinstance(value, np.generic):

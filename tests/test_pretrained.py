@@ -34,7 +34,7 @@ class PretrainedModelTests(unittest.TestCase):
         self.assertTrue(registry["target_semantics_verified"])
         self.assertEqual(registry["thresholds"]["lgb"], 0.4004)
         self.assertEqual(list(FEATURES), registry["features"])
-        for name in ("lgb", "lr"):
+        for name in ("lgb", "lr", "rf", "xgb"):
             self.assertEqual(len(registry["models"][name]["sha256"]), 64)
 
     def test_rejects_incomplete_input_and_outcome_fields(self):
@@ -76,3 +76,17 @@ class PretrainedModelTests(unittest.TestCase):
         for name in ("lgb", "lr"):
             self.assertGreaterEqual(result.loc[0, f"{name}_class_1_probability"], 0)
             self.assertLessEqual(result.loc[0, f"{name}_class_1_probability"], 1)
+
+    def test_scores_all_four_models_without_claiming_day27_risk(self):
+        registry = pretrained_manifest()
+        if sklearn.__version__ != registry["runtime_sklearn_version"]:
+            self.skipTest(f"requires scikit-learn {registry['runtime_sklearn_version']}")
+        result = score_pretrained_models(
+            self.sample_input(), names=("lgb", "lr", "rf", "xgb")
+        )
+        self.assertEqual(result["id_student"].tolist(), ["example-001"])
+        for name in ("lgb", "lr", "rf", "xgb"):
+            col = f"{name}_class_1_probability"
+            self.assertIn(col, result)
+            self.assertGreaterEqual(result.loc[0, col], 0)
+            self.assertLessEqual(result.loc[0, col], 1)

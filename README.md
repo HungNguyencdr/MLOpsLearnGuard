@@ -77,16 +77,36 @@ LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION=local-provisional-v1
 
 Đây là cách nhanh nhất và chuẩn hóa nhất để chạy toàn bộ hệ thống gồm **PostgreSQL 17**, **Flask ML Backend**, và **Next.js Web Frontend**:
 
+#### Bước 1: Khởi động toàn bộ các dịch vụ
 ```powershell
-# 1. Khởi động toàn bộ các dịch vụ
 docker compose up -d --build
-
-# 2. Khởi tạo schema và nạp dữ liệu OULAD vào PostgreSQL (nếu chạy lần đầu)
-python scripts/bootstrap_postgres.py
 ```
+> [!NOTE]
+> Container `migrate` sẽ tự động khởi tạo cấu trúc bảng (schema) và phân quyền cho PostgreSQL trong vòng vài giây.
+
+#### Bước 2: Nạp dữ liệu vào Database (Bắt buộc cho máy mới / Teammate)
+Vì dữ liệu CSDL được lưu trong Docker Volume cục bộ và không commit lên Git, nên khi clone dự án về lần đầu, PostgreSQL sẽ chưa có dữ liệu sinh viên. Bạn hãy chọn **1 trong 2 cách nạp dữ liệu** sau:
+
+* **Lựa chọn A: Nạp dữ liệu Demo mẫu (Khuyên dùng để kiểm tra UI/AI ngay — dưới 5 giây)**:
+  ```powershell
+  docker compose exec backend python -m learnguard.cli seed-demo
+  ```
+  *Lệnh này sẽ nạp ngay một sinh viên mẫu (`AAA|2013J`) với đầy đủ điểm rủi ro, phân tích SHAP và Advisor Brief để bạn trải nghiệm ngay.*
+
+* **Lựa chọn B: Nạp toàn bộ dữ liệu OULAD thật (54,989 sinh viên & 22 cohorts — mất ~10 phút)**:
+  ```powershell
+  # 1. Tải bộ dữ liệu gốc OULAD từ UCI Archive về data/raw/
+  python scripts/download_oulad.py
+
+  # 2. Xử lý và trích xuất đặc trưng mốc ngày 27 (tạo features_day27.csv)
+  docker compose exec backend python -m learnguard.cli prepare
+
+  # 3. Chạy mô hình ML (LightGBM) dự báo batch và nạp toàn bộ vào PostgreSQL
+  docker compose exec backend python -m learnguard.cli batch-predict --model lgb --allow-unverified-source
+  ```
 
 #### Các Cổng Truy Cập Dịch Vụ:
-* **Giao diện Web Cố vấn**: [http://localhost:3000](http://localhost:3000) (tự động đăng nhập với vai trò Cố vấn học tập).
+* **Giao diện Web Cố vấn**: [http://localhost:3000](http://localhost:3000) (tự động liên kết vai trò Cố vấn học tập).
 * **Workspace Trợ lý AI**: [http://localhost:3000/assistant](http://localhost:3000/assistant).
 * **Flask ML API**: [http://localhost:5000](http://localhost:5000) (kiểm tra sức khỏe tại `http://localhost:5000/ready`).
 * **PostgreSQL Database**: `localhost:5433` (Database: `learnguard`).
