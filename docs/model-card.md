@@ -1,41 +1,51 @@
-# Model card lịch sử — prototype 6 feature (chạy ngày 2026-10-23)
+# Model Card — OULAD Day-27 Risk Models
 
-Tài liệu này ghi kết quả prototype trước khi chuyển engine chính sang hai file `.pkl` của notebook. Không dùng các số liệu dưới đây để mô tả model hiện tại; xem [engine hiện tại](pretrained-models.md).
+## Tóm tắt
 
-Nguồn: [UCI Open University Learning Analytics dataset](https://archive.ics.uci.edu/dataset/349/open+university+learning+analytics+dataset), Kuzilek, Hlosta & Zdrahal (2015), DOI 10.24432/C5KK69, CC BY 4.0. SHA-256 archive: `f2ed1902616c1fe8d2824d872c0b7d2d72be435bf0124d077044fe4be2c6d3e4`. SHA-256 snapshot: `7ab4c5b2b522789b41a56340e901af20e2e65904ca0b2fdebbe5169efd0f4096`.
+Card này thay thế kết quả prototype 6 feature bằng số liệu benchmark bốn mô hình từ lần chạy notebook mới nhất do nhóm cung cấp. Logistic Regression là baseline; LightGBM là mô hình có PR-AUC, ROC-AUC, F1 và precision cao nhất trong bảng benchmark được báo cáo. Các số liệu chưa được tái chạy độc lập trong workspace.
 
-## Dữ liệu và protocol
+Nguồn dữ liệu: [UCI Open University Learning Analytics dataset](https://archive.ics.uci.edu/dataset/349/open+university+learning+analytics+dataset), Kuzilek, Hlosta & Zdrahal (2015), DOI 10.24432/C5KK69, CC BY 4.0. Pipeline hiện tại dùng schema OULAD notebook ngày 27 với 33 feature; thời điểm khả dụng của assessment score chưa được xác minh, nên vẫn có nguy cơ temporal leakage.
 
-- Đơn vị: sinh viên–module–presentation; 27.435 snapshot hợp lệ tại hết ngày 27, gồm 12.057 ca at-risk (`Fail` hoặc `Withdrawn` sau cutoff) và 15.378 ca còn lại.
-- 5.065 enrollment không còn hợp lệ tại cutoff; 93 ca có nhãn thiếu/mâu thuẫn bị loại. 1.186 snapshot không có hoạt động LMS trong giai đoạn quan sát.
-- Feature chỉ gồm tổng click, số ngày hoạt động và click theo bốn tuần từ `studentVle`. Không dùng outcome, điểm assessment, thông tin sau cutoff hoặc thuộc tính cá nhân.
-- Split theo `id_student`, seed 42: train 16.476, validation 5.498, test 5.461. Transformer được fit trên train; threshold chọn trên validation bằng F1, sau đó đánh giá một lần trên test.
+## Benchmark bốn mô hình
 
-## Kết quả
+| Model | PR-AUC | ROC-AUC | Recall | Precision | F1-Score | Alert Rate | Threshold |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Logistic Regression (Baseline) | 0.661982 | 0.715818 | 0.810405 | 0.547549 | 0.653537 | 0.650906 | 0.405816 |
+| Random Forest | 0.691697 | 0.734474 | 0.793353 | 0.563250 | 0.658787 | 0.619447 | 0.395000 |
+| XGBoost | 0.704109 | 0.743609 | 0.860694 | 0.540080 | 0.663695 | 0.700858 | 0.347833 |
+| LightGBM | 0.704899 | 0.745590 | 0.791474 | 0.575376 | 0.666342 | 0.604957 | 0.411109 |
 
-| Model | Validation F1 | Validation PR-AUC | Threshold chọn từ validation |
-|---|---:|---:|---:|
-| Logistic Regression | 0,637 | 0,616 | 0,356 |
-| LightGBM | 0,636 | 0,620 | 0,301 |
+Các threshold và metric trong bảng benchmark được ghi nguyên theo kết quả đầu vào; chưa có thông tin về cách tối ưu threshold hoặc tập dùng để chọn threshold trong lần chạy này.
 
-Logistic Regression được chọn theo policy F1 validation hiện tại; chênh lệch F1 chỉ khoảng 0,001, nên đây không phải bằng chứng model này vượt trội ổn định. Version artifact: `logistic_regression-7ab4c5b2b522`.
+## Audit chiến lược chia dữ liệu
 
-| Test metric của model được chọn | Giá trị |
-|---|---:|
-| Precision | 0,503 |
-| Recall | 0,811 |
-| F1 | 0,621 |
-| PR-AUC | 0,602 |
-| FPR | 0,615 |
-| Flagged fraction | 0,700 |
-| Precision@10% | 0,724 |
-| Recall@10% | 0,167 |
-| Confusion matrix | TN 1.190; FP 1.901; FN 447; TP 1.923 |
+| Splitting Strategy | PR-AUC | ROC-AUC | Recall | Precision | F1-Score |
+|---|---:|---:|---:|---:|---:|
+| Random Row Split (rò rỉ cao) | 0.742324 | 0.778392 | 0.673377 | 0.676713 | 0.675041 |
+| GroupKFold `id_student` (chống rò rỉ ID) | 0.734452 | 0.759416 | 0.660377 | 0.654472 | 0.657411 |
+| Temporal Split 2013→2014 | 0.704899 | 0.745590 | 0.672977 | 0.626868 | 0.649104 |
 
-Trong test, module `FFF|2013B` có recall 0,621 trên 140 ca dương; `AAA|2013J` có precision 0,275 nhưng chỉ 17 ca dương. Báo cáo đầy đủ theo 22 presentation nằm trong manifest model ở `artifacts/models/` (artifact không commit).
+Audit này được trình bày riêng với benchmark bốn mô hình. Chưa có mô tả đầy đủ về mô hình được chấm, cách gộp fold, threshold và số lượng mẫu của từng split; do đó không diễn giải chênh lệch giữa hai bảng như một phép so sánh trực tiếp.
 
-## Giới hạn và quyết định tiếp theo
+## LightGBM confusion matrix
 
-Threshold hiện gắn cờ khoảng 70% cohort và tạo nhiều false positive; cần xác nhận reviewer capacity trước khi dùng làm danh sách ưu tiên. Vẫn có 447 false negative trên test. Dữ liệu OULAD cũ và chỉ có LMS click nên khả năng chuyển sang học phần/LMS khác chưa được chứng minh. SHAP diễn giải đóng góp của feature đối với model, không xác định nguyên nhân học tập hay phẩm chất cá nhân. Cố vấn phải tự xem xét trước mọi quyết định hỗ trợ.
+Thứ tự nhãn theo quy ước scikit-learn `[0, 1]` (hàng là nhãn thật, cột là nhãn dự đoán):
 
-Chưa có đánh giá rubric của brief từ provider thật, SLO, hoặc kiểm thử trên cohort mới. Model này chỉ là kết quả prototype cần review, chưa được duyệt cho vận hành thực tế.
+```text
+[[4773, 4042],
+ [1443, 5477]]
+```
+
+Tương ứng TN=4.773, FP=4.042, FN=1.443, TP=5.477. Tổng số mẫu trong ma trận là 15.735.
+
+## Artifact và truy xuất
+
+SHA-256 joblib được cung cấp cho lần chạy mới: `f7335c822e2858219fd1541095448435eadb2fd225f16a555fde07bd3293cb15`. Tên file không được cung cấp và artifact chưa có trong workspace, nên checksum này chưa được xác minh và chưa thay thế checksum các `.pkl` mà ứng dụng hiện đang nạp. Registry ghi nhận riêng hash được báo cáo và trạng thái xác minh.
+
+## Giới hạn và sử dụng
+
+- Notebook/source output và checksum dataset của lần chạy mới chưa được cung cấp để tái lập độc lập các metric.
+- Audit cho thấy PR-AUC/ROC-AUC giảm từ Random Row Split sang GroupKFold và Temporal Split; đánh giá ngẫu nhiên theo dòng không đại diện cho dự báo sinh viên mới hoặc kỳ học tương lai.
+- Feature assessment có nguy cơ temporal leakage vì dữ liệu OULAD không xác nhận thời điểm công bố điểm so với cutoff ngày 27.
+- SHAP mô tả đóng góp của feature vào dự đoán của mô hình, không chứng minh quan hệ nhân quả.
+- Cố vấn học tập là người ra quyết định can thiệp cuối cùng (Human-in-the-Loop). Các metric này không tự phê duyệt mô hình cho vận hành/pilot; cần xác nhận workload, mục tiêu recall, fairness và đánh giá trên cohort phù hợp.

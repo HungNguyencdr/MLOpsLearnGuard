@@ -13,6 +13,27 @@
     "rf": {"f1": 0.6756, "pr_auc": 0.7116, "roc_auc": 0.7530, "flagged_rate": 0.5906},
     "xgb": {"f1": 0.6757, "pr_auc": 0.7361, "roc_auc": 0.7651, "flagged_rate": 0.6240}
   },
+  "latest_notebook_report": {
+    "source": "User-reported latest notebook run; not independently reproduced",
+    "benchmark": {
+      "lr": {"pr_auc": 0.661982, "roc_auc": 0.715818, "recall": 0.810405, "precision": 0.547549, "f1": 0.653537, "alert_rate": 0.650906, "threshold": 0.405816},
+      "rf": {"pr_auc": 0.691697, "roc_auc": 0.734474, "recall": 0.793353, "precision": 0.563250, "f1": 0.658787, "alert_rate": 0.619447, "threshold": 0.395000},
+      "xgb": {"pr_auc": 0.704109, "roc_auc": 0.743609, "recall": 0.860694, "precision": 0.540080, "f1": 0.663695, "alert_rate": 0.700858, "threshold": 0.347833},
+      "lgb": {"pr_auc": 0.704899, "roc_auc": 0.745590, "recall": 0.791474, "precision": 0.575376, "f1": 0.666342, "alert_rate": 0.604957, "threshold": 0.411109}
+    },
+    "leakage_audit": {
+      "random_row_split": {"pr_auc": 0.742324, "roc_auc": 0.778392, "recall": 0.673377, "precision": 0.676713, "f1": 0.675041},
+      "groupkfold_id_student": {"pr_auc": 0.734452, "roc_auc": 0.759416, "recall": 0.660377, "precision": 0.654472, "f1": 0.657411},
+      "temporal_2013_to_2014": {"pr_auc": 0.704899, "roc_auc": 0.745590, "recall": 0.672977, "precision": 0.626868, "f1": 0.649104}
+    },
+    "lightgbm_confusion_matrix": {"labels": [0, 1], "matrix": [[4773, 4042], [1443, 5477]]},
+    "reported_joblib_artifact": {
+      "model": null,
+      "sha256": "f7335c822e2858219fd1541095448435eadb2fd225f16a555fde07bd3293cb15",
+      "filename": null,
+      "verified": false
+    }
+  },
   "training_cutoff_verified": true,
   "target_semantics_verified": true,
   "thresholds": {"lgb": 0.4004, "lr": 0.3596, "rf": 0.3650, "xgb": 0.3715},
