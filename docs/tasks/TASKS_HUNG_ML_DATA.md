@@ -114,17 +114,18 @@ Việc chia ngẫu nhiên theo dòng (`row-wise split`) này gặp phải **2 r�
 
 ## Đầu ra Bàn giao Bắt buộc của Hùng (Deliverables)
 
-- [ ] Notebook `scripts/ouladdataminer.ipynb` chạy lại thành công trên dữ liệu OULAD, giữ đúng một dòng cho mỗi khóa student-module-presentation và tạo outputs có thể tái lập.
-- [ ] Bảng so sánh hiệu năng giữa Baseline (Logistic Regression), Random Forest, XGBoost và LightGBM được xác nhận trên dataset không bị nhân dòng.
-- [ ] Báo cáo phân tích mức độ ảnh hưởng của Student Identity Leakage và Temporal/Concept Drift dựa trên metrics đã xác thực.
+- [x] Notebook `scripts/ouladdataminer.ipynb` chạy lại thành công trên dữ liệu OULAD, giữ đúng một dòng cho mỗi khóa student-module-presentation và tạo outputs có thể tái lập.
+- [x] Bảng so sánh hiệu năng giữa Baseline (Logistic Regression), Random Forest, XGBoost và LightGBM được xác nhận trên dataset không bị nhân dòng.
+- [x] Báo cáo phân tích mức độ ảnh hưởng của Student Identity Leakage và Temporal/Concept Drift dựa trên metrics đã xác thực, kèm giới hạn diễn giải.
 - [x] File `docs/model-card.md` và `docs/pretrained-models.md` được cập nhật thông số và phân biệt rõ kết quả notebook mới với artifact runtime.
 
-## Rà soát trạng thái (2026-11-11, sau Run All)
+## Rà soát trạng thái (2026-11-11, chạy lại trong workspace)
 
-- Notebook có code GroupKFold 5-fold, Temporal Split 2013→2014 và bảng so sánh bốn mô hình; tuy nhiên lần Run All tạo `df_final` 53.225 dòng trong khi cohort ban đầu có 27.553 khóa student-module-presentation.
-- Bước pivot/tổng hợp VLE tạo nhiều dòng trùng khóa, làm nhân đôi hàng khi ghép đặc trưng. Do đó các metrics random/group/temporal và artifact sinh ở lần chạy này không hợp lệ để nghiệm thu, dù tất cả cell đã chạy mà không phát sinh exception.
-- Nguyên nhân cần sửa ở bước reshape/aggregation VLE; thêm ràng buộc khóa duy nhất trước/sau mỗi phép merge để chặn lỗi tái diễn, rồi chạy lại và xác nhận `len(df_final) == len(df_cohort)` cùng khóa không trùng.
-- Notebook hiện chọn đường dẫn giữa Kaggle và `./data/raw`, đã có ghi chú về rủi ro thời gian của `assess_cma_avg_score`; cảnh báo này chưa loại bỏ hay xác minh được nguy cơ leakage.
-- `scripts/download_oulad.py` đã được cập nhật để trích xuất thêm `vle.csv`, file cần cho notebook.
+- Notebook chạy tuần tự thành công trên dữ liệu tải bằng `scripts/download_oulad.py`. Cohort và `df_final` đều có 27.553 dòng; khóa `(code_module, code_presentation, id_student)` được kiểm tra duy nhất trước merge; random test có đúng 4.133 mẫu.
+- GroupKFold 5-fold và Temporal Split 2013→2014 đã chạy đủ bốn mô hình. Outputs mới được lưu trong notebook; artifact thí nghiệm `artifacts/models/learnguard_lgbm_temporal_v1.joblib` có SHA-256 `1759b0263f038a0020e7de1d6e7057fb3d9ae76a6b01cbb7ab3eafce3324c321`. Artifact runtime `.pkl` không bị thay đổi.
+- Random benchmark: baseline Logistic Regression PR-AUC `0.692414`; RF `0.719934`, XGBoost `0.738737`, LightGBM `0.739693`. RF precision cao hơn baseline (`0.571109` so với `0.557851`) nhưng alert rate cũng cao hơn (`0.649891` so với `0.644084`), nên chưa chứng minh giảm workload. RF recall (`0.840548`) cao hơn XGBoost (`0.830137`), nên tiêu chí yêu cầu XGBoost có recall cao nhất chưa đạt.
+- PR-AUC cao nhất trên temporal test thuộc XGBoost (`0.700624`); mức giảm PR-AUC GroupKFold→Temporal thấp nhất thuộc Logistic Regression (`2.70%`). Chênh lệch giữa split được báo cáo như kết quả mô tả, không quy hoàn toàn cho leakage.
+- Các cột ngày và điểm assessment được chuẩn hóa số. Feature CMA chỉ giữ bài có ngày assessment và ngày nộp trước cutoff; OULAD không có timestamp công bố điểm, nên availability/leakage của score vẫn là giới hạn chưa xác minh.
+- `docs/model-card.md` và `docs/pretrained-models.md` đã đồng bộ với kết quả vừa chạy và phân biệt notebook experiment với runtime artifacts.
 
-**Kết luận:** Chưa nghiệm thu ML-01/ML-02 hoặc bàn giao notebook vì benchmark hiện dựa trên dữ liệu bị nhân dòng. ML-03 đã cập nhật tài liệu, nhưng cần đối chiếu lại các số liệu notebook sau khi sửa aggregation và chạy lại thành công trước khi đánh dấu toàn bộ nhiệm vụ của Hùng là DONE.
+**Kết luận:** Deliverables notebook/ML-02 và cập nhật tài liệu đã hoàn thành. ML-01 baseline và benchmark đã được đo, nhưng chưa đạt toàn bộ Performance Delta Criteria ban đầu (RF chưa giảm alert rate; RF chứ không phải XGBoost có recall cao nhất). Không nên mô tả các tiêu chí đó là đã đạt; model owner cần chấp thuận tiêu chí dựa trên kết quả thực nghiệm hoặc chạy thử nghiệm/tuning bổ sung trước khi nghiệm thu ML-01 hoàn toàn.

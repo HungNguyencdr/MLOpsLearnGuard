@@ -1,3 +1,6 @@
+Các ngưỡng runtime registry là LightGBM `0.4004`, LR `0.3596`; đây là metadata của `.pkl` hiện có, không phải threshold của experiment mới bên dưới. `batch-predict` mặc định dùng LightGBM; `--model lr` chọn LR. `batch-predict` **bắt buộc** có `data_manifest.json` cùng thư mục và khớp `output_sha256` của CSV; chỉ dùng `--allow-unverified-source` cho tình huống đặc biệt, khi đó run được ghi là không pin dataset. Mỗi run ghi: model version/artifact hash/threshold, inference CSV hash, `feature_schema_version`, `cutoff_day`, `dataset_version` + `source_dataset_sha256` + `source_imported_at` (khi có), hash manifest, tên/checksum sáu file nguồn và thời điểm bắt đầu chạy. Các trường này nằm trong `prediction_runs` và `model_versions`, nên truy được từ prediction/evidence về dataset, model và schema (xem `docs/data-ingestion-review.md`).
+Kết quả validation lịch sử của runtime `.pkl` được lưu trong registry: LightGBM F1 `0.6928`, PR-AUC `0.7515`, tỷ lệ gắn cờ `56.42%`; LR F1 `0.6633`, PR-AUC `0.6983`, tỷ lệ gắn cờ `70.60%`. Đây là metadata của artifact hiện hành, không phải kết quả tái lập từ notebook experiment mới bên dưới và không phải xác nhận phù hợp pilot. Cần cố vấn chốt năng lực review và mục tiêu recall trước khi chọn threshold vận hành.
+Notebook experiment mới lọc bài theo cả ngày assessment và `date_submitted <= 27`, nhưng không có timestamp công bố `score`. Vì runtime pickle đã học với score assessment, bỏ cột này lúc inference sẽ phá vỡ feature contract; muốn loại bỏ rủi ro này cần huấn luyện và đánh giá model mới trên allowlist không chứa score, rồi đóng gói artifact/threshold/manifest mới. Experiment hiện có random row test để đối chiếu, GroupKFold theo sinh viên và temporal split; chỉ số mô tả không chứng minh causal leakage hay phê duyệt model cho pilot.
 # Engine ML từ notebook
 
 `src/learnguard/lgb_model.pkl` là engine mặc định hiện tại; `lr_model.pkl` là lựa chọn thay thế. Cả hai là pipeline gồm `ColumnTransformer` và classifier, nhận đúng 33 feature theo `scripts/ouladdataminer.ipynb`. Dùng scikit-learn 1.6.1. Loader kiểm tra phiên bản, SHA-256, schema/thứ tự 33 feature, threshold hợp lệ và lớp `[0, 1]`. SHA-256 pickle được lưu trong `src/learnguard/pretrained_models.json`; registry cũng lưu SHA-256 notebook nguồn. **Checksum dataset dùng để ghi run là checksum snapshot CSV đầu vào inference, không phải checksum training dataset.** Training dataset checksum không được lưu cùng pickle hiện tại.
@@ -19,24 +22,29 @@ SHA-256 các artifact `.pkl` runtime trong registry:
 
 ## Temporal notebook experiment (separate, not runtime)
 
-Output được lưu trong `scripts/ouladdataminer_latest.ipynb`: train 11.818 mẫu năm 2013, test 15.735 mẫu năm 2014. Threshold được chọn trên validation thuộc train; metric benchmark được tính trên test 2014. Preprocessor hiện được fit trước khi tách validation, nên validation còn ảnh hưởng imputer/scaler/encoder và cần sửa trước khi xem đây là đánh giá độc lập.
+Output được tái chạy trong workspace từ `scripts/ouladdataminer.ipynb` ngày 2026-11-11 trên 27.553 đơn vị duy nhất. Random test có đúng 4.133 mẫu; GroupKFold đánh giá đủ bốn mô hình trên 5 folds; temporal train 11.818 mẫu năm 2013 và test 15.735 mẫu năm 2014. Preprocessor và `scale_pos_weight` được fit/tính trên train con trước validation.
+
+| Temporal model | PR-AUC | ROC-AUC | Recall | Precision | F1 | Alert rate | Threshold |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Logistic Regression | 0.669159 | 0.722432 | 0.813873 | 0.549088 | 0.655761 | 0.651859 | 0.403000 |
+| Random Forest | 0.686838 | 0.728316 | 0.835694 | 0.533832 | 0.651496 | 0.688465 | 0.400000 |
+| XGBoost | 0.700624 | 0.739438 | 0.824133 | 0.550111 | 0.659802 | 0.658850 | 0.369351 |
+| LightGBM | 0.699858 | 0.739025 | 0.802457 | 0.554801 | 0.656034 | 0.636098 | 0.390391 |
+
+Random row benchmark dùng các threshold theo spec trên test 4.133 mẫu:
 
 | Model | PR-AUC | ROC-AUC | Recall | Precision | F1 | Alert rate | Threshold |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Logistic Regression | 0.661982 | 0.715818 | 0.767197 | 0.564667 | 0.650533 | 0.597521 | 0.436630 |
-| Random Forest | 0.691697 | 0.734474 | 0.890751 | 0.514224 | 0.652034 | 0.761805 | 0.330000 |
-| XGBoost | 0.704109 | 0.743609 | 0.883526 | 0.527387 | 0.660509 | 0.736765 | 0.325694 |
-| LightGBM | 0.704899 | 0.745590 | 0.872977 | 0.533610 | 0.662354 | 0.719479 | 0.339710 |
+| Logistic Regression | 0.692414 | 0.739478 | 0.813699 | 0.557851 | 0.661912 | 0.644084 | 0.4030 |
+| Random Forest | 0.719934 | 0.762877 | 0.840548 | 0.571109 | 0.680115 | 0.649891 | 0.3650 |
+| XGBoost | 0.738737 | 0.772914 | 0.830137 | 0.582468 | 0.684591 | 0.629325 | 0.3715 |
+| LightGBM | 0.739693 | 0.776754 | 0.829589 | 0.589105 | 0.688965 | 0.621824 | 0.3811 |
 
-Leakage audit dùng LightGBM tại threshold cố định `0.5`; GroupKFold là trung bình 5 fold. Notebook chưa chạy GroupKFold cho LR, RF và XGBoost.
+GroupKFold PR-AUC/ROC-AUC/F1: Logistic Regression `0.687749/0.735035/0.647392`; Random Forest `0.718590/0.758176/0.643272`; XGBoost `0.735513/0.766765/0.659728`; LightGBM `0.735812/0.766996/0.659790` (Recall/Precision đầy đủ nằm trong model card). Audit ba chiến lược dùng threshold `0.5` cho metric phân loại. PR-AUC giảm GroupKFold→Temporal lần lượt 2.70%, 4.42%, 4.74% và 4.89%; Logistic Regression giảm ít nhất, còn XGBoost có PR-AUC Temporal cao nhất. Đây là so sánh mô tả, không quy toàn bộ chênh lệch cho leakage.
 
-| Strategy | PR-AUC | ROC-AUC | Recall | Precision | F1 |
-|---|---:|---:|---:|---:|---:|
-| Random row split | 0.742223 | 0.779904 | 0.674199 | 0.670891 | 0.672541 |
-| GroupKFold `id_student` (5-fold mean) | 0.734885 | 0.766713 | 0.660031 | 0.658035 | 0.658998 |
-| Temporal 2013→2014 | 0.704899 | 0.745590 | 0.672977 | 0.626868 | 0.649104 |
+LightGBM temporal confusion matrix tại threshold `0.390391`: `[[4359, 4456], [1367, 5553]]` (TN, FP, FN, TP). Random test confusion matrices theo nhãn `[0, 1]`: LR `[[1131, 1177], [340, 1485]]`, RF `[[1156, 1152], [291, 1534]]`, XGBoost `[[1222, 1086], [310, 1515]]`, LightGBM `[[1252, 1056], [311, 1514]]`.
 
-LightGBM confusion matrix tại threshold `0.339710` trên test temporal: `[[3535, 5280], [879, 6041]]` (TN, FP, FN, TP). Notebook ghi artifact `learnguard_lgbm_temporal_v1.joblib` với SHA-256 `14b80a0d67017dac324816bb0835d5ddaa5415ca6a83a0af014bc2a3aeb6dba2`; file hiện chưa có trong workspace và không thay thế các `.pkl` runtime ở trên. Đây là output notebook, chưa được tái chạy độc lập trong workspace.
+Notebook tạo `artifacts/models/learnguard_lgbm_temporal_v1.joblib`, SHA-256 `1759b0263f038a0020e7de1d6e7057fb3d9ae76a6b01cbb7ab3eafce3324c321`. Đây là artifact thí nghiệm, bị ignore bởi Git và không thay thế các `.pkl` runtime ở trên. Kết quả benchmark hiện tại không đạt mọi mục tiêu hiệu năng đặt trước: RF tăng precision nhưng alert rate cũng nhỉnh hơn baseline; RF có recall cao nhất thay vì XGBoost. `assess_cma_avg_score` chỉ được lọc theo ngày assessment/nộp, nhưng chưa xác minh timestamp công bố điểm.
 
 ```powershell
 python -m learnguard.cli prepare
