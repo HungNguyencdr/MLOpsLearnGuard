@@ -37,6 +37,8 @@ from .db import (
 )
 from .oidc import InvalidAccessToken, verify_access_token
 
+ASSISTANT_HISTORY_LIMIT = 6
+
 
 class MalformedJSON(ValueError):
     pass
@@ -194,6 +196,16 @@ def create_app(config: dict | None = None) -> Flask:
         unknown = sorted(set(body) - set(keys))
         if unknown:
             raise ValueError(f"unknown fields: {', '.join(unknown)}")
+
+    def thread_access_denied(thread: dict):
+        """Resource-level authorization: advisors may only touch their own threads.
+
+        Admin access is role-based by design; every other actor must own the thread
+        recorded at creation time. Returns a response tuple when access is denied.
+        """
+        if g.actor_role == "admin" or thread.get("actor_id") == g.actor_id:
+            return None
+        return jsonify(error="forbidden", request_id=g.request_id), 403
 
     @app.errorhandler(ValueError)
     def invalid(error):
@@ -723,36 +735,128 @@ def create_app(config: dict | None = None) -> Flask:
             brief_latency_ms_p95=latency[max(0, int(len(latency) * 0.95) - 1)] if latency else None,
         )
 
-    def _generate_assistant_reply(
-        db, thread: dict, user_prompt: str
-    ) -> tuple[str, list[str], str, str, str]:
-        """Build grounded reply via LLM when configured; otherwise rule-template fallback."""
+    def _student_prediction(
+        db,
+        student_id: str,
+        module_code: str | None,
+        presentation_code: str | None,
+    ) -> dict | None:
+        """Return this student's own usable prediction, or None.
+
+        Rows are matched against the exact identity known for the thread: student id
+        plus module/presentation when the thread carries them. Another student's
+        prediction is never substituted or used to fill gaps.
+        """
+        rows = db.execute(
+            "SELECT r.payload_json AS payload_json, pr.created_at AS run_created_at "
+            "FROM risk_predictions r "
+            "LEFT JOIN prediction_runs pr ON pr.run_id = r.run_id "
+            "WHERE json_extract(r.payload_json, '$.student_key.id_student') = ? "
+            "AND r.status = 'READY'",
+            (student_id,),
+        ).fetchall()
+        matches: list[tuple[str, str, dict]] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"])
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(payload, dict) or payload.get("risk_score") is None:
+                continue
+            key = payload.get("student_key")
+            if not isinstance(key, dict):
+                continue
+            if str(key.get("id_student")) != str(student_id):
+                continue
+            if module_code and str(key.get("code_module")) != str(module_code):
+                continue
+            if presentation_code and str(key.get("code_presentation")) != str(presentation_code):
+                continue
+            matches.append(
+                (row["run_created_at"] or "", str(payload.get("prediction_id") or ""), payload)
+            )
+        if not matches:
+            return None
+        matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return matches[0][2]
+
+    def _chat_history(
+        db, thread_id: str, exclude_message_id: str | None = None
+    ) -> list[dict[str, str]]:
+        """Newest persisted turns of this thread only, oldest first, capped at the limit.
+
+        The caller's current message is excluded so a turn never appears twice in the
+        prompt, and only messages already stored in ``assistant_messages`` are sent.
+        """
+        items = list_assistant_messages(db, thread_id)
+        history = []
+        for message in items:
+            if message["message_id"] == exclude_message_id:
+                continue
+            # A reserved-but-unfilled reply is not a turn the model should replay.
+            if message.get("validation_status") == "pending":
+                continue
+            content = (message.get("content") or "").strip()
+            if message["sender_role"] not in ("user", "assistant") or not content:
+                continue
+            history.append({"role": message["sender_role"], "content": content})
+        return history[-ASSISTANT_HISTORY_LIMIT:]
+
+    def _history_prompt_block(chat_history: list[dict[str, str]]) -> str:
+        """Render prior turns as prompt context without touching the prompt engine."""
+        if not chat_history:
+            return ""
+        lines = [f"=== LỊCH SỬ HỘI THOẠI (cũ → mới, tối đa {ASSISTANT_HISTORY_LIMIT} tin nhắn) ==="]
+        for message in chat_history:
+            speaker = "Cố vấn" if message["role"] == "user" else "Trợ lý"
+            lines.append(f"{speaker}: {message['content']}")
+        lines.append("=== HẾT LỊCH SỬ ===")
+        return "\n".join(lines) + "\n\n"
+
+    def _provider_with_history(provider, chat_history: list[dict[str, str]]):
+        """Hand prior turns to the provider; system prompt and guardrails stay unchanged."""
+        if provider is None or not chat_history:
+            return provider
+        prefix = _history_prompt_block(chat_history)
+
+        def grounded(system_prompt: str, user_prompt: str) -> str:
+            return provider(system_prompt, prefix + user_prompt)
+
+        grounded.model = getattr(provider, "model", None)
+        return grounded
+
+    def _thread_student_id(thread: dict) -> str | None:
         student_id = thread.get("student_id")
         if not student_id and thread.get("thread_id", "").startswith("thread-"):
             candidate = thread["thread_id"].replace("thread-", "")
             if candidate.isdigit():
                 student_id = candidate
+        return student_id
 
-        pred_data = None
-        if student_id:
-            row = db.execute(
-                "SELECT payload_json FROM risk_predictions WHERE json_extract(payload_json, '$.student_key.id_student') = ? "
-                "ORDER BY prediction_id DESC LIMIT 1",
-                (student_id,),
-            ).fetchone()
-            if not row:
-                row = db.execute(
-                    "SELECT payload_json FROM risk_predictions WHERE status = 'READY' ORDER BY prediction_id DESC LIMIT 1"
-                ).fetchone()
-            if row:
-                try:
-                    pred_data = json.loads(row[0])
-                    if student_id and isinstance(pred_data, dict):
-                        if isinstance(pred_data.get("student_key"), dict):
-                            pred_data["student_key"]["id_student"] = student_id
-                        pred_data["student_id"] = student_id
-                except (json.JSONDecodeError, TypeError):
-                    pred_data = None
+    def _thread_prediction(db, thread: dict) -> dict | None:
+        """Resolve this thread's own prediction once, before any LLM call."""
+        student_id = _thread_student_id(thread)
+        if not student_id:
+            return None
+        return _student_prediction(
+            db,
+            student_id,
+            thread.get("module_code"),
+            thread.get("presentation_code"),
+        )
+
+    def _generate_assistant_reply(
+        thread: dict,
+        user_prompt: str,
+        pred_data: dict | None,
+        chat_history: list[dict[str, str]] | None = None,
+    ) -> tuple[str, list[str], str, str, str]:
+        """Build a reply grounded in this thread's own prediction and prior turns.
+
+        Database-free on purpose: every read happens before the call, so no
+        transaction or row lock is held while a provider is slow or unreachable.
+        """
+        student_id = _thread_student_id(thread)
 
         # Prefer multi-provider LLM path when prediction context is available.
         if pred_data:
@@ -760,7 +864,9 @@ def create_app(config: dict | None = None) -> Flask:
                 from . import assistant_context
 
                 ctx = assistant_context.build_student_assistant_context(pred_data)
-                provider = configured_assistant_provider()
+                provider = _provider_with_history(
+                    configured_assistant_provider(), chat_history or []
+                )
                 result = assistant_context.execute_assistant_turn(ctx, user_prompt, provider)
                 model_name = getattr(provider, "model", None) if provider else None
                 return (
@@ -774,8 +880,8 @@ def create_app(config: dict | None = None) -> Flask:
                 pass
 
         # No prediction context: still try LLM with a minimal system prompt if configured.
-        provider = configured_assistant_provider()
-        if provider is not None and not pred_data:
+        provider = _provider_with_history(configured_assistant_provider(), chat_history or [])
+        if provider is not None and not pred_data and not student_id:
             try:
                 system = (
                     "Bạn là LearnGuard AI Copilot hỗ trợ cố vấn học tập. "
@@ -805,38 +911,20 @@ def create_app(config: dict | None = None) -> Flask:
             except (ImportError, AttributeError, KeyError, TypeError, ValueError):
                 pass
 
-            from . import assistant_context
-
-            ctx = assistant_context.build_student_assistant_context(pred_data)
-            res = assistant_context.generate_assistant_fallback(ctx, user_prompt)
-            return (
-                res["content"],
-                res.get("citations", []),
-                res.get("generation_method", "rule_template"),
-                "learnguard-assistant-rules",
-                res.get("validation_status", "passed_fallback"),
-            )
-        elif student_id:
+        if student_id:
+            # No usable prediction for this exact identity: explain the gap, never guess.
             content = (
-                f"Hiện chưa tìm thấy hồ sơ dự báo rủi ro chi tiết cho sinh viên {student_id} tại mốc Ngày 27.\n\n"
-                "Cố vấn nên chủ động liên hệ trực tiếp với sinh viên để nắm bắt tình hình học tập và hỗ trợ kịp thời."
+                f"Hiện chưa tìm thấy hồ sơ dự báo rủi ro cho sinh viên {student_id} tại mốc Ngày 27.\n\n"
+                "Cố vấn nên liên hệ trực tiếp với sinh viên để nắm bắt tình hình học tập thực tế."
             )
-            citations = []
-        else:
-            content = (
-                f'LearnGuard AI Copilot ghi nhận câu hỏi: "{user_prompt}".\n\n'
-                "Để nhận phân tích tình hình học tập và bằng chứng chi tiết, "
-                "vui lòng chọn một sinh viên cụ thể từ danh sách theo dõi."
-            )
-            citations = []
+            return content, [], "rule_template", "learnguard-assistant-rules", "no_prediction"
 
-        return (
-            content,
-            citations,
-            "rule_template",
-            "learnguard-assistant-rules",
-            "passed_fallback",
+        content = (
+            f'LearnGuard AI Copilot ghi nhận câu hỏi: "{user_prompt}".\n\n'
+            "Để nhận phân tích tình hình học tập và bằng chứng chi tiết, "
+            "vui lòng chọn một sinh viên cụ thể từ danh sách theo dõi."
         )
+        return content, [], "rule_template", "learnguard-assistant-rules", "passed_fallback"
 
     @app.post("/api/v1/assistant/threads")
     @roles("advisor", "admin")
@@ -880,6 +968,7 @@ def create_app(config: dict | None = None) -> Flask:
         return jsonify(
             thread_id=thread["thread_id"],
             title=thread["title"],
+            student_id=thread["student_id"],
             created_at=thread["created_at"],
         ), 201
 
@@ -903,6 +992,9 @@ def create_app(config: dict | None = None) -> Flask:
             thread = get_assistant_thread(db, thread_id)
             if not thread:
                 return jsonify(error="not_found", request_id=g.request_id), 404
+            denied = thread_access_denied(thread)
+            if denied:
+                return denied
             items = list_assistant_messages(db, thread_id)
         return jsonify(thread_id=thread_id, items=items, count=len(items))
 
@@ -918,6 +1010,11 @@ def create_app(config: dict | None = None) -> Flask:
         with connect(app.config["DB_PATH"]) as db:
             thread = get_assistant_thread(db, thread_id)
             ctx = body.get("context") if isinstance(body.get("context"), dict) else {}
+            if thread:
+                # Authorize before writing a message, auditing or invoking the LLM.
+                denied = thread_access_denied(thread)
+                if denied:
+                    return denied
             if not thread:
                 create_assistant_thread(
                     db,
@@ -930,9 +1027,20 @@ def create_app(config: dict | None = None) -> Flask:
                 )
                 thread = get_assistant_thread(db, thread_id)
             elif not thread.get("student_id") and ctx.get("student_id"):
+                # Persist the identity so later turns match the same module/presentation.
                 thread["student_id"] = ctx.get("student_id")
                 thread["module_code"] = ctx.get("module_code")
                 thread["presentation_code"] = ctx.get("presentation_code")
+                db.execute(
+                    "UPDATE assistant_threads SET student_id=?, module_code=?, presentation_code=? "
+                    "WHERE thread_id=?",
+                    (
+                        thread["student_id"],
+                        thread["module_code"],
+                        thread["presentation_code"],
+                        thread_id,
+                    ),
+                )
             if not thread:
                 return jsonify(error="not_found", request_id=g.request_id), 404
 
@@ -954,108 +1062,125 @@ def create_app(config: dict | None = None) -> Flask:
                 request_id=g.request_id,
             )
 
+            # Persist first, then replay only what is stored (current turn excluded).
+            chat_history = _chat_history(db, thread_id, exclude_message_id=user_msg_id)
+            pred_data = _thread_prediction(db, thread)
+
+            # Reserve the reply inside phase A so a turn is never half-written.
+            assistant_msg_id = f"msg-{uuid4().hex[:12]}"
+            pending = insert_assistant_message(
+                db,
+                message_id=assistant_msg_id,
+                thread_id=thread_id,
+                sender_role="assistant",
+                content="",
+                validation_status="pending",
+            )
+            actor_id = g.actor_id
+            actor_role = g.actor_role
+            req_id = g.request_id
+        # Phase A committed and its connection closed: no lock and no transaction
+        # stay open while the provider is slow, unreachable or being streamed.
+
+        started = time.perf_counter()
+        try:
             (
                 content,
                 citations,
                 gen_method,
                 provider_model,
                 val_status,
-            ) = _generate_assistant_reply(db, thread, user_content)
+            ) = _generate_assistant_reply(thread, user_content, pred_data, chat_history)
+        except Exception:  # the reserved turn always gets a safe reply
+            app.logger.exception("assistant generation failed request_id=%s", req_id)
+            content = (
+                "Hệ thống chưa tạo được phân tích cho lượt hỏi này. "
+                "Cố vấn vui lòng thử lại, hoặc xem trực tiếp hồ sơ sinh viên ở màn hình rủi ro."
+            )
+            citations, gen_method = [], "rule_template"
+            provider_model, val_status = "learnguard-assistant-rules", "generation_failed"
+        latency_ms = max(1, round((time.perf_counter() - started) * 1000))
+        citations_json = json.dumps(citations, ensure_ascii=False)
+
+        # Phase B: fill the reserved row and audit it atomically. If either write
+        # fails the phase rolls back as a whole; phase A stays committed by design.
+        with connect(app.config["DB_PATH"]) as db:
+            updated = db.execute(
+                "UPDATE assistant_messages SET content=?, citations_json=?, generation_method=?, "
+                "provider_model=?, latency_ms=?, validation_status=? "
+                "WHERE message_id=? AND thread_id=?",
+                (
+                    content,
+                    citations_json,
+                    gen_method,
+                    provider_model,
+                    latency_ms,
+                    val_status,
+                    assistant_msg_id,
+                    thread_id,
+                ),
+            )
+            if updated.rowcount != 1:
+                raise sqlite3.DatabaseError("assistant reply placeholder is missing")
+            audit(
+                db,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                action="assistant_response",
+                entity_type="assistant_message",
+                entity_id=assistant_msg_id,
+                request_id=req_id,
+                model_version=provider_model,
+            )
+
+        message = dict(pending) | {
+            "content": content,
+            "citations": citations,
+            "citations_json": citations_json,
+            "generation_method": gen_method,
+            "provider_model": provider_model,
+            "latency_ms": latency_ms,
+            "validation_status": val_status,
+        }
 
         is_stream = (
             body.get("stream") is True
             or request.args.get("stream", "").lower() in ("true", "1")
             or "text/event-stream" in request.headers.get("Accept", "")
         )
+        if not is_stream:
+            return jsonify(message), 200
 
-        assistant_msg_id = f"msg-{uuid4().hex[:12]}"
-
-        if is_stream:
-            actor_id = g.actor_id
-            actor_role = g.actor_role
-            req_id = g.request_id
-
-            def generate_stream():
-                start_time = time.perf_counter()
-                yield (
-                    f"event: metadata\n"
-                    f"data: {json.dumps({'message_id': assistant_msg_id, 'model': provider_model, 'status': 'generating'}, ensure_ascii=False)}\n\n"
-                )
-
-                words = content.split(" ")
-                for i, w in enumerate(words):
-                    delta = w + (" " if i < len(words) - 1 else "")
-                    yield f"event: token\ndata: {json.dumps({'delta': delta}, ensure_ascii=False)}\n\n"
-
-                yield (
-                    f"event: citations\n"
-                    f"data: {json.dumps({'citations': citations}, ensure_ascii=False)}\n\n"
-                )
-
-                latency_ms = max(1, round((time.perf_counter() - start_time) * 1000))
-                yield (
-                    f"event: done\n"
-                    f"data: {json.dumps({'message_id': assistant_msg_id, 'latency_ms': latency_ms, 'generation_method': gen_method, 'status': 'completed'}, ensure_ascii=False)}\n\n"
-                )
-
-                with connect(app.config["DB_PATH"]) as db:
-                    insert_assistant_message(
-                        db,
-                        message_id=assistant_msg_id,
-                        thread_id=thread_id,
-                        sender_role="assistant",
-                        content=content,
-                        citations=citations,
-                        generation_method=gen_method,
-                        provider_model=provider_model,
-                        latency_ms=latency_ms,
-                        validation_status=val_status,
-                    )
-                    audit(
-                        db,
-                        actor_id=actor_id,
-                        actor_role=actor_role,
-                        action="assistant_response",
-                        entity_type="assistant_message",
-                        entity_id=assistant_msg_id,
-                        request_id=req_id,
-                        model_version=provider_model,
-                    )
-
-            return Response(
-                stream_with_context(generate_stream()),
-                mimetype="text/event-stream",
-                headers={
-                    "Cache-Control": "no-cache",
-                    "X-Accel-Buffering": "no",
-                },
+        # The reply is already durable, so a client disconnect cannot lose it.
+        def generate_stream():
+            yield (
+                f"event: metadata\n"
+                f"data: {json.dumps({'message_id': assistant_msg_id, 'model': provider_model, 'status': 'generating'}, ensure_ascii=False)}\n\n"
             )
-        else:
-            latency_ms = 50
-            with connect(app.config["DB_PATH"]) as db:
-                msg = insert_assistant_message(
-                    db,
-                    message_id=assistant_msg_id,
-                    thread_id=thread_id,
-                    sender_role="assistant",
-                    content=content,
-                    citations=citations,
-                    generation_method=gen_method,
-                    provider_model=provider_model,
-                    latency_ms=latency_ms,
-                    validation_status=val_status,
-                )
-                audit(
-                    db,
-                    actor_id=g.actor_id,
-                    actor_role=g.actor_role,
-                    action="assistant_response",
-                    entity_type="assistant_message",
-                    entity_id=assistant_msg_id,
-                    request_id=g.request_id,
-                    model_version=provider_model,
-                )
-            return jsonify(msg), 200
+
+            words = content.split(" ")
+            for i, w in enumerate(words):
+                delta = w + (" " if i < len(words) - 1 else "")
+                yield f"event: token\ndata: {json.dumps({'delta': delta}, ensure_ascii=False)}\n\n"
+
+            yield (
+                f"event: citations\n"
+                f"data: {json.dumps({'citations': citations}, ensure_ascii=False)}\n\n"
+            )
+
+            yield (
+                f"event: done\n"
+                f"data: {json.dumps({'message_id': assistant_msg_id, 'latency_ms': latency_ms, 'generation_method': gen_method, 'status': 'completed'}, ensure_ascii=False)}\n\n"
+            )
+
+        return Response(
+            stream_with_context(generate_stream()),
+            mimetype="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.post("/api/v1/assistant/messages/<message_id>/feedback")
     @roles("advisor", "admin")
@@ -1072,10 +1197,16 @@ def create_app(config: dict | None = None) -> Flask:
 
         with connect(app.config["DB_PATH"]) as db:
             msg = db.execute(
-                "SELECT 1 FROM assistant_messages WHERE message_id = ?", (message_id,)
+                "SELECT t.actor_id AS actor_id FROM assistant_messages m "
+                "JOIN assistant_threads t ON t.thread_id = m.thread_id "
+                "WHERE m.message_id = ?",
+                (message_id,),
             ).fetchone()
             if not msg:
                 return jsonify(error="not_found", request_id=g.request_id), 404
+            denied = thread_access_denied({"actor_id": msg["actor_id"]})
+            if denied:
+                return denied
 
             insert_assistant_feedback(
                 db,

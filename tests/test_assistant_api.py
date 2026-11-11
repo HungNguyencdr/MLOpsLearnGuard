@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import Mock, patch
 
 # Ensure worktree's src is used even if an editable install exists in site-packages
@@ -28,7 +29,9 @@ from learnguard.db import (
     insert_predictions,
     list_assistant_messages,
     list_assistant_threads,
+    set_oidc_subject_active,
 )
+from learnguard.oidc import Principal
 
 
 class AssistantApiTests(unittest.TestCase):
@@ -415,6 +418,745 @@ class AssistantApiTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM assistant_feedback WHERE feedback_id = 'fb-dao-1'"
             ).fetchone()[0]
             self.assertEqual(fb_count, 0)
+
+
+class AssistantThreadAuthorizationTests(unittest.TestCase):
+    """BE-01: assistant threads, messages and feedback are owner-scoped resources."""
+
+    PRINCIPALS: ClassVar[dict[str, Principal]] = {
+        "token-advisor-a": Principal("advisor-a", "advisor"),
+        "token-advisor-b": Principal("advisor-b", "advisor"),
+        "token-admin": Principal("admin-1", "admin"),
+    }
+
+    def setUp(self):
+        self.orig_provider = os.environ.get("LEARNGUARD_LLM_PROVIDER")
+        os.environ["LEARNGUARD_LLM_PROVIDER"] = "none"
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "idor.db"
+        self.app = create_app(
+            {
+                "TESTING": True,
+                "AUTH_MODE": "oidc",
+                "DB_PATH": str(self.db_path),
+                "OIDC_ISSUER": "https://issuer.example",
+                "OIDC_AUDIENCE": "learnguard-api",
+                "OIDC_JWKS_URL": "https://issuer.example/keys",
+            }
+        )
+        self.client = self.app.test_client()
+        with connect(self.db_path) as db:
+            for subject in ("advisor-a", "advisor-b", "admin-1"):
+                set_oidc_subject_active(db, subject, True)
+        # Distinct verified OIDC principals; tokens map to subjects like an IdP would.
+        self.verifier = patch(
+            "learnguard.api.verify_access_token",
+            side_effect=lambda token, **_kwargs: self.PRINCIPALS[token],
+        )
+        self.verifier.start()
+        self.addCleanup(self.verifier.stop)
+        self.headers_a = {"Authorization": "Bearer token-advisor-a"}
+        self.headers_b = {"Authorization": "Bearer token-advisor-b"}
+        self.headers_admin = {"Authorization": "Bearer token-admin"}
+
+    def tearDown(self):
+        if self.orig_provider is not None:
+            os.environ["LEARNGUARD_LLM_PROVIDER"] = self.orig_provider
+        else:
+            os.environ.pop("LEARNGUARD_LLM_PROVIDER", None)
+        self.temp.cleanup()
+
+    def _messages_path(self, thread_id: str) -> str:
+        return f"/api/v1/assistant/threads/{thread_id}/messages"
+
+    def _feedback_path(self, message_id: str) -> str:
+        return f"/api/v1/assistant/messages/{message_id}/feedback"
+
+    def _create_thread(self, headers=None, title: str = "Thread A") -> str:
+        response = self.client.post(
+            "/api/v1/assistant/threads",
+            headers=self.headers_a if headers is None else headers,
+            json={"title": title},
+        )
+        self.assertEqual(response.status_code, 201)
+        return response.get_json()["thread_id"]
+
+    def _post_message(self, thread_id: str, headers=None, content: str = "Vì sao rủi ro cao?"):
+        return self.client.post(
+            self._messages_path(thread_id),
+            headers=self.headers_a if headers is None else headers,
+            json={"content": content},
+        )
+
+    def _owner_with_message(self) -> tuple[str, str]:
+        thread_id = self._create_thread()
+        response = self._post_message(thread_id)
+        self.assertEqual(response.status_code, 200)
+        return thread_id, response.get_json()["message_id"]
+
+    def _scalar(self, sql: str, params: tuple = ()):
+        with connect(self.db_path) as db:
+            return db.execute(sql, params).fetchone()[0]
+
+    def test_owner_get_returns_history_and_keeps_contract(self):
+        thread_id = self._create_thread()
+        message = self._post_message(thread_id).get_json()
+
+        response = self.client.get(self._messages_path(thread_id), headers=self.headers_a)
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["thread_id"], thread_id)
+        self.assertEqual(body["count"], 2)
+        self.assertEqual(body["items"][0]["sender_role"], "user")
+        self.assertEqual(body["items"][1]["message_id"], message["message_id"])
+
+    def test_non_owner_get_is_forbidden(self):
+        thread_id, _ = self._owner_with_message()
+
+        response = self.client.get(self._messages_path(thread_id), headers=self.headers_b)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.get_json()["error"], "forbidden")
+
+    def test_admin_get_reads_any_thread(self):
+        thread_id, _ = self._owner_with_message()
+
+        response = self.client.get(self._messages_path(thread_id), headers=self.headers_admin)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["count"], 2)
+
+    def test_anonymous_get_is_unauthenticated(self):
+        thread_id, _ = self._owner_with_message()
+
+        response = self.client.get(self._messages_path(thread_id))
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json()["error"], "authentication_required")
+
+    def test_owner_post_persists_both_turns(self):
+        thread_id = self._create_thread()
+
+        response = self._post_message(thread_id)
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["sender_role"], "assistant")
+        self.assertEqual(body["thread_id"], thread_id)
+        count = self._scalar(
+            "SELECT COUNT(*) FROM assistant_messages WHERE thread_id = ?", (thread_id,)
+        )
+        self.assertEqual(count, 2)
+
+    def test_non_owner_post_is_forbidden_without_side_effects(self):
+        thread_id, _ = self._owner_with_message()
+        before_messages = self._scalar(
+            "SELECT COUNT(*) FROM assistant_messages WHERE thread_id = ?", (thread_id,)
+        )
+        before_queries = self._scalar(
+            "SELECT COUNT(*) FROM audit_events WHERE action = 'assistant_query'"
+        )
+        before_updated = self._scalar(
+            "SELECT updated_at FROM assistant_threads WHERE thread_id = ?", (thread_id,)
+        )
+
+        response = self._post_message(thread_id, headers=self.headers_b)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.get_json()["error"], "forbidden")
+        self.assertEqual(
+            self._scalar(
+                "SELECT COUNT(*) FROM assistant_messages WHERE thread_id = ?", (thread_id,)
+            ),
+            before_messages,
+        )
+        self.assertEqual(
+            self._scalar("SELECT COUNT(*) FROM audit_events WHERE action = 'assistant_query'"),
+            before_queries,
+        )
+        self.assertEqual(
+            self._scalar(
+                "SELECT updated_at FROM assistant_threads WHERE thread_id = ?", (thread_id,)
+            ),
+            before_updated,
+        )
+        self.assertEqual(
+            self._scalar(
+                "SELECT actor_id FROM assistant_threads WHERE thread_id = ?", (thread_id,)
+            ),
+            "advisor-a",
+        )
+
+    def test_admin_post_is_allowed_on_any_thread(self):
+        thread_id, _ = self._owner_with_message()
+
+        response = self._post_message(thread_id, headers=self.headers_admin)
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_non_owner_feedback_is_forbidden_without_side_effects(self):
+        _, message_id = self._owner_with_message()
+        before_feedback = self._scalar("SELECT COUNT(*) FROM assistant_feedback")
+
+        response = self.client.post(
+            self._feedback_path(message_id),
+            headers=self.headers_b,
+            json={"rating": "THUMBS_UP"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.get_json()["error"], "forbidden")
+        self.assertEqual(self._scalar("SELECT COUNT(*) FROM assistant_feedback"), before_feedback)
+        self.assertEqual(
+            self._scalar("SELECT COUNT(*) FROM audit_events WHERE action = 'assistant_feedback'"), 0
+        )
+
+    def test_owner_feedback_is_recorded(self):
+        _, message_id = self._owner_with_message()
+
+        response = self.client.post(
+            self._feedback_path(message_id),
+            headers=self.headers_a,
+            json={"rating": "THUMBS_UP"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "recorded")
+
+    def test_admin_feedback_is_allowed(self):
+        _, message_id = self._owner_with_message()
+
+        response = self.client.post(
+            self._feedback_path(message_id),
+            headers=self.headers_admin,
+            json={"rating": "THUMBS_DOWN"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_unknown_resources_return_not_found(self):
+        owner_unknown = self.client.get(
+            self._messages_path("th-does-not-exist"), headers=self.headers_a
+        )
+        self.assertEqual(owner_unknown.status_code, 404)
+        self.assertEqual(owner_unknown.get_json()["error"], "not_found")
+
+        # A non-owner must not learn whether an unknown thread exists.
+        non_owner_unknown = self.client.get(
+            self._messages_path("th-does-not-exist"), headers=self.headers_b
+        )
+        self.assertEqual(non_owner_unknown.status_code, 404)
+
+        missing_message = self.client.post(
+            self._feedback_path("msg-does-not-exist"),
+            headers=self.headers_a,
+            json={"rating": "THUMBS_UP"},
+        )
+        self.assertEqual(missing_message.status_code, 404)
+
+
+class AssistantPredictionIdentityTests(unittest.TestCase):
+    """BE-02: assistant context comes only from the exact requested student record."""
+
+    PRINCIPALS: ClassVar[dict[str, Principal]] = {
+        "token-advisor": Principal("advisor-identity", "advisor"),
+    }
+    # (student, module, presentation, score, evidence_id, feature, formatted_score)
+    IDENTITIES = (
+        ("777001", "AAA", "2014J", 0.93, "ev-aaa-2014j", "vle_total_clicks", "93.0%"),
+        ("777001", "BBB", "2014J", 0.41, "ev-bbb-2014j", "vle_click_homepage", "41.0%"),
+        ("777001", "AAA", "2013J", 0.62, "ev-aaa-2013j", "assess_avg_score", "62.0%"),
+        ("777002", "AAA", "2014J", 0.99, "ev-student-b", "vle_active_days", "99.0%"),
+    )
+
+    def setUp(self):
+        self.orig_provider = os.environ.get("LEARNGUARD_LLM_PROVIDER")
+        os.environ["LEARNGUARD_LLM_PROVIDER"] = "none"
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "identity.db"
+        self.app = create_app(
+            {
+                "TESTING": True,
+                "AUTH_MODE": "oidc",
+                "DB_PATH": str(self.db_path),
+                "OIDC_ISSUER": "https://issuer.example",
+                "OIDC_AUDIENCE": "learnguard-api",
+                "OIDC_JWKS_URL": "https://issuer.example/keys",
+            }
+        )
+        self.client = self.app.test_client()
+        with connect(self.db_path) as db:
+            set_oidc_subject_active(db, "advisor-identity", True)
+        self.verifier = patch(
+            "learnguard.api.verify_access_token",
+            side_effect=lambda token, **_kwargs: self.PRINCIPALS[token],
+        )
+        self.verifier.start()
+        self.addCleanup(self.verifier.stop)
+        self.headers = {"Authorization": "Bearer token-advisor"}
+
+        predictions = [
+            RiskPrediction(
+                prediction_id=f"pred-identity-{index}",
+                student_key=StudentKey(student, module, presentation),
+                cutoff_day=CUTOFF_DAY,
+                status="READY",
+                model_version="notebook-lgb-identity",
+                feature_snapshot_id=f"snap-identity-{index}",
+                risk_score=score,
+                threshold=0.4004,
+                predicted_label=int(score >= 0.4004),
+                risk_factors=[RiskFactor(feature, 4.0, 0.2, evidence)],
+                limitations=["Day 27 only"],
+            )
+            for index, (
+                student,
+                module,
+                presentation,
+                score,
+                evidence,
+                feature,
+                _,
+            ) in enumerate(self.IDENTITIES)
+        ]
+        predictions.append(
+            RiskPrediction(
+                prediction_id="pred-identity-insufficient",
+                student_key=StudentKey("777003", "AAA", "2014J"),
+                cutoff_day=CUTOFF_DAY,
+                status="INSUFFICIENT_DATA",
+                model_version="notebook-lgb-identity",
+                feature_snapshot_id="snap-identity-insufficient",
+            )
+        )
+        with connect(self.db_path) as db:
+            insert_predictions(
+                db,
+                predictions,
+                {
+                    "model_version": "notebook-lgb-identity",
+                    "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                },
+                "run-identity-1",
+                "idempotency-identity-1",
+                "request-identity-1",
+            )
+
+    def tearDown(self):
+        if self.orig_provider is not None:
+            os.environ["LEARNGUARD_LLM_PROVIDER"] = self.orig_provider
+        else:
+            os.environ.pop("LEARNGUARD_LLM_PROVIDER", None)
+        self.temp.cleanup()
+
+    def _create_thread(self, student_id, module, presentation):
+        response = self.client.post(
+            "/api/v1/assistant/threads",
+            headers=self.headers,
+            json={
+                "student_id": student_id,
+                "module_code": module,
+                "presentation_code": presentation,
+                "title": f"Tra cứu rủi ro SV {student_id}",
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        return response.get_json()["thread_id"]
+
+    def _ask(self, thread_id, content="Vì sao sinh viên có rủi ro cao?"):
+        response = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.headers,
+            json={"content": content},
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def _no_prediction_message(self, student_id):
+        return (
+            f"Hiện chưa tìm thấy hồ sơ dự báo rủi ro cho sinh viên {student_id} tại mốc Ngày 27.\n\n"
+            "Cố vấn nên liên hệ trực tiếp với sinh viên để nắm bắt tình hình học tập thực tế."
+        )
+
+    def _assert_no_foreign_context(self, message, allowed_evidence):
+        body = f"{message['content']} {message['citations']}"
+        for _, _, _, _, evidence, _, percent in self.IDENTITIES:
+            if evidence == allowed_evidence:
+                continue
+            self.assertNotIn(evidence, body)
+            self.assertNotIn(percent, message["content"])
+
+    def test_prediction_matches_student_module_and_presentation(self):
+        for student, module, presentation, _, evidence, _, percent in self.IDENTITIES:
+            with self.subTest(student=student, module=module, presentation=presentation):
+                thread_id = self._create_thread(student, module, presentation)
+                message = self._ask(thread_id)
+                self.assertIn(student, message["content"])
+                self.assertIn(percent, message["content"])
+                self.assertEqual(message["citations"], [evidence])
+                self._assert_no_foreign_context(message, evidence)
+
+    def test_student_without_prediction_gets_no_data_message(self):
+        thread_id = self._create_thread("777999", "AAA", "2014J")
+
+        message = self._ask(thread_id)
+
+        self.assertEqual(message["content"], self._no_prediction_message("777999"))
+        self.assertEqual(message["citations"], [])
+        self.assertNotIn("%", message["content"])
+        for _, _, _, _, evidence, _, _ in self.IDENTITIES:
+            self.assertNotIn(evidence, message["content"])
+
+    def test_unknown_student_never_receives_another_students_prediction(self):
+        thread_id = self._create_thread("888888", "AAA", "2014J")
+
+        message = self._ask(thread_id)
+
+        self.assertEqual(message["content"], self._no_prediction_message("888888"))
+        self.assertEqual(message["citations"], [])
+        self.assertNotIn("%", message["content"])
+        self._assert_no_foreign_context(message, None)
+
+    def test_matching_module_and_presentation_are_required(self):
+        for module, presentation in (("CCC", "2014J"), ("AAA", "2015J"), ("CCC", "2015J")):
+            with self.subTest(module=module, presentation=presentation):
+                thread_id = self._create_thread("777001", module, presentation)
+                message = self._ask(thread_id)
+                self.assertEqual(message["content"], self._no_prediction_message("777001"))
+                self.assertEqual(message["citations"], [])
+                for _, _, _, _, evidence, _, percent in self.IDENTITIES:
+                    self.assertNotIn(evidence, message["content"])
+                    self.assertNotIn(percent, message["content"])
+
+    def test_multiple_students_keep_their_own_prediction(self):
+        thread_a = self._create_thread("777001", "AAA", "2014J")
+        thread_b = self._create_thread("777002", "AAA", "2014J")
+
+        message_a = self._ask(thread_a)
+        message_b = self._ask(thread_b)
+
+        self.assertEqual(message_a["citations"], ["ev-aaa-2014j"])
+        self.assertEqual(message_b["citations"], ["ev-student-b"])
+        self.assertNotIn("99.0%", message_a["content"])
+        self.assertNotIn("93.0%", message_b["content"])
+
+    def test_non_ready_prediction_is_not_used_as_context(self):
+        thread_id = self._create_thread("777003", "AAA", "2014J")
+
+        message = self._ask(thread_id)
+
+        self.assertEqual(message["content"], self._no_prediction_message("777003"))
+        self.assertEqual(message["citations"], [])
+
+    def test_missing_prediction_never_calls_the_llm_without_context(self):
+        thread_id = self._create_thread("888888", "AAA", "2014J")
+        responder = Mock(return_value="Nội dung không có căn cứ")
+
+        with patch("learnguard.api.configured_assistant_provider", return_value=responder):
+            message = self._ask(thread_id)
+
+        responder.assert_not_called()
+        self.assertEqual(message["content"], self._no_prediction_message("888888"))
+
+    def test_stored_prediction_identity_is_not_rewritten(self):
+        self._ask(self._create_thread("888889", "AAA", "2014J"))
+        self._ask(self._create_thread("777001", "AAA", "2014J"))
+
+        with connect(self.db_path) as db:
+            row = db.execute(
+                "SELECT payload_json FROM risk_predictions WHERE prediction_id = 'pred-identity-0'"
+            ).fetchone()
+
+        payload = json.loads(row[0])
+        self.assertEqual(payload["student_key"]["id_student"], "777001")
+        self.assertEqual(payload["student_key"]["code_module"], "AAA")
+        self.assertEqual(payload["student_key"]["code_presentation"], "2014J")
+
+    def test_thread_identity_is_kept_for_later_turns(self):
+        response = self.client.post(
+            "/api/v1/assistant/threads", headers=self.headers, json={"title": "Phiên trống"}
+        )
+        thread_id = response.get_json()["thread_id"]
+
+        first = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.headers,
+            json={
+                "content": "Tình hình học tập thế nào?",
+                "context": {
+                    "student_id": "777001",
+                    "module_code": "AAA",
+                    "presentation_code": "2014J",
+                },
+            },
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.get_json()["citations"], ["ev-aaa-2014j"])
+
+        second = self._ask(thread_id, content="Cần hỗ trợ gì tiếp theo?")
+
+        self.assertEqual(second["citations"], ["ev-aaa-2014j"])
+        self.assertIn("93.0%", second["content"])
+
+
+class AssistantMultiTurnTests(unittest.TestCase):
+    """BE-04: history is scoped to one thread, ordered, capped and sent to orchestration."""
+
+    PRINCIPALS: ClassVar[dict[str, Principal]] = {
+        "token-advisor": Principal("advisor-mt", "advisor"),
+    }
+
+    def setUp(self):
+        self.orig_provider = os.environ.get("LEARNGUARD_LLM_PROVIDER")
+        os.environ["LEARNGUARD_LLM_PROVIDER"] = "none"
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "multiturn.db"
+        self.app = create_app(
+            {
+                "TESTING": True,
+                "AUTH_MODE": "oidc",
+                "DB_PATH": str(self.db_path),
+                "OIDC_ISSUER": "https://issuer.example",
+                "OIDC_AUDIENCE": "learnguard-api",
+                "OIDC_JWKS_URL": "https://issuer.example/keys",
+            }
+        )
+        self.client = self.app.test_client()
+        with connect(self.db_path) as db:
+            set_oidc_subject_active(db, "advisor-mt", True)
+        self.verifier = patch(
+            "learnguard.api.verify_access_token",
+            side_effect=lambda token, **_kwargs: self.PRINCIPALS[token],
+        )
+        self.verifier.start()
+        self.addCleanup(self.verifier.stop)
+        self.headers = {"Authorization": "Bearer token-advisor"}
+
+        prediction = RiskPrediction(
+            prediction_id="pred-mt-1",
+            student_key=StudentKey("555001", "AAA", "2014J"),
+            cutoff_day=CUTOFF_DAY,
+            status="READY",
+            model_version="notebook-lgb-multiturn",
+            feature_snapshot_id="snap-mt-1",
+            risk_score=0.77,
+            threshold=0.4004,
+            predicted_label=1,
+            risk_factors=[RiskFactor("vle_total_clicks", 5, 0.2, "ev-mt-1")],
+            limitations=["Day 27 only"],
+        )
+        with connect(self.db_path) as db:
+            insert_predictions(
+                db,
+                [prediction],
+                {
+                    "model_version": "notebook-lgb-multiturn",
+                    "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                },
+                "run-mt-1",
+                "idem-mt-1",
+                "req-mt-1",
+            )
+
+        self.prompts: list[tuple[str, str]] = []
+
+        def provider(system_prompt: str, user_prompt: str) -> str:
+            self.prompts.append((system_prompt, user_prompt))
+            return f"Trả lời số {len(self.prompts)}"
+
+        provider.model = "test-llm"
+        self.provider = provider
+        factory = patch("learnguard.api.configured_assistant_provider", return_value=provider)
+        factory.start()
+        self.addCleanup(factory.stop)
+
+    def tearDown(self):
+        if self.orig_provider is not None:
+            os.environ["LEARNGUARD_LLM_PROVIDER"] = self.orig_provider
+        else:
+            os.environ.pop("LEARNGUARD_LLM_PROVIDER", None)
+        self.temp.cleanup()
+
+    def _create_thread(
+        self,
+        student_id: str = "555001",
+        module: str = "AAA",
+        presentation: str = "2014J",
+        title: str = "Phiên multi-turn",
+    ) -> str:
+        response = self.client.post(
+            "/api/v1/assistant/threads",
+            headers=self.headers,
+            json={
+                "student_id": student_id,
+                "module_code": module,
+                "presentation_code": presentation,
+                "title": title,
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        return response.get_json()["thread_id"]
+
+    def _ask(self, thread_id: str, content: str):
+        response = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.headers,
+            json={"content": content},
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def _messages(self, thread_id: str):
+        response = self.client.get(
+            f"/api/v1/assistant/threads/{thread_id}/messages", headers=self.headers
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def _last_prompt(self) -> str:
+        return self.prompts[-1][1]
+
+    def test_create_thread_returns_full_contract(self):
+        response = self.client.post(
+            "/api/v1/assistant/threads",
+            headers=self.headers,
+            json={"student_id": "555001", "title": "Tra cứu rủi ro"},
+        )
+
+        self.assertEqual(response.status_code, 201)
+        body = response.get_json()
+        self.assertEqual(set(body), {"thread_id", "title", "student_id", "created_at"})
+        self.assertTrue(body["thread_id"].startswith("th-"))
+        self.assertEqual(body["student_id"], "555001")
+        self.assertEqual(body["title"], "Tra cứu rủi ro")
+
+    def test_first_turn_prompt_has_no_history(self):
+        thread_id = self._create_thread()
+
+        self._ask(thread_id, "Câu hỏi một")
+
+        prompt = self._last_prompt()
+        self.assertIn("Câu hỏi một", prompt)
+        self.assertNotIn("LỊCH SỬ HỘI THOẠI", prompt)
+
+    def test_second_turn_includes_first_turn_once(self):
+        thread_id = self._create_thread()
+        self._ask(thread_id, "Câu hỏi một")
+
+        self._ask(thread_id, "Câu hỏi hai")
+
+        prompt = self._last_prompt()
+        self.assertIn("Cố vấn: Câu hỏi một", prompt)
+        self.assertIn("Trợ lý: Trả lời số 1", prompt)
+        self.assertEqual(prompt.count("Câu hỏi hai"), 1)
+        self.assertEqual(prompt.count("LỊCH SỬ HỘI THOẠI"), 1)
+
+    def test_history_is_capped_at_six_messages(self):
+        thread_id = self._create_thread()
+        for word in ("một", "hai", "ba", "bốn", "năm", "sáu"):
+            self._ask(thread_id, f"Câu hỏi {word}")
+
+        prompt = self._last_prompt()
+
+        self.assertIn("Cố vấn: Câu hỏi ba", prompt)
+        self.assertIn("Trợ lý: Trả lời số 5", prompt)
+        self.assertNotIn("Câu hỏi một", prompt)
+        self.assertNotIn("Câu hỏi hai", prompt)
+        self.assertNotIn("Trả lời số 1", prompt)
+        self.assertNotIn("Trả lời số 2", prompt)
+        self.assertEqual(prompt.count("Câu hỏi sáu"), 1)
+        history_lines = [
+            line for line in prompt.splitlines() if line.startswith(("Cố vấn: ", "Trợ lý: "))
+        ]
+        self.assertEqual(len(history_lines), 6)
+
+    def test_history_is_scoped_to_the_current_thread(self):
+        first = self._create_thread(title="Phiên A")
+        self._ask(first, "Nội dung chỉ thuộc phiên A")
+        second = self._create_thread(title="Phiên B")
+
+        self._ask(second, "Câu hỏi phiên B")
+
+        prompt = self._last_prompt()
+        self.assertIn("Câu hỏi phiên B", prompt)
+        self.assertNotIn("Nội dung chỉ thuộc phiên A", prompt)
+        self.assertNotIn("LỊCH SỬ HỘI THOẠI", prompt)
+
+    def test_messages_endpoint_contract_ordering_and_count(self):
+        thread_id = self._create_thread()
+        for word in ("một", "hai", "ba"):
+            self._ask(thread_id, f"Câu hỏi {word}")
+
+        body = self._messages(thread_id)
+
+        self.assertEqual(body["thread_id"], thread_id)
+        self.assertEqual(body["count"], 6)
+        items = body["items"]
+        self.assertEqual([item["sender_role"] for item in items], ["user", "assistant"] * 3)
+        self.assertEqual(
+            [item["created_at"] for item in items], sorted(i["created_at"] for i in items)
+        )
+        for item in items:
+            self.assertTrue({"message_id", "sender_role", "content", "created_at"} <= set(item))
+        for item in items:
+            if item["sender_role"] != "assistant":
+                continue
+            self.assertEqual(item["generation_method"], "llm")
+            self.assertEqual(item["validation_status"], "passed")
+            self.assertEqual(item["citations"], ["ev-mt-1"])
+
+    def test_turn_persistence_keeps_both_sides_in_order(self):
+        thread_id = self._create_thread()
+        self._ask(thread_id, "Câu hỏi một")
+        self._ask(thread_id, "Câu hỏi hai")
+
+        items = self._messages(thread_id)["items"]
+
+        self.assertEqual(len(items), 4)
+        self.assertEqual(items[0]["content"], "Câu hỏi một")
+        self.assertEqual(items[1]["content"], "Trả lời số 1")
+        self.assertEqual(items[2]["content"], "Câu hỏi hai")
+        self.assertEqual(items[3]["content"], "Trả lời số 2")
+
+    def test_provider_failure_persists_a_safe_reply(self):
+        thread_id = self._create_thread()
+        failing = Mock(side_effect=OSError("provider unavailable"))
+        failing.model = "test-llm"
+
+        with patch("learnguard.api.configured_assistant_provider", return_value=failing):
+            message = self._ask(thread_id, "Câu hỏi khi LLM lỗi")
+
+        self.assertEqual(message["generation_method"], "rule_template")
+        self.assertEqual(message["validation_status"], "passed_fallback")
+        items = self._messages(thread_id)["items"]
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["sender_role"], "user")
+        self.assertEqual(items[1]["sender_role"], "assistant")
+
+    def test_blank_content_is_rejected_without_persisting(self):
+        thread_id = self._create_thread()
+
+        response = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.headers,
+            json={"content": "   "},
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self._messages(thread_id)["count"], 0)
+
+    def test_missing_content_field_is_rejected(self):
+        thread_id = self._create_thread()
+
+        response = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.headers,
+            json={},
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self._messages(thread_id)["count"], 0)
 
 
 if __name__ == "__main__":
