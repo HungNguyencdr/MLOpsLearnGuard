@@ -14,24 +14,38 @@
     "xgb": {"f1": 0.6757, "pr_auc": 0.7361, "roc_auc": 0.7651, "flagged_rate": 0.6240}
   },
   "latest_notebook_report": {
-    "source": "User-reported latest notebook run; not independently reproduced",
-    "benchmark": {
-      "lr": {"pr_auc": 0.661982, "roc_auc": 0.715818, "recall": 0.810405, "precision": 0.547549, "f1": 0.653537, "alert_rate": 0.650906, "threshold": 0.405816},
-      "rf": {"pr_auc": 0.691697, "roc_auc": 0.734474, "recall": 0.793353, "precision": 0.563250, "f1": 0.658787, "alert_rate": 0.619447, "threshold": 0.395000},
-      "xgb": {"pr_auc": 0.704109, "roc_auc": 0.743609, "recall": 0.860694, "precision": 0.540080, "f1": 0.663695, "alert_rate": 0.700858, "threshold": 0.347833},
-      "lgb": {"pr_auc": 0.704899, "roc_auc": 0.745590, "recall": 0.791474, "precision": 0.575376, "f1": 0.666342, "alert_rate": 0.604957, "threshold": 0.411109}
+    "source": "Saved outputs from scripts/ouladdataminer_latest.ipynb; not independently reproduced in workspace",
+    "benchmark_protocol": {
+      "train_presentation_year": 2013,
+      "test_presentation_year": 2014,
+      "train_rows": 11818,
+      "test_rows": 15735,
+      "threshold_selection": "F1 on a validation split from 2013 training data",
+      "validation_preprocessing_fit_before_split": true,
+      "scale_pos_weight_computed_before_validation_split": true
     },
+    "benchmark": {
+      "lr": {"pr_auc": 0.661982, "roc_auc": 0.715818, "recall": 0.767197, "precision": 0.564667, "f1": 0.650533, "alert_rate": 0.597521, "threshold": 0.436630},
+      "rf": {"pr_auc": 0.691697, "roc_auc": 0.734474, "recall": 0.890751, "precision": 0.514224, "f1": 0.652034, "alert_rate": 0.761805, "threshold": 0.330000},
+      "xgb": {"pr_auc": 0.704109, "roc_auc": 0.743609, "recall": 0.883526, "precision": 0.527387, "f1": 0.660509, "alert_rate": 0.736765, "threshold": 0.325694},
+      "lgb": {"pr_auc": 0.704899, "roc_auc": 0.745590, "recall": 0.872977, "precision": 0.533610, "f1": 0.662354, "alert_rate": 0.719479, "threshold": 0.339710}
+    },
+    "leakage_audit_threshold": 0.5,
+    "leakage_audit_models": ["lgb"],
     "leakage_audit": {
-      "random_row_split": {"pr_auc": 0.742324, "roc_auc": 0.778392, "recall": 0.673377, "precision": 0.676713, "f1": 0.675041},
-      "groupkfold_id_student": {"pr_auc": 0.734452, "roc_auc": 0.759416, "recall": 0.660377, "precision": 0.654472, "f1": 0.657411},
+      "random_row_split": {"pr_auc": 0.742223, "roc_auc": 0.779904, "recall": 0.674199, "precision": 0.670891, "f1": 0.672541},
+      "groupkfold_id_student_5fold_mean": {"pr_auc": 0.734885, "roc_auc": 0.766713, "recall": 0.660031, "precision": 0.658035, "f1": 0.658998},
       "temporal_2013_to_2014": {"pr_auc": 0.704899, "roc_auc": 0.745590, "recall": 0.672977, "precision": 0.626868, "f1": 0.649104}
     },
-    "lightgbm_confusion_matrix": {"labels": [0, 1], "matrix": [[4773, 4042], [1443, 5477]]},
+    "groupkfold_metric_models": ["lgb"],
+    "lightgbm_confusion_matrix": {"labels": [0, 1], "threshold": 0.339710, "matrix": [[3535, 5280], [879, 6041]]},
     "reported_joblib_artifact": {
-      "model": null,
-      "sha256": "f7335c822e2858219fd1541095448435eadb2fd225f16a555fde07bd3293cb15",
-      "filename": null,
-      "verified": false
+      "model": "lgb",
+      "sha256": "14b80a0d67017dac324816bb0835d5ddaa5415ca6a83a0af014bc2a3aeb6dba2",
+      "filename": "learnguard_lgbm_temporal_v1.joblib",
+      "available_in_workspace": false,
+      "verified": false,
+      "note": "Notebook output hash is recorded; packaged runtime .pkl checksums remain unchanged."
     }
   },
   "training_cutoff_verified": true,

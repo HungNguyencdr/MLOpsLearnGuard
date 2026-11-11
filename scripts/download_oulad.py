@@ -15,6 +15,7 @@ FILES = {
     "studentInfo.csv",
     "studentRegistration.csv",
     "studentVle.csv",
+    "vle.csv",
     "studentAssessment.csv",
     "assessments.csv",
     "courses.csv",

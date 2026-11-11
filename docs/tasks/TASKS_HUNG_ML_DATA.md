@@ -114,7 +114,17 @@ Việc chia ngẫu nhiên theo dòng (`row-wise split`) này gặp phải **2 r�
 
 ## Đầu ra Bàn giao Bắt buộc của Hùng (Deliverables)
 
-- [ ] File notebook `scripts/ouladdataminer.ipynb` bổ sung 2 cell thực nghiệm: `GroupKFold` theo `id_student` và `Temporal Split` theo học kỳ.
-- [ ] Bảng so sánh hiệu năng giữa Mô hình Baseline (Logistic Regression) với Random Forest, XGBoost và LightGBM.
-- [ ] Báo cáo phân tích mức độ ảnh hưởng của hiện tượng Student Identity Leakage và Temporal Leakage.
-- [ ] File `docs/model-card.md` và `docs/pretrained-models.md` được cập nhật thông số hoàn chỉnh.
+- [ ] Notebook `scripts/ouladdataminer.ipynb` chạy lại thành công trên dữ liệu OULAD, giữ đúng một dòng cho mỗi khóa student-module-presentation và tạo outputs có thể tái lập.
+- [ ] Bảng so sánh hiệu năng giữa Baseline (Logistic Regression), Random Forest, XGBoost và LightGBM được xác nhận trên dataset không bị nhân dòng.
+- [ ] Báo cáo phân tích mức độ ảnh hưởng của Student Identity Leakage và Temporal/Concept Drift dựa trên metrics đã xác thực.
+- [x] File `docs/model-card.md` và `docs/pretrained-models.md` được cập nhật thông số và phân biệt rõ kết quả notebook mới với artifact runtime.
+
+## Rà soát trạng thái (2026-11-11, sau Run All)
+
+- Notebook có code GroupKFold 5-fold, Temporal Split 2013→2014 và bảng so sánh bốn mô hình; tuy nhiên lần Run All tạo `df_final` 53.225 dòng trong khi cohort ban đầu có 27.553 khóa student-module-presentation.
+- Bước pivot/tổng hợp VLE tạo nhiều dòng trùng khóa, làm nhân đôi hàng khi ghép đặc trưng. Do đó các metrics random/group/temporal và artifact sinh ở lần chạy này không hợp lệ để nghiệm thu, dù tất cả cell đã chạy mà không phát sinh exception.
+- Nguyên nhân cần sửa ở bước reshape/aggregation VLE; thêm ràng buộc khóa duy nhất trước/sau mỗi phép merge để chặn lỗi tái diễn, rồi chạy lại và xác nhận `len(df_final) == len(df_cohort)` cùng khóa không trùng.
+- Notebook hiện chọn đường dẫn giữa Kaggle và `./data/raw`, đã có ghi chú về rủi ro thời gian của `assess_cma_avg_score`; cảnh báo này chưa loại bỏ hay xác minh được nguy cơ leakage.
+- `scripts/download_oulad.py` đã được cập nhật để trích xuất thêm `vle.csv`, file cần cho notebook.
+
+**Kết luận:** Chưa nghiệm thu ML-01/ML-02 hoặc bàn giao notebook vì benchmark hiện dựa trên dữ liệu bị nhân dòng. ML-03 đã cập nhật tài liệu, nhưng cần đối chiếu lại các số liệu notebook sau khi sửa aggregation và chạy lại thành công trước khi đánh dấu toàn bộ nhiệm vụ của Hùng là DONE.

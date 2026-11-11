@@ -3,6 +3,9 @@
 **Dự án:** LearnGuard — Student Success Early-Warning Assistant  
 **Mục tiêu:** Cung cấp thông số kỹ thuật (Hyperparameters), quy trình tiền xử lý, kết quả đánh giá thực nghiệm (Evaluation Metrics) và phân tích rủi ro phương pháp luận giữa mô hình Baseline (Logistic Regression), Random Forest, XGBoost và Champion (LightGBM).
 
+> [!NOTE]
+> Đây là bản tham khảo/đầu việc cũ. Các benchmark cũ bên dưới đã được thay thế; dùng [tài liệu benchmark hiện hành](../ML_MODELS_BENCHMARK_AND_SPECIFICATIONS.md) cho metric temporal 2013→2014, leakage audit và các giới hạn của lần chạy mới.
+
 ---
 
 ## 1. QUY TRÌNH TIỀN XỬ LÝ DỮ LIỆU (PREPROCESSING PIPELINE)

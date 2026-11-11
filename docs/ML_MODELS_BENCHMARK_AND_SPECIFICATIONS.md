@@ -17,7 +17,7 @@ Toàn bộ mô hình học máy trong LearnGuard được huấn luyện tại *
 
 - **Đặc trưng Số (Numerical - 27 đặc trưng):** `date_registration`, `studied_credits`, `num_of_prev_attempts`, 3 đặc trưng tổng hợp VLE (`total_clicks`, `active_days`, `distinct_resources`), 18 đặc trưng lượt click theo từng tài nguyên VLE (`homepage`, `oucontent`, `forumng`, v.v.), và 3 đặc trưng đánh giá bài tập: `assess_submitted_count`, `assess_avg_days_late`, `assess_cma_avg_score`.
 - **Đặc trưng Phân loại (Categorical - 6 đặc trưng):** `gender`, `region`, `highest_education`, `imd_band`, `age_band`, `disability`.
-- **Tránh rò rỉ dữ liệu:** `ColumnTransformer` chỉ được gọi `fit()` trên tập huấn luyện (`Train Set`), sau đó chỉ dùng `transform()` cho tập `Validation` và `Test`.
+- **Trạng thái validation:** Trong notebook mới, `ColumnTransformer` được fit trên toàn bộ train 2013 trước khi tách validation từ train đó. Test 2014 không tham gia fit, nhưng validation đã ảnh hưởng imputer/scaler/encoder; cần fit preprocessing riêng trên sub-train để validation độc lập.
 
 ---
 
@@ -38,28 +38,38 @@ Toàn bộ mô hình học máy trong LearnGuard được huấn luyện tại *
 
 ---
 
-## 3. KẾT QUẢ ĐO LƯỜNG CHỈ SỐ THỰC NGHIỆM TRÊN TẬP TEST (4,133 MẪU)
+## 3. KẾT QUẢ NOTEBOOK MỚI: TEMPORAL SPLIT 2013 → 2014
 
-*Nguồn trích xuất: `scripts/ouladdataminer.ipynb` (Tập Test độc lập gồm 2,308 mẫu nhãn 0 và 1,825 mẫu nhãn 1).*
+*Nguồn: output lưu trong `scripts/ouladdataminer_latest.ipynb`; train 11.818 mẫu năm 2013, test 15.735 mẫu năm 2014. Chưa tái chạy độc lập trong workspace. Threshold được chọn theo F1 trên validation tách từ train năm 2013; preprocessing hiện fit trước khi tách validation, xem giới hạn ở mục 1.*
 
-| Chỉ số Đánh giá (Metrics) | Logistic Regression (Baseline) | Random Forest | XGBoost | LightGBM (Champion) | Nhận xét So sánh |
-|---|:---:|:---:|:---:|:---:|---|
-| **Ngưỡng quyết định tối ưu (`Threshold`)** | **`0.4030`** | **`0.3650`** | **`0.3715`** | **`0.3811`** | Quét tối ưu theo $F_1$-score trên Validation Set. |
-| **PR-AUC (Độ chính xác - Thu hồi)** | `0.6806` | `0.7116` | `0.7361` | **`0.7367`** | LightGBM và XGBoost vượt trội hơn Baseline **+5.6%**. |
-| **ROC-AUC** | `0.7266` | `0.7530` | `0.7651` | **`0.7670`** | Các mô hình dạng cây phân tách lớp tốt hơn hẳn tuyến tính. |
-| **$F_1$-Score (Lớp Nguy cơ 1)** | `0.6481` | `0.6756` | `0.6757` | **`0.6803`** | LightGBM đạt F1 cao nhất, chênh lệch sát nút với XGBoost. |
-| **Recall (Tỷ lệ Bắt trúng Nguy cơ)** | `80.55%` | `78.96%` | **`81.53%`** | `81.04%` | **XGBoost bắt trúng sinh viên nguy cơ cao nhất (1,488 / 1,825 SV)**. |
-| **Precision (Độ chuẩn xác khi gán cờ)** | `54.22%` | **`59.03%`** | `57.70%` | `58.62%` | **Random Forest có độ chuẩn xác cao nhất (ít báo động giả nhất)**. |
-| **Flagged Rate (Tỷ lệ Sinh viên bị gắn cờ)** | `65.59%` | **`59.06%`** | `62.40%` | `61.05%` | Random Forest tối ưu tài nguyên cho Cố vấn học tập nhất. |
-| **Accuracy (Độ chính xác toàn thể)** | `61.38%` | **`66.51%`** | `65.45%` | `66.37%` | Random Forest đạt Accuracy tổng thể cao nhất. |
+| Metrics | Logistic Regression (Baseline) | Random Forest | XGBoost | LightGBM (Champion) |
+|---|:---:|:---:|:---:|:---:|
+| **Threshold** | `0.436630` | `0.330000` | `0.325694` | `0.339710` |
+| **PR-AUC** | `0.661982` | `0.691697` | `0.704109` | **`0.704899`** |
+| **ROC-AUC** | `0.715818` | `0.734474` | `0.743609` | **`0.745590`** |
+| **F1-Score** | `0.650533` | `0.652034` | `0.660509` | **`0.662354`** |
+| **Recall** | `0.767197` | **`0.890751`** | `0.883526` | `0.872977` |
+| **Precision** | **`0.564667`** | `0.514224` | `0.527387` | `0.533610` |
+| **Alert Rate** | `0.597521` | `0.761805` | `0.736765` | `0.719479` |
 
-### Ma trận Nhầm lẫn (Confusion Matrix Breakdown trên 4,133 sinh viên Test):
+LightGBM đạt PR-AUC/ROC-AUC/F1 cao nhất trong benchmark; XGBoost có recall cao nhất. Các mô hình cây tăng khả năng phân tách so với Logistic Regression nhưng precision thấp hơn và alert rate cao hơn ở các threshold đã chọn. Không có mô hình thắng trên mọi tiêu chí.
+
+LightGBM confusion matrix tại threshold `0.339710`, thứ tự nhãn `[0, 1]`:
 ```text
-1. LOGISTIC REGRESSION:  TN: 1,067 | FP: 1,241 | FN: 355 | TP: 1,470 (Báo động giả FP rất cao: 1,241 ca)
-2. RANDOM FOREST:        TN: 1,308 | FP: 1,000 | FN: 384 | TP: 1,441 (Giảm báo động giả tốt nhất)
-3. XGBOOST:              TN: 1,217 | FP: 1,091 | FN: 337 | TP: 1,488 (Bỏ sót rủi ro ít nhất: chỉ 337 ca FN)
-4. LIGHTGBM:             TN: 1,264 | FP: 1,044 | FN: 346 | TP: 1,479 (Cân bằng hài hòa giữa Precision & Recall)
+[[3535, 5280],
+ [ 879, 6041]]
 ```
+TN=3.535, FP=5.280, FN=879, TP=6.041.
+
+### Leakage audit (LightGBM, threshold cố định 0.5)
+
+| Splitting Strategy | PR-AUC | ROC-AUC | Recall | Precision | F1-Score |
+|---|---:|---:|---:|---:|---:|
+| Random Row Split | 0.742223 | 0.779904 | 0.674199 | 0.670891 | 0.672541 |
+| GroupKFold `id_student` (mean 5 folds) | 0.734885 | 0.766713 | 0.660031 | 0.658035 | 0.658998 |
+| Temporal Split 2013→2014 | 0.704899 | 0.745590 | 0.672977 | 0.626868 | 0.649104 |
+
+Audit hiện chỉ chạy LightGBM, chưa đáp ứng yêu cầu đo GroupKFold cho cả bốn mô hình. So sánh cũng chịu ảnh hưởng của khác biệt cohort/thời gian, không chỉ riêng leakage.
 
 ---
 
