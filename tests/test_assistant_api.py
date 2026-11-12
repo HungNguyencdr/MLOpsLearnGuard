@@ -1159,6 +1159,97 @@ class AssistantMultiTurnTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self._messages(thread_id)["count"], 0)
 
+    def test_new_thread_has_empty_history(self):
+        thread_id = self._create_thread()
+
+        body = self._messages(thread_id)
+
+        self.assertEqual(body, {"thread_id": thread_id, "items": [], "count": 0})
+
+    def test_reloading_messages_keeps_history_stable(self):
+        thread_id = self._create_thread()
+        self._ask(thread_id, "Câu hỏi một")
+
+        first = self._messages(thread_id)
+        second = self._messages(thread_id)
+
+        self.assertEqual(first, second)
+        self.assertEqual(second["count"], 2)
+        self.assertEqual(
+            [item["content"] for item in second["items"]],
+            ["Câu hỏi một", "Trả lời số 1"],
+        )
+
+    def test_switching_back_to_an_earlier_thread_keeps_its_own_history(self):
+        first = self._create_thread(title="Phiên A")
+        self._ask(first, "Câu hỏi A1")
+        second = self._create_thread(title="Phiên B")
+        self._ask(second, "Câu hỏi B1")
+
+        self._ask(first, "Câu hỏi A2")
+
+        prompt = self._last_prompt()
+        self.assertIn("Cố vấn: Câu hỏi A1", prompt)
+        self.assertIn("Trợ lý: Trả lời số 1", prompt)
+        self.assertIn("Câu hỏi A2", prompt)
+        self.assertNotIn("Câu hỏi B1", prompt)
+        self.assertNotIn("Trả lời số 2", prompt)
+
+    def test_history_is_handed_to_the_prompt_engine_when_it_accepts_it(self):
+        thread_id = self._create_thread()
+        self._ask(thread_id, "Câu hỏi một")
+        received: dict = {}
+
+        def engine(context, user_query, provider=None, chat_history=None):
+            received["history"] = chat_history
+            received["query"] = user_query
+            received["provider"] = provider
+            return {
+                "content": "Trả lời từ engine",
+                "citations": ["ev-mt-1"],
+                "generation_method": "llm",
+                "validation_status": "passed",
+            }
+
+        with patch("learnguard.assistant_context.execute_assistant_turn", engine):
+            message = self._ask(thread_id, "Câu hỏi hai")
+
+        self.assertEqual(message["content"], "Trả lời từ engine")
+        self.assertEqual(received["query"], "Câu hỏi hai")
+        self.assertEqual(
+            received["history"],
+            [
+                {"role": "user", "content": "Câu hỏi một"},
+                {"role": "assistant", "content": "Trả lời số 1"},
+            ],
+        )
+
+    def test_generation_failure_leaves_no_pending_message(self):
+        thread_id = self._create_thread()
+        failing = Mock(side_effect=OSError("provider unavailable"))
+        failing.model = "test-llm"
+
+        with patch("learnguard.api.configured_assistant_provider", return_value=failing):
+            self._ask(thread_id, "Câu hỏi khi LLM lỗi")
+
+        with connect(self.db_path) as db:
+            pending = db.execute(
+                "SELECT COUNT(*) FROM assistant_messages "
+                "WHERE thread_id=? AND validation_status='pending'",
+                (thread_id,),
+            ).fetchone()[0]
+            statuses = [
+                row["validation_status"]
+                for row in db.execute(
+                    "SELECT validation_status FROM assistant_messages "
+                    "WHERE thread_id=? AND sender_role='assistant'",
+                    (thread_id,),
+                ).fetchall()
+            ]
+
+        self.assertEqual(pending, 0)
+        self.assertEqual(statuses, ["passed_fallback"])
+
 
 if __name__ == "__main__":
     unittest.main()

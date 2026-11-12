@@ -20,6 +20,7 @@ from unittest.mock import patch
 # Ensure worktree's src is used even if an editable install exists in site-packages
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from learnguard import api as api_module
 from learnguard import db as db_module
 from learnguard.api import create_app
 from learnguard.contracts import (
@@ -251,6 +252,52 @@ class AssistantTransactionTests(unittest.TestCase):
         self.assertEqual(items[1]["content"], "Phản hồi kiểm thử transaction")
         self.assertEqual(items[1]["validation_status"], "passed")
 
+    def test_message_insert_failure_in_phase_a_writes_nothing(self):
+        thread_id = self._create_thread()
+
+        with patch(
+            "learnguard.api.insert_assistant_message",
+            side_effect=sqlite3.OperationalError("insert down"),
+        ):
+            response = self._ask(thread_id)
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(self._messages(thread_id), [])
+        self.assertNotIn("assistant_query", self._audit_actions())
+
+    def test_missing_reply_placeholder_in_phase_b_keeps_no_partial_assistant_row(self):
+        thread_id = self._create_thread()
+        original = api_module.insert_assistant_message
+
+        def insert_without_placeholder(db, **kwargs):
+            if kwargs.get("sender_role") == "assistant":
+                # Simulate a lost reservation: the row the phase B update expects is gone.
+                return {
+                    "message_id": kwargs["message_id"],
+                    "thread_id": kwargs["thread_id"],
+                    "sender_role": "assistant",
+                    "content": "",
+                    "citations": [],
+                    "generation_method": None,
+                    "provider_model": None,
+                    "latency_ms": None,
+                    "validation_status": "pending",
+                    "created_at": db_module.utc_now(),
+                }
+            return original(db, **kwargs)
+
+        with patch(
+            "learnguard.api.insert_assistant_message", side_effect=insert_without_placeholder
+        ):
+            response = self._ask(thread_id)
+
+        self.assertEqual(response.status_code, 503)
+        items = self._messages(thread_id)
+        self.assertEqual([item["sender_role"] for item in items], ["user"])
+        actions = self._audit_actions()
+        self.assertIn("assistant_query", actions)
+        self.assertNotIn("assistant_response", actions)
+
 
 class AdvisorWriteTransactionTests(unittest.TestCase):
     """Review and case-decision writes roll back with their audit event."""
@@ -368,6 +415,60 @@ class AdvisorWriteTransactionTests(unittest.TestCase):
             self._scalar("SELECT COUNT(*) FROM case_decisions WHERE prediction_id='pred-rv-1'"),
             0,
         )
+
+    def test_audit_failure_rolls_back_every_review_decision(self):
+        payloads = {
+            "approve": {"decision": "approve", "reason": "Đồng ý"},
+            "edit": {"decision": "edit", "reason": "Sửa câu chữ", "edited_text": "Bản đã sửa"},
+            "reject": {"decision": "reject", "reason": "Không phù hợp"},
+        }
+        with patch("learnguard.api.audit", side_effect=sqlite3.OperationalError("audit down")):
+            for name, extra in payloads.items():
+                with self.subTest(decision=name):
+                    response = self.client.post(
+                        f"/api/v1/advisor-briefs/{self.brief_id}/reviews",
+                        headers=self.headers,
+                        json={"base_version": 1, **extra},
+                    )
+                    self.assertEqual(response.status_code, 503)
+                    self.assertEqual(
+                        self._scalar(
+                            "SELECT COUNT(*) FROM advisor_reviews WHERE brief_id=?",
+                            (self.brief_id,),
+                        ),
+                        0,
+                    )
+                    self.assertEqual(
+                        self._scalar(
+                            "SELECT version FROM advisor_briefs WHERE brief_id=?",
+                            (self.brief_id,),
+                        ),
+                        1,
+                    )
+
+    def test_case_decision_writes_complete_audit_metadata(self):
+        response = self.client.post(
+            "/api/v1/risk-predictions/pred-rv-1/case-decisions",
+            headers=self.headers,
+            json={"disposition": "monitor", "reason": "Theo dõi thêm"},
+        )
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+
+        with connect(self.db_path) as db:
+            row = db.execute(
+                "SELECT actor_id, actor_role, action, entity_type, entity_id, request_id, timestamp "
+                "FROM audit_events WHERE action='case.decided'"
+            ).fetchone()
+        self.assertEqual(row["entity_id"], "pred-rv-1")
+        for key in (
+            "actor_id",
+            "actor_role",
+            "entity_type",
+            "entity_id",
+            "request_id",
+            "timestamp",
+        ):
+            self.assertTrue(row[key], f"case.decided missing {key}")
 
 
 if __name__ == "__main__":

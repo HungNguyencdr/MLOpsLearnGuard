@@ -156,7 +156,11 @@ class AuditImmutabilityTests(unittest.TestCase):
 
     def test_runtime_role_can_append_but_cannot_bypass_protection(self):
         if not self.role_ready:
-            self.skipTest("cannot create a dedicated runtime role on this server")
+            message = "cannot create a dedicated runtime role on this server"
+            if IN_CI:
+                # CI runs PostgreSQL as a superuser: losing this ability is a real failure.
+                self.fail(message)
+            self.skipTest(message)
 
         with self.engine.begin() as conn:
             conn.execute(text(f"SET LOCAL ROLE {RUNTIME_ROLE}"))
@@ -195,6 +199,25 @@ class AuditImmutabilityTests(unittest.TestCase):
             )
             raise RuntimeError("simulated failure after the audit write")
         self.assertEqual(self._count(probe), 0)
+
+    def test_immutability_migration_is_rerunnable(self):
+        from alembic import command
+        from alembic.config import Config
+
+        config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+        command.downgrade(config, "0002_dataset_traceability")
+        command.upgrade(config, "head")
+
+        probe = self._insert("audit.migration_rerun")
+        with self.assertRaises(Exception) as ctx, self.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE audit_events SET action='hacked' WHERE event_id=:id"), {"id": probe}
+            )
+        self.assertIn("audit is append only", str(ctx.exception))
+        with self.assertRaises(Exception) as ctx, self.engine.begin() as conn:
+            conn.execute(text("TRUNCATE audit_events"))
+        self.assertIn("audit is append only", str(ctx.exception))
+        self.assertEqual(self._count(probe), 1)
 
 
 if __name__ == "__main__":

@@ -1,50 +1,90 @@
-# Contract tích hợp LLM — Assistant orchestration (BE-04)
+# Contract tích hợp LLM — Assistant orchestration
 
-Tài liệu bàn giao giữa **Backend (Công Anh)** và **Prompt Engine / LLM adapter (Đạt)**.
-Mục tiêu: thống nhất cách backend truyền lịch sử hội thoại mà **không** thay đổi system prompt,
-citation validator hay AI guardrails hiện có.
+Tài liệu bàn giao giữa **Backend** và **Prompt Engine / LLM adapter (Đạt)**.
+Mọi mô tả dưới đây phản ánh code hiện tại trong `src/learnguard/assistant_context.py`,
+`src/learnguard/advisor.py`, `src/learnguard/api.py`; không có hành vi "dự kiến tương lai"
+nào được viết như đã triển khai.
 
 ## 1. Phân định trách nhiệm
 
 | Thành phần | Chủ sở hữu | Trách nhiệm |
 |---|---|---|
-| `assistant_threads`, `assistant_messages` | Backend | Lưu thread/message, thứ tự thời gian, audit, phân quyền theo thread |
-| `api._chat_history()` | Backend | Chọn ≤6 message đã lưu của **đúng thread**, ASC, loại message hiện tại |
-| `api._generate_assistant_reply()` | Backend | Chọn prediction theo 3 khóa, gọi orchestration, ánh xạ kết quả sang response |
+| `assistant_threads`, `assistant_messages` | Backend | Lưu thread/message, thứ tự, audit, phân quyền theo thread |
+| `api._chat_history()` | Backend | Chọn ≤ 6 message đã lưu của đúng thread, ASC, loại message hiện tại và reply `pending` |
+| `api._generate_assistant_reply()` | Backend | Chọn prediction theo 3 khóa, gọi orchestration, map kết quả sang response |
+| `api._execute_assistant_turn()` | Backend | Chọn đường truyền history (native nếu Prompt Engine hỗ trợ, ngược lại bọc provider) |
 | `assistant_context.build_student_assistant_context()` | Prompt Engine | Dựng context có cấu trúc (evidence, cohort, limitations) |
-| `assistant_context.build_assistant_system_prompt()` | Prompt Engine | System prompt và guardrails |
-| `assistant_context.build_assistant_user_prompt()` | Prompt Engine | Định dạng user prompt từ context + câu hỏi |
+| `assistant_context.build_assistant_system_prompt()` | Prompt Engine | System prompt + guardrails |
+| `assistant_context.build_assistant_user_prompt()` | Prompt Engine | User prompt từ context + câu hỏi |
 | `assistant_context.execute_assistant_turn()` | Prompt Engine | Gọi provider, validate citation/unsafe terms, fallback |
-| `advisor.configured_assistant_provider()` | LLM adapter | Trả callable `(system_prompt, user_prompt) -> text` |
+| `assistant_context.validate_assistant_response()` | Prompt Engine | Kiểm tra hallucinated evidence + unsafe terms |
+| `advisor.configured_assistant_provider()` | LLM adapter | Trả callable `(system_prompt, user_prompt) -> str` |
+| `advisor.configured_assistant_stream_provider()` | LLM adapter | Trả callable `(system_prompt, user_prompt) -> Iterator[str]`, hoặc `None` |
 
-Backend **không** sửa system prompt, danh sách `UNSAFE_TERMS`, `EVIDENCE_TAG_PATTERN`,
-`generate_assistant_fallback()` hay bất kỳ logic validate nào.
+Backend **không** sửa `SYSTEM_PROMPT`, `UNSAFE_TERMS`, `EVIDENCE_TAG_PATTERN`,
+`ALLOWED_SUPPORT_OPTIONS`, `validate_assistant_response()` hay
+`generate_assistant_fallback()`.
 
-## 2. Interface hiện tại (không đổi)
+## 2. `execute_assistant_turn` — signature hiện tại
 
 ```python
-# assistant_context.execute_assistant_turn — nguyên trạng
 def execute_assistant_turn(
     context: dict[str, Any],
     user_query: str,
     provider: Callable[[str, str], str] | None = None,
-) -> dict[str, Any]: ...
-
-# advisor.configured_assistant_provider — nguyên trạng
-def configured_assistant_provider() -> Callable[[str, str], str] | None: ...
+) -> dict[str, Any]:
 ```
 
-## 3. Cách backend truyền history (đã triển khai)
+Trả `dict` với một trong hai `status`:
 
-Vì `execute_assistant_turn()` chưa có tham số `chat_history`, backend bọc provider tại
-`api._provider_with_history()`:
+| `status` | Khóa kèm theo | Ý nghĩa |
+|---|---|---|
+| `ASSISTANT_READY` | `content`, `citations`, `generation_method="llm"`, `validation_status="passed"` | Provider trả nội dung hợp lệ, không có evidence tag lạ, không có unsafe term |
+| `ASSISTANT_FALLBACK` | `content`, `citations`, `generation_method="rule_template"`, `validation_status="passed_fallback"` | Provider `None`, lỗi, unsafe term, hoặc hallucinated evidence |
 
-```python
-def grounded(system_prompt: str, user_prompt: str) -> str:
-    return provider(system_prompt, prefix + user_prompt)
+Backend đọc `content`, `citations`, `generation_method`, `validation_status`.
+`status` không được đưa vào response HTTP (giữ nội bộ).
+
+Hành vi bên trong (không thay đổi bởi backend):
+
+1. Nếu `provider is None` → `generate_assistant_fallback()`.
+2. Gọi `provider(system_prompt, user_prompt)` với system prompt và user prompt do Prompt Engine dựng.
+3. Quét `UNSAFE_TERMS` trong văn bản (lowercase).
+4. Quét `EVIDENCE_TAG_PATTERN` để tìm `[evidence:...]` không nằm trong `valid_evidence` → fallback.
+5. Chuẩn hoá citations và loại mọi token `[evidence:...]` khỏi `content`.
+6. Bắt `ValueError/KeyError/TypeError/TimeoutError/OSError/RuntimeError/IndexError` → fallback.
+
+## 3. `chat_history` — format, giới hạn, cách truyền
+
+### 3.1 Format
+
+```json
+[
+  {"role": "user", "content": "Vì sao sinh viên này rủi ro cao?"},
+  {"role": "assistant", "content": "Điểm rủi ro ước lượng 77.0%…"}
+]
 ```
 
-Trong đó `prefix` là block do backend dựng:
+Quy tắc bất biến (backend bảo đảm, có test):
+
+1. Chỉ chứa message **đã lưu** trong `assistant_messages` của đúng `thread_id`.
+2. Mỗi phần tử chỉ có đúng hai khóa `role`, `content`; `role` lấy 1:1 từ `sender_role`
+   (`user`/`assistant`).
+3. Sắp xếp `created_at` ASC (cũ → mới); lấy **6 phần tử cuối** (`ASSISTANT_HISTORY_LIMIT = 6`).
+4. Không chứa message hiện tại (loại theo `message_id`).
+5. Không chứa reply `validation_status="pending"` (chưa có nội dung để replay).
+6. Bỏ message có `content` rỗng/sau `strip()`.
+7. Không bao giờ chứa message của thread khác hoặc actor khác.
+
+### 3.2 Cách truyền (đã triển khai)
+
+`execute_assistant_turn()` **chưa** có tham số `chat_history`. Backend chọn đường truyền tại
+`api._execute_assistant_turn()`:
+
+- Nếu signature của Prompt Engine có tham số `chat_history` → truyền native:
+  `execute_assistant_turn(context, user_query, provider, chat_history=history)`.
+- Ngược lại → bọc provider tại `api._provider_with_history()` và chèn block lịch sử
+  **trước** user prompt:
 
 ```text
 === LỊCH SỬ HỘI THOẠI (cũ → mới, tối đa 6 tin nhắn) ===
@@ -52,90 +92,162 @@ Cố vấn: <nội dung message user>
 Trợ lý: <nội dung message assistant>
 === HẾT LỊCH SỬ ===
 
+<user prompt của Prompt Engine>
 ```
 
-Sau đó `execute_assistant_turn(ctx, user_query, grounded_provider)` chạy **nguyên vẹn**:
-system prompt, user prompt của Prompt Engine, validate citation/unsafe terms, fallback.
+Hệ quả: ở đường wrapper, history không nằm trong `context`, không ảnh hưởng `valid_evidence`,
+và system prompt/guardrails của Prompt Engine giữ nguyên. Đường native chỉ kích hoạt khi
+Đạt thêm tham số (xem §11, mục O1).
 
-Hệ quả cần biết: history nằm **trước** user prompt của Prompt Engine, không nằm trong
-`context` và không ảnh hưởng tới `valid_evidence`.
+## 4. Student context input
 
-## 4. Cấu trúc `chat_history`
-
-```json
-[
-  {"role": "user", "content": "Vì sao sinh viên có rủi ro cao?"},
-  {"role": "assistant", "content": "Điểm rủi ro ước lượng 77.0%..."}
-]
+```python
+def build_student_assistant_context(
+    prediction: dict[str, Any],
+    cohort_stats: dict[str, Any] | None = None,
+    case_history: dict[str, Any] | None = None,
+) -> dict[str, Any]:
 ```
 
-Quy tắc bất biến:
+`prediction` là payload `RiskPrediction` backend đọc từ DB. Hàm raise `ValueError` nếu
+`status != "READY"` hoặc `risk_score is None` — backend không gọi LLM khi đó.
 
-1. Chỉ chứa message **đã lưu** trong `assistant_messages` của đúng `thread_id`.
-2. Sắp xếp `created_at` ASC (cũ → mới).
-3. Tối đa **6** phần tử (`ASSISTANT_HISTORY_LIMIT`), lấy 6 message gần nhất.
-4. **Không** chứa message hiện tại (đã persist trước orchestration nhưng bị loại theo `message_id`).
-5. `role` ánh xạ 1:1 từ `assistant_messages.sender_role`: `"user"` → `"user"`, `"assistant"` → `"assistant"`.
-6. Không có history của thread khác; quyền truy cập thread do BE-01 bảo đảm.
+Đầu ra:
 
-## 5. Hành vi khi thiếu prediction
+| Khóa | Nội dung |
+|---|---|
+| `student_id`, `module`, `presentation` | Lấy từ `student_key` (dict hoặc object) hoặc các khóa phẳng |
+| `cutoff_day` | Mặc định `27` |
+| `risk_score`, `threshold` | `threshold` mặc định `0.4004` nếu thiếu |
+| `model_version` | Mặc định `lightgbm-v1` nếu thiếu |
+| `valid_evidence` | `{evidence_id: {feature, observed_value, shap_value, direction}}`, `direction` = `Tăng rủi ro`/`Giảm rủi ro` theo dấu SHAP |
+| `cohort_stats`, `case_history` | Do caller truyền; backend hiện truyền `{}` |
+| `allowed_support_options` | `ALLOWED_SUPPORT_OPTIONS` của Prompt Engine |
+| `limitations` | Từ prediction, mặc định `UNCERTAINTY_STATEMENT` |
 
-Nếu thread có `student_id` nhưng không có prediction `READY` khớp đủ
-`(id_student, code_module, code_presentation)`:
+Backend chỉ truyền `prediction`; `cohort_stats`/`case_history` chưa được dùng trong luồng hiện tại.
 
-- Backend **không** gọi `build_student_assistant_context()` và **không** gọi LLM.
-- Trả template cố định: `Hiện chưa tìm thấy hồ sơ dự báo rủi ro cho sinh viên <id> tại mốc Ngày 27.`
-- Kết quả ghi vào message: `generation_method="rule_template"`, `validation_status="no_prediction"`, `citations=[]`.
-- Không có SHAP/risk score của sinh viên khác trong mọi trường hợp.
+## 5. Prediction identity requirements
 
-Nếu thread chưa có `student_id`, backend trả hướng dẫn chọn sinh viên (có thể qua LLM với
-system prompt tối giản, không kèm dữ liệu dự báo).
+Backend chọn prediction bằng `_student_prediction()` trước khi gọi bất kỳ LLM nào:
 
-## 6. Xử lý lỗi
+1. `payload_json.student_key.id_student == student_id` (so khớp chuỗi).
+2. `status == "READY"` trong SQL; sau đó kiểm lại `risk_score is not None` trong Python.
+3. Nếu thread có `module_code` → `code_module` phải khớp; nếu có `presentation_code` →
+   `code_presentation` phải khớp.
+4. Nhiều bản ghi khớp → chọn run mới nhất (`prediction_runs.created_at`, tie-break
+   `prediction_id`).
+5. Không khớp đủ → trả `None`; backend **không** gọi LLM và trả template
+   `no_prediction`, `citations=[]`. Không bao giờ dùng prediction của sinh viên khác.
+
+## 6. Citation format
+
+- Định dạng tag trong văn bản model: `[evidence:<evidence_id>]`.
+- `evidence_id` hợp lệ = khóa của `context["valid_evidence"]`, sinh từ
+  `risk_factors[].evidence_id` của chính prediction đó.
+- Tag không hợp lệ → hallucination → `generate_assistant_fallback()`.
+- `citations` trong kết quả non-streaming: danh sách id model đã cite (sort) nếu có tag;
+  nếu model không cite tag nào → một tập con 3 evidence id hợp lệ (tập con này không bảo đảm
+  thứ tự trước khi sort, nên không phải lúc nào cũng là 3 id "đầu tiên" theo alphabet).
+- Backend xoá mọi tag `[evidence:...]` khỏi `content` trước khi trả/lưu.
+- Streaming: backend **không** yêu cầu model cite; sau khi stream xong, `citations` =
+  3 evidence id hợp lệ đầu tiên (sort) — xem §8.
+
+## 7. Guardrail execution boundaries
+
+| Bước | Chạy ở đâu | Ghi chú |
+|---|---|---|
+| System prompt + `UNSAFE_TERMS` + `EVIDENCE_TAG_PATTERN` | Prompt Engine | Backend không sửa |
+| Phát hiện unsafe term / hallucinated evidence | `execute_assistant_turn` (non-stream) | Vi phạm → fallback rule-template |
+| Kiểm tra sau stream | `api._stream_validation_status()` → `assistant_context.validate_assistant_response()` | Chỉ chạy **sau khi** toàn bộ nội dung đã gửi client |
+| Fallback rule-template | `generate_assistant_fallback()` | Nội dung an toàn, `generation_method="rule_template"` |
+
+Giới hạn đã biết của streaming: guardrail không thể chặn nội dung trước khi tới client. Khi
+phát hiện vi phạm, backend **không** sửa nội dung model; nó lưu
+`validation_status="failed_validation"` và gửi event `error` để frontend/cố vấn xử lý.
+Đây là giới hạn cố hữu của true streaming, đã được team chấp nhận.
+
+## 8. Generation method và validation status
+
+| Trường | Giá trị | Ý nghĩa |
+|---|---|---|
+| `generation_method` | `llm` | Nội dung do provider sinh và vượt guardrail |
+| | `rule_template` | Fallback của Prompt Engine, hoặc câu trả lời an toàn của backend khi orchestration lỗi |
+| `validation_status` | `passed` | LLM non-stream hợp lệ, hoặc stream không vi phạm |
+| | `passed_fallback` | Fallback rule-template |
+| | `no_prediction` | Không có prediction khớp identity; không gọi LLM |
+| | `failed_validation` | Stream vi phạm guardrail (đã gửi client) |
+| | `interrupted` | Client ngắt kết nối giữa stream |
+| | `generation_failed` | Lỗi ngoài dự kiến khi orchestration; đã lưu câu trả lời an toàn |
+| | `pending` | Reply đang tạo, hoặc phase B thất bại (xem §9) |
+
+## 9. Xử lý lỗi
 
 | Tình huống | Hành vi |
 |---|---|
-| Provider ném `OSError`/`TimeoutError`/lỗi HTTP | `execute_assistant_turn` bắt và trả `generate_assistant_fallback()`; message lưu với `generation_method="rule_template"`, `validation_status="passed_fallback"` |
-| Provider trả văn bản chứa `UNSAFE_TERMS` | Fallback rule-template (guardrails của Prompt Engine), không lưu nội dung vi phạm |
-| Provider trả `[evidence:<id>]` không tồn tại | Fallback rule-template (hallucination guard) |
-| Thiếu `content`/rỗng | `422 invalid_request`, không ghi message, không gọi LLM |
-| Thread không tồn tại | `404 not_found` (GET) — POST tự tạo thread mới với `actor_id` của caller |
-| Thread không thuộc actor | `403 forbidden` trước khi ghi bất cứ thứ gì |
-| Lỗi DB ở phase ghi thứ hai | `503 database_unavailable`; phase A đã commit nên thread giữ nguyên cặp hỏi–đáp với reply `pending`, không có ghi dở dang |
-| Lỗi ngoài dự kiến trong orchestration | Backend bắt, lưu câu trả lời an toàn với `generation_method="rule_template"`, `validation_status="generation_failed"` (không lộ stack trace) |
+| Provider `None` (chưa cấu hình) | `ASSISTANT_FALLBACK`, `rule_template`, `passed_fallback` |
+| Provider raise `OSError`/`TimeoutError`/`requests` error | `execute_assistant_turn` bắt → fallback `passed_fallback` |
+| Provider trả unsafe term | Fallback rule-template; nội dung vi phạm không được lưu |
+| Provider trả `[evidence:...]` không tồn tại | Fallback rule-template |
+| `content` thiếu/rỗng | `422 invalid_request`; không ghi message, không gọi LLM |
+| Thread không tồn tại (GET) | `404 not_found` |
+| Thread thuộc actor khác | `403 forbidden`, trước mọi side effect |
+| Lỗi DB ở phase B | `503 database_unavailable`; phase A đã commit nên còn cặp hỏi–đáp với reply `pending` |
+| Exception ngoài dự kiến khi orchestration | Backend bắt, lưu câu trả lời an toàn (`generation_failed`), không trả 500 |
+| Stream: provider lỗi giữa chừng | Lưu phần đã nhận (hoặc câu an toàn nếu chưa có gì), `generation_failed`, gửi `error` + `done(status="failed")` |
 
-## 7. Điểm cần phối hợp (open items với Đạt)
+Streaming adapter (`advisor.py`) phân loại lỗi brief như sau (dùng cho `generate_brief`):
+`provider_timeout` (TimeoutError/requests.Timeout), `provider_request_error`
+(requests.RequestException), `provider_invalid_output` (ValueError/KeyError/TypeError/
+JSONDecodeError), `provider_unavailable` (OSError). Các nhãn này **không** xuất hiện trong
+`validation_status` của assistant; chúng nằm trong `advisor_briefs.validation_status`.
 
-1. **Đề xuất tham số native** (chưa áp dụng, cần Đạt review):
+## 10. Timeout và cancellation
 
-```python
-def execute_assistant_turn(
-    context: dict[str, Any],
-    user_query: str,
-    provider: Callable[[str, str], str] | None = None,
-    chat_history: list[dict[str, str]] | None = None,
-) -> dict[str, Any]: ...
-```
+- HTTP call tới provider dùng timeout mặc định **30 giây** cho mỗi request
+  (`advisor.py`: `timeout: int = 30` ở các helper non-stream và stream). Không có retry tự động.
+- Không có transaction/connection/row lock nào mở trong lúc chờ provider (phase A commit trước).
+- Client ngắt stream → `GeneratorExit`: backend gọi `close()` trên generator provider (nếu có),
+  lưu reply với `validation_status="interrupted"` khi đã có nội dung, rồi re-raise.
+  Nếu chưa có token nào, không có row nội dung nào được ghi (reply giữ `pending`).
+- Server không chủ động huỷ request provider đang chạy ngoài việc đóng generator ở trên.
+- Adapter trả `None` → backend coi là "không hỗ trợ stream" và gửi đúng một chunk thật,
+  không cắt nhỏ câu trả lời hoàn chỉnh.
 
-Khi đó backend sẽ bỏ wrapper và truyền `chat_history` trực tiếp; Prompt Engine tự quyết định
-cách render history (vị trí, định dạng, giới hạn token) — vẫn giữ nguyên guardrails và validator.
+## 11. Open items (trạng thái thật)
 
-2. **Giới hạn token**: 6 message có thể dài; đề xuất Prompt Engine cắt theo ký tự/token thay vì
-   backend cắt cứng, hoặc backend thêm trần ký tự (ví dụ 4.000 ký tự/thread) nếu Đạt đồng ý.
-3. **Provider streaming**: backend đã thêm `configured_assistant_stream_provider()` trả về
-   `(system, user) -> Iterator[str]` (OpenAI/Open-source: `stream: true`; Gemini:
-   `:streamGenerateContent?alt=sse`; Claude: SSE `content_block_delta`). Hàm
-   `execute_assistant_turn(context, query, provider)` vẫn giữ nguyên và tiếp tục dùng cho
-   non-streaming. Docstring của hàm provider hiện là `-> str`; nếu Đạt muốn chuẩn hoá, có thể mở
-   rộng type thành `str | Iterator[str]` mà không đổi hành vi.
-   Giới hạn của streaming: guardrails `validate_assistant_response` chỉ chạy sau khi stream xong,
-   nên nội dung vi phạm đã tới client; backend đánh dấu `validation_status="failed_validation"`
-   và gửi event `error` để frontend xử lý, không tự sửa nội dung model.
-4. **Vai trò**: xác nhận dùng `"user"` cho cố vấn (không dùng `"advisor"`) để tương thích
-   OpenAI/Gemini/Anthropic role conventions.
+| # | Item | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| O1 | Thêm `chat_history: list[dict[str,str]] \| None = None` vào `execute_assistant_turn` | **OPEN** — backend đã sẵn sàng tự nhận, nhưng signature hiện tại chưa có tham số | `api._execute_assistant_turn()` dò `inspect.signature`; test `test_history_is_handed_to_the_prompt_engine_when_it_accepts_it` chứng minh đường native hoạt động khi có tham số |
+| O2 | Chính sách cắt token cho 6 message | **OPEN** — backend cắt theo số message, chưa có trần ký tự/token | `api._chat_history()` dùng `history[-6:]` |
+| O3 | Docstring/type của provider mở rộng thành `str \| Iterator[str]` | **OPEN** — streaming đã chạy qua `configured_assistant_stream_provider()` với callable riêng; docstring provider vẫn `-> str` | `advisor.py` kiểu `Callable[[str, str], str]` |
+| O4 | Xác nhận role `"user"` cho cố vấn (không dùng `"advisor"`) | **RESOLVED trong implementation**, cần Đạt ack | `api._chat_history()` map 1:1 `sender_role`; test `test_second_turn_includes_first_turn_once` |
+| O5 | Cơ chế retry/recovery cho reply `pending` sau phase B thất bại | **OPEN** — hiện chỉ có thể retry bằng request mới; chưa có endpoint/job | `docs/api-contracts.md` §11; test `test_audit_failure_in_phase_b_keeps_the_turn_without_a_partial_reply` |
+| O6 | Guardrail cho streaming (chặn trước khi tới client) | **OPEN, giới hạn cố hữu** — đã thống nhất đánh dấu `failed_validation` + event `error` | `api._stream_validation_status()` |
 
-## 8. Kiểm thử hiện có
+Không có item nào ở trên được đánh dấu hoàn thành khi code chưa có.
 
-`tests/test_assistant_api.py::AssistantMultiTurnTests` xác minh: lượt 1 không có history, lượt 2 có
-đúng lượt 1 một lần, giới hạn 6 message, history không vượt thread, thứ tự ASC, `count` chính xác,
-provider lỗi vẫn lưu fallback an toàn, `content` rỗng bị từ chối mà không ghi dữ liệu.
+## 12. Checklist review — Đạt (Prompt Engine / LLM adapter)
+
+- [ ] Xác nhận `execute_assistant_turn` giữ signature `(context, user_query, provider)`; nếu
+      thêm `chat_history` thì dùng keyword-only hoặc tham số thứ 4 như §11 O1.
+- [ ] Xác nhận `chat_history` được render đúng thứ tự cũ → mới khi dùng đường native.
+- [ ] Xác nhận role `"user"`/`"assistant"` là đúng cho mọi provider.
+- [ ] Xác nhận `valid_evidence` keys trùng `risk_factors[].evidence_id`.
+- [ ] Xác nhận `[evidence:<id>]` là định dạng tag duy nhất được chấp nhận.
+- [ ] Xác nhận `ASSISTANT_READY`/`ASSISTANT_FALLBACK` và các khóa `content`, `citations`,
+      `generation_method`, `validation_status` là contract ổn định.
+- [ ] Xác nhận hành vi fallback khi provider `None`, unsafe term, hallucinated evidence.
+- [ ] Xác nhận `configured_assistant_stream_provider()` trả `None` khi không có stream thật.
+- [ ] Chốt chính sách token (O2) và retry `pending` (O5).
+
+## 13. Checklist review — Backend (implementation khớp docs)
+
+- [ ] `tests.test_assistant_api` + `tests.test_assistant_streaming` +
+      `tests.test_assistant_transactions` pass.
+- [ ] Chạy full suite với PostgreSQL tạm để bao gồm integration tests.
+- [ ] Mọi thay đổi `validation_status` mới được cập nhật §8 và `docs/api-contracts.md` §9.
+- [ ] Mọi thay đổi kiểu dữ liệu `citations` được cập nhật §6.
+- [ ] Không có đoạn code nào sửa `SYSTEM_PROMPT`, `UNSAFE_TERMS`, `EVIDENCE_TAG_PATTERN`,
+      `generate_assistant_fallback`, `validate_assistant_response`.
+- [ ] Không có transaction mở trong lúc gọi provider/stream (kiểm tra phase A/B).

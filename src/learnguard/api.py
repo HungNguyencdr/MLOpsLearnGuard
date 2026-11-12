@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import inspect
 import json
 import os
 import sqlite3
@@ -830,6 +831,26 @@ def create_app(config: dict | None = None) -> Flask:
         grounded.model = getattr(provider, "model", None)
         return grounded
 
+    def _execute_assistant_turn(context, user_prompt, provider, chat_history):
+        """Run one assistant turn, preferring the prompt engine's native history input.
+
+        The prompt engine belongs to the LLM track. While its signature stays
+        ``(context, user_query, provider)`` the prior turns travel inside the provider
+        prompt via ``_provider_with_history``; as soon as it accepts ``chat_history``
+        the turns are handed over natively and the engine decides how to render them.
+        Either way its system prompt, citation validator and guardrails stay untouched.
+        """
+        from . import assistant_context
+
+        parameters = inspect.signature(assistant_context.execute_assistant_turn).parameters
+        if "chat_history" in parameters:
+            return assistant_context.execute_assistant_turn(
+                context, user_prompt, provider, chat_history=chat_history
+            )
+        return assistant_context.execute_assistant_turn(
+            context, user_prompt, _provider_with_history(provider, chat_history)
+        )
+
     def _sse(event: str, payload: dict) -> str:
         return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
@@ -1128,10 +1149,8 @@ def create_app(config: dict | None = None) -> Flask:
                 from . import assistant_context
 
                 ctx = assistant_context.build_student_assistant_context(pred_data)
-                provider = _provider_with_history(
-                    configured_assistant_provider(), chat_history or []
-                )
-                result = assistant_context.execute_assistant_turn(ctx, user_prompt, provider)
+                provider = configured_assistant_provider()
+                result = _execute_assistant_turn(ctx, user_prompt, provider, chat_history or [])
                 model_name = getattr(provider, "model", None) if provider else None
                 return (
                     result["content"],
