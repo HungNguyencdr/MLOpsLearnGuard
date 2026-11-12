@@ -23,7 +23,9 @@
   "target_semantics_verified": true,
   "thresholds": {
     "lgb": 0.4004,
-    "lr": 0.3596
+    "lr": 0.3596,
+    "rf": 0.365,
+    "xgb": 0.3715
   },
   "threshold_source": "scripts/ouladdataminer.ipynb cell 10, validation F1",
   "features": [
