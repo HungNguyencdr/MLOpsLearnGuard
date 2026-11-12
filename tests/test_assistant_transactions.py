@@ -225,19 +225,26 @@ class AssistantTransactionTests(unittest.TestCase):
             ):
                 self.assertTrue(row[key], f"{row['action']} missing {key}")
 
-    def test_streaming_reply_is_durable_before_the_first_byte(self):
+    def test_stream_reply_stays_pending_until_the_stream_completes(self):
         thread_id = self._create_thread()
-        response = self.client.post(
-            f"/api/v1/assistant/threads/{thread_id}/messages",
-            headers={**self.headers, "Accept": "text/event-stream"},
-            json={"content": "Câu hỏi stream"},
-        )
-        self.assertEqual(response.status_code, 200)
-        first_chunk = next(iter(response.response))
-        text = first_chunk if isinstance(first_chunk, str) else first_chunk.decode("utf-8")
-        self.assertIn("event: metadata", text)
-        # Client disconnects mid-stream: the reply was committed before streaming.
-        response.close()
+        with patch("learnguard.api.configured_assistant_stream_provider", return_value=None):
+            response = self.client.post(
+                f"/api/v1/assistant/threads/{thread_id}/messages",
+                headers={**self.headers, "Accept": "text/event-stream"},
+                json={"content": "Câu hỏi stream"},
+            )
+            self.assertEqual(response.status_code, 200)
+
+            iterator = iter(response.response)
+            first = next(iterator)
+            first_text = first if isinstance(first, str) else first.decode("utf-8")
+            self.assertIn("event: metadata", first_text)
+            # No transaction is held while streaming: the reserved row is still pending.
+            items = self._messages(thread_id)
+            self.assertEqual(items[1]["validation_status"], "pending")
+            for chunk in iterator:
+                if isinstance(chunk, bytes):
+                    chunk.decode("utf-8")
 
         items = self._messages(thread_id)
         self.assertEqual(len(items), 2)

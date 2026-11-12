@@ -241,11 +241,12 @@ class AssistantApiTests(unittest.TestCase):
         sse_headers = dict(self.advisor_headers)
         sse_headers["Accept"] = "text/event-stream"
 
-        res = self.client.post(
-            f"/api/v1/assistant/threads/{thread_id}/messages",
-            headers=sse_headers,
-            json={"content": "Tóm tắt tình hình tương tác VLE?", "stream": True},
-        )
+        with patch("learnguard.api.configured_assistant_stream_provider", return_value=None):
+            res = self.client.post(
+                f"/api/v1/assistant/threads/{thread_id}/messages",
+                headers=sse_headers,
+                json={"content": "Tóm tắt tình hình tương tác VLE?", "stream": True},
+            )
         self.assertEqual(res.status_code, 200)
         self.assertIn("text/event-stream", res.content_type)
 

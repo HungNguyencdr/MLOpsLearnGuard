@@ -122,8 +122,15 @@ cách render history (vị trí, định dạng, giới hạn token) — vẫn g
 
 2. **Giới hạn token**: 6 message có thể dài; đề xuất Prompt Engine cắt theo ký tự/token thay vì
    backend cắt cứng, hoặc backend thêm trần ký tự (ví dụ 4.000 ký tự/thread) nếu Đạt đồng ý.
-3. **Provider streaming**: hợp đồng hiện tại là `(system, user) -> text` (không stream). SSE hiện là
-   pseudo-streaming; nếu Đạt cung cấp generator thật, cần thống nhất interface mới (BE-07).
+3. **Provider streaming**: backend đã thêm `configured_assistant_stream_provider()` trả về
+   `(system, user) -> Iterator[str]` (OpenAI/Open-source: `stream: true`; Gemini:
+   `:streamGenerateContent?alt=sse`; Claude: SSE `content_block_delta`). Hàm
+   `execute_assistant_turn(context, query, provider)` vẫn giữ nguyên và tiếp tục dùng cho
+   non-streaming. Docstring của hàm provider hiện là `-> str`; nếu Đạt muốn chuẩn hoá, có thể mở
+   rộng type thành `str | Iterator[str]` mà không đổi hành vi.
+   Giới hạn của streaming: guardrails `validate_assistant_response` chỉ chạy sau khi stream xong,
+   nên nội dung vi phạm đã tới client; backend đánh dấu `validation_status="failed_validation"`
+   và gửi event `error` để frontend xử lý, không tự sửa nội dung model.
 4. **Vai trò**: xác nhận dùng `"user"` cho cố vấn (không dùng `"advisor"`) để tương thích
    OpenAI/Gemini/Anthropic role conventions.
 

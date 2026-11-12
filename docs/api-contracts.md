@@ -77,7 +77,19 @@ Mọi endpoint assistant yêu cầu bearer token đã xác thực (`advisor`/`ad
 
 - `content` bắt buộc và không được rỗng → nếu vi phạm: `422 invalid_request`, **không** ghi message nào.
 - `context` chỉ dùng khi thread chưa có định danh sinh viên (tạo ngầm hoặc điền identity); identity được lưu lại cho các lượt sau.
-- `stream: true` hoặc `Accept: text/event-stream` → SSE gồm các event `metadata`, `token`, `citations`, `done`.
+- `stream: true` hoặc `Accept: text/event-stream` → SSE **true streaming**: từng chunk của provider được chuyển ngay khi provider sinh ra, không đợi toàn bộ câu trả lời.
+
+Event contract (đúng thứ tự frontend đang đọc trong `useAssistantChat.ts`):
+
+| Event | Data | Ý nghĩa |
+|---|---|---|
+| `metadata` | `{message_id, model, status: "generating"}` | Bắt đầu stream (`message_start`) |
+| `token` | `{delta: "..."}` | Một chunk nội dung từ provider |
+| `citations` | `{citations: [...]}` | Danh sách evidence id (gửi trước `done`) |
+| `done` | `{message_id, latency_ms, generation_method, status, validation_status}` | Stream hoàn tất (`message_complete`) |
+| `error` | `{code, message}` | `generation_failed` hoặc `validation_failed`; frontend hiển thị lỗi |
+
+Persistence: message assistant được reserve ở phase A (`pending`), và chỉ được ghi một lần khi stream kết thúc — `passed`, `failed_validation` (guardrails chỉ kiểm tra được sau khi stream xong), `generation_failed` hoặc `interrupted` (client ngắt kết nối). Nếu adapter không hỗ trợ stream thật, backend gửi **một** event `token` chứa toàn bộ câu trả lời đã validate (không giả lập bằng cách cắt nhỏ).
 - Response JSON (`200`) là message assistant vừa lưu, cùng schema item ở trên.
 
 ### Multi-turn

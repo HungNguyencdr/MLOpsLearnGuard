@@ -12,7 +12,12 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from flask import Flask, Response, g, jsonify, request, stream_with_context
 
-from .advisor import configured_assistant_provider, configured_provider, generate_brief
+from .advisor import (
+    configured_assistant_provider,
+    configured_assistant_stream_provider,
+    configured_provider,
+    generate_brief,
+)
 from .contracts import CUTOFF_DAY, AdvisorReview, CaseDecision
 from .db import (
     audit,
@@ -825,6 +830,265 @@ def create_app(config: dict | None = None) -> Flask:
         grounded.model = getattr(provider, "model", None)
         return grounded
 
+    def _sse(event: str, payload: dict) -> str:
+        return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    def _persist_assistant_reply(
+        *,
+        message_id: str,
+        thread_id: str,
+        content: str,
+        citations: list[str],
+        generation_method: str,
+        provider_model: str,
+        latency_ms: int,
+        validation_status: str,
+        actor_id: str,
+        actor_role: str,
+        request_id: str,
+    ) -> None:
+        """Phase B: fill the reserved reply and audit it in one transaction."""
+        citations_json = json.dumps(citations, ensure_ascii=False)
+        with connect(app.config["DB_PATH"]) as db:
+            updated = db.execute(
+                "UPDATE assistant_messages SET content=?, citations_json=?, generation_method=?, "
+                "provider_model=?, latency_ms=?, validation_status=? "
+                "WHERE message_id=? AND thread_id=?",
+                (
+                    content,
+                    citations_json,
+                    generation_method,
+                    provider_model,
+                    latency_ms,
+                    validation_status,
+                    message_id,
+                    thread_id,
+                ),
+            )
+            if updated.rowcount != 1:
+                raise sqlite3.DatabaseError("assistant reply placeholder is missing")
+            audit(
+                db,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                action="assistant_response",
+                entity_type="assistant_message",
+                entity_id=message_id,
+                request_id=request_id,
+                model_version=provider_model,
+            )
+
+    def _clean_tag_stream(chunks):
+        """Forward chunks immediately while stripping [evidence:...] tags.
+
+        Only a trailing partial tag is held back (a few characters), so tokens are
+        still sent as they arrive instead of waiting for the full response.
+        """
+        from . import assistant_context
+
+        pattern = assistant_context.EVIDENCE_TAG_PATTERN
+        buffer = ""
+        for chunk in chunks:
+            buffer += str(chunk)
+            flush_to = len(buffer)
+            start = buffer.rfind("[")
+            if start != -1 and len(buffer) - start < 48:
+                flush_to = start
+            head, buffer = buffer[:flush_to], buffer[flush_to:]
+            head = pattern.sub("", head)
+            if head:
+                yield head
+        if buffer:
+            cleaned = pattern.sub("", buffer)
+            if cleaned:
+                yield cleaned
+
+    def _assistant_stream_context(pred_data):
+        if not pred_data:
+            return None
+        try:
+            from . import assistant_context
+
+            return assistant_context.build_student_assistant_context(pred_data)
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+            return None
+
+    def _assistant_stream(thread, user_content, pred_data, chat_history):
+        """Real provider stream when the adapter supports it; None means no stream."""
+        if not pred_data:
+            return None
+        try:
+            from . import assistant_context
+
+            stream_provider = _provider_with_history(
+                configured_assistant_stream_provider(), chat_history or []
+            )
+            if stream_provider is None:
+                return None
+            context = assistant_context.build_student_assistant_context(pred_data)
+            system_prompt = assistant_context.build_assistant_system_prompt()
+            user_prompt = assistant_context.build_assistant_user_prompt(context, user_content)
+            return _clean_tag_stream(stream_provider(system_prompt, user_prompt))
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+            return None
+
+    def _stream_validation_status(context, text: str) -> str:
+        if context is None:
+            return "passed"
+        try:
+            from . import assistant_context
+
+            valid, _problems = assistant_context.validate_assistant_response(
+                text, set(context.get("valid_evidence", {}))
+            )
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+            return "passed"
+        return "passed" if valid else "failed_validation"
+
+    def _stream_assistant_response(
+        *,
+        thread,
+        user_content,
+        pred_data,
+        chat_history,
+        message_id,
+        thread_id,
+        actor_id,
+        actor_role,
+        request_id,
+    ):
+        """True SSE: forward each provider chunk as it arrives, persist once at the end."""
+        model = getattr(configured_assistant_stream_provider(), "model", None)
+        chunks = _assistant_stream(thread, user_content, pred_data, chat_history)
+        context = _assistant_stream_context(pred_data)
+
+        def event_stream():
+            started = time.perf_counter()
+            text_parts: list[str] = []
+            citations: list[str] = []
+            generation_method = "llm"
+            provider_model = model or "learnguard-assistant-rules"
+            validation_status = "passed"
+            saved = False
+
+            def persist(status: str) -> None:
+                nonlocal saved
+                saved = True
+                _persist_assistant_reply(
+                    message_id=message_id,
+                    thread_id=thread_id,
+                    content="".join(text_parts),
+                    citations=citations,
+                    generation_method=generation_method,
+                    provider_model=provider_model,
+                    latency_ms=max(1, round((time.perf_counter() - started) * 1000)),
+                    validation_status=status,
+                    actor_id=actor_id,
+                    actor_role=actor_role,
+                    request_id=request_id,
+                )
+
+            yield _sse(
+                "metadata",
+                {"message_id": message_id, "model": provider_model, "status": "generating"},
+            )
+
+            stream = chunks
+            try:
+                if stream is None:
+                    # Adapter has no real stream: one honest chunk, never a fake split.
+                    (
+                        content,
+                        citations,
+                        generation_method,
+                        provider_model,
+                        validation_status,
+                    ) = _generate_assistant_reply(thread, user_content, pred_data, chat_history)
+                    text_parts.append(content)
+                    yield _sse("token", {"delta": content})
+                else:
+                    for delta in stream:
+                        text_parts.append(delta)
+                        yield _sse("token", {"delta": delta})
+                    validation_status = _stream_validation_status(context, "".join(text_parts))
+                    if validation_status != "passed":
+                        yield _sse(
+                            "error",
+                            {
+                                "code": "validation_failed",
+                                "message": "Phản hồi bị guardrails đánh dấu để cố vấn xem xét.",
+                            },
+                        )
+                    citations = sorted((context or {}).get("valid_evidence", {}))[:3]
+
+                persist(validation_status)
+            except GeneratorExit:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+                if text_parts and not saved:
+                    try:
+                        persist("interrupted")
+                    except sqlite3.Error:
+                        app.logger.exception(
+                            "failed to persist interrupted reply request_id=%s", request_id
+                        )
+                raise
+            except Exception:
+                app.logger.exception("assistant stream failed request_id=%s", request_id)
+                if not text_parts:
+                    text_parts.append(
+                        "Hệ thống chưa tạo được phân tích cho lượt hỏi này. "
+                        "Cố vấn vui lòng thử lại, hoặc xem trực tiếp hồ sơ sinh viên "
+                        "ở màn hình rủi ro."
+                    )
+                generation_method = "rule_template"
+                provider_model = "learnguard-assistant-rules"
+                validation_status = "generation_failed"
+                try:
+                    persist("generation_failed")
+                except sqlite3.Error:
+                    app.logger.exception("failed to persist failed reply request_id=%s", request_id)
+                yield _sse(
+                    "error",
+                    {
+                        "code": "generation_failed",
+                        "message": "Không tạo được phản hồi hoàn chỉnh; vui lòng thử lại.",
+                    },
+                )
+                yield _sse(
+                    "done",
+                    {
+                        "message_id": message_id,
+                        "latency_ms": max(1, round((time.perf_counter() - started) * 1000)),
+                        "generation_method": generation_method,
+                        "status": "failed",
+                    },
+                )
+                return
+
+            yield _sse("citations", {"citations": citations})
+            yield _sse(
+                "done",
+                {
+                    "message_id": message_id,
+                    "latency_ms": max(1, round((time.perf_counter() - started) * 1000)),
+                    "generation_method": generation_method,
+                    "status": "completed",
+                    "validation_status": validation_status,
+                },
+            )
+
+        return Response(
+            stream_with_context(event_stream()),
+            mimetype="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
+        )
+
     def _thread_student_id(thread: dict) -> str | None:
         student_id = thread.get("student_id")
         if not student_id and thread.get("thread_id", "").startswith("thread-"):
@@ -1081,6 +1345,23 @@ def create_app(config: dict | None = None) -> Flask:
             req_id = g.request_id
         # Phase A committed and its connection closed: no lock and no transaction
         # stay open while the provider is slow, unreachable or being streamed.
+        is_stream = (
+            body.get("stream") is True
+            or request.args.get("stream", "").lower() in ("true", "1")
+            or "text/event-stream" in request.headers.get("Accept", "")
+        )
+        if is_stream:
+            return _stream_assistant_response(
+                thread=thread,
+                user_content=user_content,
+                pred_data=pred_data,
+                chat_history=chat_history,
+                message_id=assistant_msg_id,
+                thread_id=thread_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                request_id=req_id,
+            )
 
         started = time.perf_counter()
         try:
@@ -1104,34 +1385,19 @@ def create_app(config: dict | None = None) -> Flask:
 
         # Phase B: fill the reserved row and audit it atomically. If either write
         # fails the phase rolls back as a whole; phase A stays committed by design.
-        with connect(app.config["DB_PATH"]) as db:
-            updated = db.execute(
-                "UPDATE assistant_messages SET content=?, citations_json=?, generation_method=?, "
-                "provider_model=?, latency_ms=?, validation_status=? "
-                "WHERE message_id=? AND thread_id=?",
-                (
-                    content,
-                    citations_json,
-                    gen_method,
-                    provider_model,
-                    latency_ms,
-                    val_status,
-                    assistant_msg_id,
-                    thread_id,
-                ),
-            )
-            if updated.rowcount != 1:
-                raise sqlite3.DatabaseError("assistant reply placeholder is missing")
-            audit(
-                db,
-                actor_id=actor_id,
-                actor_role=actor_role,
-                action="assistant_response",
-                entity_type="assistant_message",
-                entity_id=assistant_msg_id,
-                request_id=req_id,
-                model_version=provider_model,
-            )
+        _persist_assistant_reply(
+            message_id=assistant_msg_id,
+            thread_id=thread_id,
+            content=content,
+            citations=citations,
+            generation_method=gen_method,
+            provider_model=provider_model,
+            latency_ms=latency_ms,
+            validation_status=val_status,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            request_id=req_id,
+        )
 
         message = dict(pending) | {
             "content": content,
@@ -1143,44 +1409,7 @@ def create_app(config: dict | None = None) -> Flask:
             "validation_status": val_status,
         }
 
-        is_stream = (
-            body.get("stream") is True
-            or request.args.get("stream", "").lower() in ("true", "1")
-            or "text/event-stream" in request.headers.get("Accept", "")
-        )
-        if not is_stream:
-            return jsonify(message), 200
-
-        # The reply is already durable, so a client disconnect cannot lose it.
-        def generate_stream():
-            yield (
-                f"event: metadata\n"
-                f"data: {json.dumps({'message_id': assistant_msg_id, 'model': provider_model, 'status': 'generating'}, ensure_ascii=False)}\n\n"
-            )
-
-            words = content.split(" ")
-            for i, w in enumerate(words):
-                delta = w + (" " if i < len(words) - 1 else "")
-                yield f"event: token\ndata: {json.dumps({'delta': delta}, ensure_ascii=False)}\n\n"
-
-            yield (
-                f"event: citations\n"
-                f"data: {json.dumps({'citations': citations}, ensure_ascii=False)}\n\n"
-            )
-
-            yield (
-                f"event: done\n"
-                f"data: {json.dumps({'message_id': assistant_msg_id, 'latency_ms': latency_ms, 'generation_method': gen_method, 'status': 'completed'}, ensure_ascii=False)}\n\n"
-            )
-
-        return Response(
-            stream_with_context(generate_stream()),
-            mimetype="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "X-Accel-Buffering": "no",
-            },
-        )
+        return jsonify(message), 200
 
     @app.post("/api/v1/assistant/messages/<message_id>/feedback")
     @roles("advisor", "admin")
