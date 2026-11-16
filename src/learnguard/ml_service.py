@@ -416,7 +416,7 @@ def _explainer(model):
             return None
         width = len(preprocessor.get_feature_names_out())
         return shap.LinearExplainer(classifier, np.zeros((1, width)))
-    except Exception:
+    except (ValueError, TypeError, AttributeError, RuntimeError):
         return None
 
 
