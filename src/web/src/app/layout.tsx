@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { AuthGate } from "@/components/auth/AuthGate";
+import { CohortProvider } from "@/context/CohortContext";
+import { AppShell } from "@/components/layout/AppShell";
 
 export const metadata: Metadata = {
   title: "LearnGuard · Hệ thống Cố vấn Học tập",
@@ -16,7 +17,9 @@ export default function RootLayout({
   return (
     <html lang="vi">
       <body>
-        <AuthGate>{children}</AuthGate>
+        <CohortProvider>
+          <AppShell>{children}</AppShell>
+        </CohortProvider>
       </body>
     </html>
   );

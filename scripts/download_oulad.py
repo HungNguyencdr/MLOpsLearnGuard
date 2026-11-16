@@ -18,6 +18,7 @@ FILES = {
     "studentAssessment.csv",
     "assessments.csv",
     "courses.csv",
+    "vle.csv",
 }
 RAW = Path("data/raw")
 

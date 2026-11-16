@@ -1,15 +1,18 @@
 """PostgreSQL integration checks for verified OULAD import and readback.
 
-Run with ``LEARNGUARD_TEST_POSTGRES_URL`` pointing at a disposable database:
-Alembic migrations are applied and test datasets use unique content, so the
-database accumulates one import per test run and is never reused as evidence.
+Run with ``LEARNGUARD_TEST_POSTGRES_URL`` pointing at a disposable database.
+The module waits for the server, applies Alembic migrations to head, and deletes
+the OULAD datasets it created in ``tearDownClass``, so reruns never depend on
+stale state or on production data. In CI a missing URL is an error, not a skip.
 """
 
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from uuid import uuid4
 
 import pandas as pd
@@ -18,7 +21,40 @@ from sqlalchemy import create_engine, text
 from learnguard.data import load_oulad_postgres, prepare
 from learnguard.postgres_data import import_oulad_source
 
-URL = os.environ.get("LEARNGUARD_TEST_POSTGRES_URL")
+IN_CI = bool(os.environ.get("GITHUB_ACTIONS") or os.environ.get("CI"))
+
+
+def normalize_url(url: str | None) -> str | None:
+    """The project installs psycopg 3, so accept the plain postgresql:// form CI uses."""
+    if not url:
+        return None
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
+    return url
+
+
+URL = normalize_url(os.environ.get("LEARNGUARD_TEST_POSTGRES_URL"))
+
+
+def wait_for_postgres(url: str, timeout: int = 60) -> None:
+    """Wait for the service container instead of failing on a cold socket."""
+    deadline = time.monotonic() + timeout
+    last_error: Exception | None = None
+    while time.monotonic() < deadline:
+        engine = None
+        try:
+            engine = create_engine(url, pool_pre_ping=True)
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            return
+        except Exception as exc:  # noqa: BLE001 - retried until the deadline above
+            last_error = exc
+            time.sleep(1)
+        finally:
+            if engine is not None:
+                engine.dispose()
+    raise RuntimeError(f"PostgreSQL is not reachable at {url}: {last_error}")
 
 
 def fixture_frames(token: str) -> dict[str, pd.DataFrame]:
@@ -69,16 +105,70 @@ def fixture_frames(token: str) -> dict[str, pd.DataFrame]:
     }
 
 
-@unittest.skipUnless(URL, "set LEARNGUARD_TEST_POSTGRES_URL to run PostgreSQL integration tests")
+@unittest.skipUnless(
+    URL or IN_CI, "set LEARNGUARD_TEST_POSTGRES_URL to run PostgreSQL integration tests"
+)
 class PostgresOuladTests(unittest.TestCase):
+    """Database isolation: unique fixtures per run, removed again in tearDownClass."""
+
+    created_hashes: ClassVar[set[str]] = set()
+
     @classmethod
     def setUpClass(cls):
         from alembic import command
         from alembic.config import Config
 
-        os.environ.setdefault("LEARNGUARD_MIGRATION_DATABASE_URL", URL)
+        if not URL:
+            raise RuntimeError(
+                "LEARNGUARD_TEST_POSTGRES_URL must be set in CI; PostgreSQL integration "
+                "tests may not be skipped there"
+            )
+        wait_for_postgres(URL)
+        # Tests must never inherit the developer's local .env URL (dotenv is loaded on
+        # import by learnguard.api), so override instead of setdefault.
+        os.environ["LEARNGUARD_MIGRATION_DATABASE_URL"] = URL
         config_path = Path(__file__).resolve().parents[1] / "alembic.ini"
         command.upgrade(Config(str(config_path)), "head")
+
+        engine = create_engine(URL, pool_pre_ping=True)
+        try:
+            with engine.connect() as conn:
+                schema = conn.execute(
+                    text("SELECT 1 FROM information_schema.schemata WHERE schema_name='oulad'")
+                ).scalar_one_or_none()
+                can_write = conn.execute(
+                    text("SELECT has_schema_privilege(current_user, 'oulad', 'CREATE')")
+                ).scalar_one()
+        finally:
+            engine.dispose()
+        if schema is None or not can_write:
+            raise RuntimeError("PostgreSQL test database is not migrated or not writable")
+
+    @classmethod
+    def tearDownClass(cls):
+        if not URL or not cls.created_hashes:
+            return
+        engine = create_engine(URL, pool_pre_ping=True)
+        try:
+            with engine.begin() as conn:
+                for fingerprint in sorted(cls.created_hashes):
+                    # source_rows is ON DELETE CASCADE, so the import row is enough.
+                    conn.execute(
+                        text("DELETE FROM oulad.imports WHERE dataset_sha256=:hash"),
+                        {"hash": fingerprint},
+                    )
+            with engine.connect() as conn:
+                remaining = sum(
+                    conn.execute(
+                        text("SELECT COUNT(*) FROM oulad.imports WHERE dataset_sha256=:hash"),
+                        {"hash": fingerprint},
+                    ).scalar_one()
+                    for fingerprint in sorted(cls.created_hashes)
+                )
+        finally:
+            engine.dispose()
+        if remaining:
+            raise RuntimeError("OULAD test cleanup left rows behind")
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -97,6 +187,7 @@ class PostgresOuladTests(unittest.TestCase):
 
     def test_import_is_idempotent_and_readback_matches_the_dataset(self):
         first = import_oulad_source(self.raw, URL)
+        type(self).created_hashes.add(first["dataset_sha256"])
         self.assertFalse(first["already_imported"])
         self.assertEqual(first["row_count"], 9)
         self.assertEqual(len(first["dataset_sha256"]), 64)

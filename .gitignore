@@ -19,3 +19,4 @@ dist/
 !data/processed/.gitkeep
 !artifacts/models/.gitkeep
 docs/frontend/
+/.freebuff
