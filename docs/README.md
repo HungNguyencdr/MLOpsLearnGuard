@@ -1,5 +1,9 @@
 # Tài liệu LearnGuard
 
+## Kiến trúc và mã nguồn
+
+- [Cấu trúc dự án và kiến trúc](project-architecture.md): ánh xạ module, component và thư mục trên nhánh `main`; sơ đồ cùng các luồng dữ liệu, API và nghiệp vụ.
+
 ## Vận hành và hợp đồng
 
 - [API contracts](api-contracts.md): endpoint, vai trò và mã lỗi.
