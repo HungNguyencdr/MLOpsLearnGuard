@@ -350,11 +350,11 @@ def _model_inputs(frame: pd.DataFrame, model) -> pd.DataFrame:
     features = _model_feature_names(model)
     working = frame.copy()
     if "assess_cma_avg_score" in features and "assess_cma_avg_score" not in working.columns:
-        source = working["assess_avg_score"] if "assess_avg_score" in working else 0.0
-        source = working["assess_cma_avg_score"]
+        source = working.get("assess_avg_score", 0.0)
+        working["assess_cma_avg_score"] = source
     if "assess_avg_score" in features and "assess_avg_score" not in working.columns:
-        source = working["assess_cma_avg_score"] if "assess_cma_avg_score" in working else 0.0
-        source = working["assess_avg_score"]
+        source = working.get("assess_cma_avg_score", 0.0)
+        working["assess_avg_score"] = source
     missing = [name for name in features if name not in working.columns]
     if missing:
         raise ValueError(f"snapshot missing model features: {missing}")
@@ -416,7 +416,7 @@ def _explainer(model):
             return None
         width = len(preprocessor.get_feature_names_out())
         return shap.LinearExplainer(classifier, np.zeros((1, width)))
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
