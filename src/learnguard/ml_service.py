@@ -217,9 +217,9 @@ def _pipeline_predictions(frame: pd.DataFrame, model, info: dict) -> list[RiskPr
         for index, (_, row) in enumerate(part.iterrows()):
             snapshot_id = str(row.snapshot_id)
             key = StudentKey(str(row.id_student), str(row.code_module), str(row.code_presentation))
-            prediction_id = hashlib.sha256(
-                f"{snapshot_id}|{model_version}".encode()
-            ).hexdigest()[:24]
+            prediction_id = hashlib.sha256(f"{snapshot_id}|{model_version}".encode()).hexdigest()[
+                :24
+            ]
             if invalid.iloc[index]:
                 predictions.append(
                     RiskPrediction(
@@ -442,7 +442,9 @@ def _base_value(explainer) -> float:
     return float(values[-1])
 
 
-def _top_factors(features, contributions, row, snapshot_id: str, model_version: str) -> list[RiskFactor]:
+def _top_factors(
+    features, contributions, row, snapshot_id: str, model_version: str
+) -> list[RiskFactor]:
     order = np.argsort(-np.abs(contributions))
     factors = []
     for position in order:

@@ -81,9 +81,7 @@ class PretrainedModelTests(unittest.TestCase):
         registry = pretrained_manifest()
         if sklearn.__version__ != registry["runtime_sklearn_version"]:
             self.skipTest(f"requires scikit-learn {registry['runtime_sklearn_version']}")
-        result = score_pretrained_models(
-            self.sample_input(), names=("lgb", "lr", "rf", "xgb")
-        )
+        result = score_pretrained_models(self.sample_input(), names=("lgb", "lr", "rf", "xgb"))
         self.assertEqual(result["id_student"].tolist(), ["example-001"])
         for name in ("lgb", "lr", "rf", "xgb"):
             col = f"{name}_class_1_probability"

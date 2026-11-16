@@ -125,7 +125,9 @@ class MlTests(unittest.TestCase):
 
     def test_model_aliases_share_one_pipeline(self):
         frame = self.fixture()
-        versions = {predict_rows(frame, model_name=name)[0].model_version for name in ("lgb", "xgb")}
+        versions = {
+            predict_rows(frame, model_name=name)[0].model_version for name in ("lgb", "xgb")
+        }
         self.assertEqual(len(versions), 1)
         with self.assertRaisesRegex(ValueError, "unknown model"):
             predict_rows(frame, model_name="svm")
