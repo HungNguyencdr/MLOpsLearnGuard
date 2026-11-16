@@ -2,7 +2,7 @@
 
 Đặt bản OULAD CSV được phép sử dụng trong `data/raw/`. Pipeline yêu cầu `studentInfo.csv`, `studentRegistration.csv`, `studentVle.csv`, `vle.csv`, `studentAssessment.csv`, `assessments.csv`. Raw data không được commit.
 
-Có thể tải bản UCI bằng `python scripts/download_oulad.py`. Nguồn: [UCI OULAD](https://archive.ics.uci.edu/dataset/349/open+university+learning+analytics+dataset), Kuzilek, Hlosta & Zdrahal (2015), DOI 10.24432/C5KK69, giấy phép CC BY 4.0. Script ghi SHA-256 archive và từng CSV vào `source_manifest.json` (không commit).
+Có thể tải bản UCI bằng `python scripts/download_oulad.py` (script cũng giải nén `vle.csv` cho notebook). Chạy notebook và cộng tác nhóm trên Kaggle: xem [Kaggle cho nhóm](../docs/kaggle-team-setup.md). Nguồn: [UCI OULAD](https://archive.ics.uci.edu/dataset/349/open+university+learning+analytics+dataset), Kuzilek, Hlosta & Zdrahal (2015), DOI 10.24432/C5KK69, giấy phép CC BY 4.0. Script ghi SHA-256 archive và từng CSV vào `source_manifest.json` (không commit).
 
 `import-oulad` băm sáu CSV thành một dataset fingerprint SHA-256, suy ra `dataset_version` dạng `oulad-<16 hex>` và ghi fingerprint/version/số hàng/content checksum vào PostgreSQL. Nhập lặp cùng bộ file không tạo bản ghi trùng; `prepare` kiểm tra lại checksum trước khi dùng và có thể pin đúng bản bằng `--dataset-version`/`--dataset-sha256`. Chi tiết định danh và truy vết trong [data dictionary](../docs/data-dictionary.md) và [rà soát nhập liệu](../docs/data-ingestion-review.md).
 
