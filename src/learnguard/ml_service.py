@@ -292,8 +292,7 @@ def _mock_prediction(row: pd.Series, info: dict) -> RiskPrediction:
         threshold=DEFAULT_THRESHOLD,
         risk_factors=factors,
         limitations=[
-            "Bản mock: chưa có model_pipeline.joblib. "
-            "Điểm và SHAP không phải dự báo của model Kaggle.",
+            "Bản mock: chưa có model_pipeline.joblib. Điểm và SHAP không phải dự báo của model Kaggle.",
         ],
         is_demo=True,
         shap=SHAPMetadata("at_risk", "raw", 0.0, "top_k"),
@@ -352,10 +351,10 @@ def _model_inputs(frame: pd.DataFrame, model) -> pd.DataFrame:
     working = frame.copy()
     if "assess_cma_avg_score" in features and "assess_cma_avg_score" not in working.columns:
         source = working["assess_avg_score"] if "assess_avg_score" in working else 0.0
-        working["assess_cma_avg_score"] = source
+        source = working["assess_cma_avg_score"]
     if "assess_avg_score" in features and "assess_avg_score" not in working.columns:
         source = working["assess_cma_avg_score"] if "assess_cma_avg_score" in working else 0.0
-        working["assess_avg_score"] = source
+        source = working["assess_avg_score"]
     missing = [name for name in features if name not in working.columns]
     if missing:
         raise ValueError(f"snapshot missing model features: {missing}")
@@ -417,7 +416,7 @@ def _explainer(model):
             return None
         width = len(preprocessor.get_feature_names_out())
         return shap.LinearExplainer(classifier, np.zeros((1, width)))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
