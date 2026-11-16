@@ -4,7 +4,6 @@ from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
-import sklearn
 from jsonschema import ValidationError
 
 from learnguard.api import create_app
@@ -18,8 +17,7 @@ from learnguard.contracts import (
     validate_prediction_schema,
 )
 from learnguard.db import connect, insert_predictions, list_cohorts
-from learnguard.ml import model_manifest, predict_rows, validate_snapshots
-from learnguard.pretrained import pretrained_manifest
+from learnguard.ml_service import model_manifest, predict_rows, validate_snapshots
 
 
 class MlTests(unittest.TestCase):
@@ -48,17 +46,15 @@ class MlTests(unittest.TestCase):
         )
 
     def test_packaged_model_prediction_and_api(self):
-        registry = pretrained_manifest()
-        if sklearn.__version__ != registry["runtime_sklearn_version"]:
-            self.skipTest("packaged model requires scikit-learn 1.6.1")
         frame = self.fixture()
         predictions = predict_rows(frame)
         prediction = predictions[0]
         self.assertEqual(prediction.status, "READY")
-        self.assertEqual(prediction.model_version.startswith("notebook-lgb-"), True)
+        self.assertTrue(prediction.model_version.startswith("notebook-"))
         self.assertEqual(prediction.threshold, 0.4004)
         self.assertEqual(len(prediction.risk_factors), 3)
         self.assertEqual(prediction.predicted_label, int(prediction.risk_score >= 0.4004))
+        validate_prediction_schema(prediction.to_dict())
         with tempfile.TemporaryDirectory() as temp:
             db_path = Path(temp) / "system.db"
             app = create_app(
@@ -127,21 +123,12 @@ class MlTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate_prediction_schema(payload)
 
-    def test_rf_and_xgb_predictions(self):
-        registry = pretrained_manifest()
-        if sklearn.__version__ != registry["runtime_sklearn_version"]:
-            self.skipTest("packaged model requires scikit-learn 1.6.1")
+    def test_model_aliases_share_one_pipeline(self):
         frame = self.fixture()
-        for name in ("rf", "xgb"):
-            predictions = predict_rows(frame, model_name=name)
-            self.assertEqual(len(predictions), 1)
-            pred = predictions[0]
-            self.assertEqual(pred.status, "READY")
-            self.assertTrue(pred.model_version.startswith(f"notebook-{name}-"))
-            self.assertGreaterEqual(pred.risk_score, 0.0)
-            self.assertLessEqual(pred.risk_score, 1.0)
-            self.assertEqual(len(pred.risk_factors), 3)
-            self.assertIsNotNone(pred.shap)
+        versions = {predict_rows(frame, model_name=name)[0].model_version for name in ("lgb", "xgb")}
+        self.assertEqual(len(versions), 1)
+        with self.assertRaisesRegex(ValueError, "unknown model"):
+            predict_rows(frame, model_name="svm")
 
 
 if __name__ == "__main__":
