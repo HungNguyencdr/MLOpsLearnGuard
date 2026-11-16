@@ -2,20 +2,31 @@
   "runtime_sklearn_version": "1.6.1",
   "feature_schema": "oulad-notebook-day27-v1",
   "source_notebook": "scripts/ouladdataminer.ipynb",
-  "source_notebook_sha256": "011394bca10ca3a74b17e10db8113f872cfdb33792d7a2158e56259698f7d6aa",
+  "source_notebook_sha256": "3a8909247cc4b63b46bc85f4caa41e2e3d8f55242d12c8f077a28218891cd445",
   "training_dataset_sha256": null,
   "training_split": "row-wise notebook split; not grouped by student or course presentation",
   "assessment_score_availability_verified": false,
   "evaluation_metrics_source": "scripts/ouladdataminer.ipynb test split (4,133 rows); reported in docs/pretrained-models.md",
   "evaluation": {
-    "lgb": {"f1": 0.6928, "pr_auc": 0.7515, "flagged_rate": 0.5642},
-    "lr": {"f1": 0.6633, "pr_auc": 0.6983, "flagged_rate": 0.7060},
-    "rf": {"f1": 0.6756, "pr_auc": 0.7116, "roc_auc": 0.7530, "flagged_rate": 0.5906},
-    "xgb": {"f1": 0.6757, "pr_auc": 0.7361, "roc_auc": 0.7651, "flagged_rate": 0.6240}
+    "lgb": {
+      "f1": 0.6928,
+      "pr_auc": 0.7515,
+      "flagged_rate": 0.5642
+    },
+    "lr": {
+      "f1": 0.6633,
+      "pr_auc": 0.6983,
+      "flagged_rate": 0.706
+    }
   },
   "training_cutoff_verified": true,
   "target_semantics_verified": true,
-  "thresholds": {"lgb": 0.4004, "lr": 0.3596, "rf": 0.3650, "xgb": 0.3715},
+  "thresholds": {
+    "lgb": 0.4004,
+    "lr": 0.3596,
+    "rf": 0.365,
+    "xgb": 0.3715
+  },
   "threshold_source": "scripts/ouladdataminer.ipynb cell 10, validation F1",
   "features": [
     "gender",

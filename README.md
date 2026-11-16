@@ -84,32 +84,71 @@ docker compose up -d --build
 > [!NOTE]
 > Container `migrate` sẽ tự động khởi tạo cấu trúc bảng (schema) và phân quyền cho PostgreSQL trong vòng vài giây.
 
-#### Bước 2: Nạp dữ liệu vào Database (Bắt buộc cho máy mới / Teammate)
-Vì dữ liệu CSDL được lưu trong Docker Volume cục bộ và không commit lên Git, nên khi clone dự án về lần đầu, PostgreSQL sẽ chưa có dữ liệu sinh viên. Bạn hãy chọn **1 trong 2 cách nạp dữ liệu** sau:
+#### Bước 2: Nạp dữ liệu vào Database (Bắt buộc cho máy mới)
+Dữ liệu nằm trong Docker Volume (không commit lên Git), nên lần đầu khởi chạy PostgreSQL sẽ trống. Chọn **một** cách sau:
 
-* **Lựa chọn A: Nạp dữ liệu Demo mẫu (Khuyên dùng để kiểm tra UI/AI ngay — dưới 5 giây)**:
-  ```powershell
+* **Cách A — Dữ liệu demo (dưới 5 giây, để kiểm tra UI/AI)**:
+  ```bash
   docker compose exec backend python -m learnguard.cli seed-demo
   ```
-  *Lệnh này sẽ nạp ngay một sinh viên mẫu (`AAA|2013J`) với đầy đủ điểm rủi ro, phân tích SHAP và Advisor Brief để bạn trải nghiệm ngay.*
+  Tạo một sinh viên tổng hợp `DEMO|2026J` với `is_demo=true` (không phải kết quả ML thật).
 
-* **Lựa chọn B: Nạp toàn bộ dữ liệu OULAD thật (54,989 sinh viên & 22 cohorts — mất ~10 phút)**:
-  ```powershell
-  # 1. Tải bộ dữ liệu gốc OULAD từ UCI Archive về data/raw/
+* **Cách B — Toàn bộ OULAD thật (khuyến nghị)**:
+  ```bash
+  # 1. Tải bộ dữ liệu gốc OULAD vào data/raw/ (~10.9 triệu dòng nguồn)
   python scripts/download_oulad.py
 
-  # 2. Xử lý và trích xuất đặc trưng mốc ngày 27 (tạo features_day27.csv)
+  # 2. Trích xuất đặc trưng mốc ngày 27 → data/processed/features_day27.csv
   docker compose exec backend python -m learnguard.cli prepare
 
-  # 3. Chạy mô hình ML (LightGBM) dự báo batch và nạp toàn bộ vào PostgreSQL
-  docker compose exec backend python -m learnguard.cli batch-predict --model lgb --allow-unverified-source
+  # 3. Batch inference bằng LightGBM và ghi vào PostgreSQL
+  docker compose exec backend python -m learnguard.cli batch-predict --model lgb
   ```
+  Snapshot hiện tại (`dataset_version=oulad-14cded2b54332bcb`) tạo **27.553 hồ sơ / 22 cohort**; batch inference mất khoảng 2–3 phút và mỗi hồ sơ có 3 risk factor (SHAP). Số lượng phụ thuộc snapshot, nên luôn đối chiếu `COUNT(*)` với số dòng CSV thay vì hard-code con số kỳ vọng.
+
+* **Cách C — Chuyển dữ liệu từ SQLite có sẵn sang PostgreSQL**:
+  ```bash
+  # Chạy trên host; LEARNGUARD_DATABASE_URL phải trỏ tới PostgreSQL (runtime user)
+  python -m learnguard.cli migrate-sqlite-to-postgres --sqlite-db learnguard.db
+  ```
+  Importer copy theo thứ tự FK, dùng `ON CONFLICT DO NOTHING`, sau đó **verify từng bảng** bằng `COUNT(*)` + SHA-256 và kiểm tra FK violations. Chạy lại là no-op (idempotent). Source SQLite được mở read-only và không bị sửa. Lưu ý: chỉ migrate những gì có trong file SQLite nguồn — nếu file chỉ có dữ liệu demo thì PostgreSQL cũng chỉ nhận đúng bấy nhiêu bản ghi.
+
+#### Bước 3: Kiểm tra dữ liệu, quyền và API
+
+```bash
+# Row count theo từng bảng
+docker compose exec postgres psql -U learnguard_migrator -d learnguard -c "
+SELECT 'risk_predictions' AS table_name, count(*) FROM public.risk_predictions
+UNION ALL SELECT 'feature_snapshots', count(*) FROM public.feature_snapshots
+UNION ALL SELECT 'risk_factors', count(*) FROM public.risk_factors"
+
+# Alembic revision (API từ chối khởi động nếu khác 0003_audit_immutability)
+docker compose exec postgres psql -U learnguard_migrator -d learnguard -c "SELECT version_num FROM alembic_version"
+
+# Runtime role không có quyền DDL và không sửa/xóa được audit
+docker compose exec postgres psql -U learnguard_migrator -d learnguard -c "SET ROLE learnguard_runtime; CREATE TABLE should_fail (i int)"
+docker compose exec postgres psql -U learnguard_migrator -d learnguard -c "UPDATE audit_events SET action=action WHERE event_id=(SELECT event_id FROM audit_events LIMIT 1)"
+
+# API trả cohort thật
+curl -s -H "Authorization: Bearer $LEARNGUARD_ADVISOR_TOKEN" http://localhost:5000/api/v1/cohorts
+```
+
+#### Troubleshooting
+
+| Triệu chứng | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| `backend` restart loop, log `failed to resolve host 'postgres'` | container `postgres` đã dừng hoặc không cùng network | `docker compose up -d postgres` rồi `docker compose up -d backend`; kiểm tra `docker compose ps` |
+| `bind: address already in use` ở cổng 5433 | một PostgreSQL khác đang giữ cổng | đổi `LEARNGUARD_POSTGRES_PORT` trong `.env` rồi `docker compose up -d postgres` |
+| API báo `PostgreSQL schema is not migrated` | chưa chạy Alembic | `docker compose run --rm migrate` |
+| API báo `migration revision is not supported` | DB đang ở revision cũ hơn code | `docker compose run --rm migrate` để upgrade lên head |
+| `migrate` fail vì thiếu biến | compose bắt buộc `LEARNGUARD_POSTGRES_DB`, `LEARNGUARD_MIGRATOR_DB_PASSWORD`, `LEARNGUARD_RUNTIME_DB_PASSWORD`, `LEARNGUARD_ENV` | điền đủ trong `.env` theo `.env.example` |
+| Cần reset dữ liệu PostgreSQL | volume giữ dữ liệu cũ | `docker compose down` rồi `docker volume rm mlopslearnguard_postgres` (**xóa toàn bộ dữ liệu**, chỉ làm khi chấp nhận mất) |
 
 #### Các Cổng Truy Cập Dịch Vụ:
 * **Giao diện Web Cố vấn**: [http://localhost:3000](http://localhost:3000) (tự động liên kết vai trò Cố vấn học tập).
 * **Workspace Trợ lý AI**: [http://localhost:3000/assistant](http://localhost:3000/assistant).
 * **Flask ML API**: [http://localhost:5000](http://localhost:5000) (kiểm tra sức khỏe tại `http://localhost:5000/ready`).
-* **PostgreSQL Database**: `localhost:5433` (Database: `learnguard`).
+* **PostgreSQL Database**: `127.0.0.1:5433` (Database: `learnguard`) — chỉ binding loopback, không truy cập được từ máy khác.
 
 ```powershell
 # Xem logs của các container
@@ -160,8 +199,19 @@ npm run dev
 
 Truy cập ứng dụng tại: **[http://localhost:3000](http://localhost:3000)**.
 
-> [!NOTE]
-> Trong môi trường `development`, giao diện người dùng tự động liên kết với quyền Cố vấn học tập (`advisor`), không yêu cầu nhập mật khẩu hay cấu hình OIDC phức tạp. Khi triển khai Production, hệ thống hỗ trợ tích hợp SSO chuẩn doanh nghiệp qua `LEARNGUARD_AUTH_MODE=oidc`.
+Token mẫu để trống có chủ đích. Shared bearer token chỉ dùng trong local/development. Cho người dùng tổ chức, cấu hình `LEARNGUARD_AUTH_MODE=oidc` cùng issuer/client credentials/JWKS/audience/role claim; backend từ chối token không hợp lệ và user chưa active. Next.js giữ access token trong session Auth.js được mã hóa server-side; browser không nhận advisor token. OIDC cần HTTPS và redirect URI `https://<host>/api/auth/callback/organization` đã đăng ký ở IdP.
+
+`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**. Xem [runbook](docs/runbook.md) để tạo 33 feature từ OULAD và import dự báo bằng model `.pkl` đã cung cấp; không cần huấn luyện lại. Dữ liệu OULAD lấy bằng `python scripts/download_oulad.py`; cách cả nhóm chạy và cộng tác trên notebook bằng Kaggle (dataset, version pin, lấy `.pkl` về repo) ở [Kaggle cho nhóm](docs/kaggle-team-setup.md). LightGBM trong `src/learnguard/lgb_model.pkl` là engine mặc định; có thể chọn Logistic Regression bằng `--model lr`. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
+
+---
+
+### 3. Chạy Bằng Docker Compose (Tùy Chọn)
+
+Bạn có thể chạy đồng thời cả Backend và Frontend qua Docker:
+
+```bash
+docker compose up --build
+```
 
 ---
 
@@ -191,11 +241,16 @@ npm run build
 Tại thư mục gốc dự án:
 
 ```powershell
-# Chạy toàn bộ unit test Python
+# Chạy toàn bộ unit test Python (SQLite mặc định)
 python -m unittest discover -s tests -p "test_*.py"
 
 # Kiểm tra định dạng và style code bằng Ruff
 ruff check .
+ruff format --check src/learnguard tests scripts
+
+# Integration test PostgreSQL (cần một database tạm, không dùng DB đang vận hành)
+# LEARNGUARD_TEST_POSTGRES_URL=postgresql://learnguard_migrator:<password>@127.0.0.1:5433/learnguard_test
+# python -m unittest discover -s tests -p "test_postgres_oulad.py" -v
 ```
 
 ---

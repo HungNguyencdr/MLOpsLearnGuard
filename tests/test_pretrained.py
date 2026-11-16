@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +11,8 @@ from learnguard.pretrained import (
     pretrained_manifest,
     score_pretrained_models,
 )
+
+IN_CI = bool(os.environ.get("GITHUB_ACTIONS") or os.environ.get("CI"))
 
 
 class PretrainedModelTests(unittest.TestCase):
@@ -63,7 +66,10 @@ class PretrainedModelTests(unittest.TestCase):
     def test_scores_both_models_without_claiming_day27_risk(self):
         registry = pretrained_manifest()
         if sklearn.__version__ != registry["runtime_sklearn_version"]:
-            self.skipTest(f"requires scikit-learn {registry['runtime_sklearn_version']}")
+            message = f"requires scikit-learn {registry['runtime_sklearn_version']}"
+            if IN_CI:
+                self.fail(message)
+            self.skipTest(message)
         result = score_pretrained_models(self.sample_input())
         self.assertEqual(result["id_student"].tolist(), ["example-001"])
         self.assertEqual(result["row_number"].tolist(), [1])
@@ -80,10 +86,11 @@ class PretrainedModelTests(unittest.TestCase):
     def test_scores_all_four_models_without_claiming_day27_risk(self):
         registry = pretrained_manifest()
         if sklearn.__version__ != registry["runtime_sklearn_version"]:
-            self.skipTest(f"requires scikit-learn {registry['runtime_sklearn_version']}")
-        result = score_pretrained_models(
-            self.sample_input(), names=("lgb", "lr", "rf", "xgb")
-        )
+            message = f"requires scikit-learn {registry['runtime_sklearn_version']}"
+            if IN_CI:
+                self.fail(message)
+            self.skipTest(message)
+        result = score_pretrained_models(self.sample_input(), names=("lgb", "lr", "rf", "xgb"))
         self.assertEqual(result["id_student"].tolist(), ["example-001"])
         for name in ("lgb", "lr", "rf", "xgb"):
             col = f"{name}_class_1_probability"

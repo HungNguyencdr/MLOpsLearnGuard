@@ -11,6 +11,7 @@
 - [Data dictionary](data-dictionary.md): dữ liệu, feature và định danh dataset.
 - [Rà soát nhập OULAD/PostgreSQL](data-ingestion-review.md): checksum, dataset version, truy vết dự báo và câu hỏi cho product owner.
 - [Model card cũ](model-card.md): kết quả prototype 6 feature.
+- [Kaggle cho nhóm](kaggle-team-setup.md): tạo dataset, chạy notebook, chia sẻ và lấy `.pkl` về repo.
 - [Engine ML hiện tại](pretrained-models.md): model `.pkl`, threshold và giới hạn.
 - [LLM evaluation](llm-evaluation.md): tiêu chí kiểm tra brief.
 

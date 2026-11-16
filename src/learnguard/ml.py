@@ -39,9 +39,7 @@ def validate_snapshots(frame: pd.DataFrame, with_target: bool = False) -> None:
     if missing:
         raise ValueError(f"snapshot missing {sorted(missing)}")
     if set(frame.columns) - allowed:
-        raise ValueError(
-            f"unapproved snapshot fields: {sorted(set(frame.columns) - allowed)}"
-        )
+        raise ValueError(f"unapproved snapshot fields: {sorted(set(frame.columns) - allowed)}")
     if (frame.cutoff_day != CUTOFF_DAY).any() or (
         frame.schema_version != FEATURE_SCHEMA_VERSION
     ).any():
@@ -193,7 +191,10 @@ def predict_rows(frame: pd.DataFrame, model_name: str = "lgb") -> list[RiskPredi
     for start in range(0, len(frame), 512):
         part = frame.iloc[start : start + 512]
         part_inputs = part.copy()
-        if "assess_cma_avg_score" in model_features and "assess_cma_avg_score" not in part_inputs.columns:
+        if (
+            "assess_cma_avg_score" in model_features
+            and "assess_cma_avg_score" not in part_inputs.columns
+        ):
             if "assess_avg_score" in part_inputs.columns:
                 part_inputs["assess_cma_avg_score"] = part_inputs["assess_avg_score"]
             else:

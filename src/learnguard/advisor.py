@@ -11,7 +11,7 @@ import math
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 from uuid import uuid4
 
@@ -673,4 +673,201 @@ def configured_assistant_provider() -> Callable[[str, str], str] | None:
         )
 
     invoke.model = model
+    return invoke
+
+
+# ---------------------------------------------------------------------------
+# Real token streaming (Server-Sent Events from the provider)
+# ---------------------------------------------------------------------------
+
+
+def _iter_stream_payloads(response) -> Iterator[dict]:
+    """Decode JSON payloads from a provider's SSE stream."""
+    for raw_line in response.iter_lines(decode_unicode=True):
+        if not raw_line:
+            continue
+        line = raw_line.strip()
+        if not line.startswith("data:"):
+            continue
+        payload = line[len("data:") :].strip()
+        if not payload or payload == "[DONE]":
+            continue
+        yield json.loads(payload)
+
+
+def _stream_openai_compatible(
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float = 0.2,
+    timeout: int = 30,
+) -> Iterator[str]:
+    response = requests.post(
+        f"{base_url.rstrip('/')}/chat/completions",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": temperature,
+            "stream": True,
+        },
+        timeout=timeout,
+        stream=True,
+    )
+    response.raise_for_status()
+    try:
+        for payload in _iter_stream_payloads(response):
+            for choice in payload.get("choices") or []:
+                text = (choice.get("delta") or {}).get("content")
+                if text:
+                    yield str(text)
+    finally:
+        response.close()
+
+
+def _stream_gemini(
+    *,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float = 0.2,
+    timeout: int = 30,
+) -> Iterator[str]:
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:streamGenerateContent?alt=sse&key={api_key}"
+    )
+    response = requests.post(
+        url,
+        headers={"Content-Type": "application/json"},
+        json={
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {"temperature": temperature},
+        },
+        timeout=timeout,
+        stream=True,
+    )
+    response.raise_for_status()
+    try:
+        for payload in _iter_stream_payloads(response):
+            for candidate in payload.get("candidates") or []:
+                parts = (candidate.get("content") or {}).get("parts") or []
+                for part in parts:
+                    text = part.get("text")
+                    if text:
+                        yield str(text)
+    finally:
+        response.close()
+
+
+def _stream_claude(
+    *,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float = 0.2,
+    timeout: int = 30,
+) -> Iterator[str]:
+    response = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": model,
+            "max_tokens": 2048,
+            "temperature": temperature,
+            "system": system_prompt,
+            "messages": [{"role": "user", "content": user_prompt}],
+            "stream": True,
+        },
+        timeout=timeout,
+        stream=True,
+    )
+    response.raise_for_status()
+    try:
+        for payload in _iter_stream_payloads(response):
+            if payload.get("type") == "content_block_delta":
+                text = (payload.get("delta") or {}).get("text")
+                if text:
+                    yield str(text)
+    finally:
+        response.close()
+
+
+def _stream_chat(
+    provider: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    base_url: str | None = None,
+) -> Iterator[str]:
+    if provider in {"openai", "opensource"}:
+        return _stream_openai_compatible(
+            base_url=base_url or "https://api.openai.com/v1",
+            api_key=api_key or "not-needed",
+            model=model,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        )
+    if provider == "gemini":
+        return _stream_gemini(
+            api_key=api_key,
+            model=model,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        )
+    if provider == "claude":
+        return _stream_claude(
+            api_key=api_key,
+            model=model,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        )
+    raise ValueError(f"unsupported provider: {provider}")
+
+
+def configured_assistant_stream_provider() -> Callable[[str, str], Iterator[str]] | None:
+    """Opt-in chat provider yielding real chunks; None when no true stream is available.
+
+    Callers must treat ``None`` as "stream not supported" and send one honest chunk
+    instead of splitting an already-complete response into fake tokens.
+    """
+    provider = _provider_name()
+    if provider == "none":
+        return None
+
+    api_key, model, base_url = _resolve_credentials(provider)
+    if provider != "opensource" and not api_key:
+        return None
+    if provider == "opensource" and not base_url:
+        return None
+
+    def invoke(system_prompt: str, user_prompt: str) -> Iterator[str]:
+        return _stream_chat(
+            provider,
+            api_key or "",
+            model,
+            system_prompt,
+            user_prompt,
+            base_url,
+        )
+
+    invoke.model = model
+    invoke.streaming = True
     return invoke

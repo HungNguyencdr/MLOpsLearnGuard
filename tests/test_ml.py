@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from dataclasses import replace
@@ -20,6 +21,8 @@ from learnguard.contracts import (
 from learnguard.db import connect, insert_predictions, list_cohorts
 from learnguard.ml import model_manifest, predict_rows, validate_snapshots
 from learnguard.pretrained import pretrained_manifest
+
+IN_CI = bool(os.environ.get("GITHUB_ACTIONS") or os.environ.get("CI"))
 
 
 class MlTests(unittest.TestCase):
@@ -50,7 +53,11 @@ class MlTests(unittest.TestCase):
     def test_packaged_model_prediction_and_api(self):
         registry = pretrained_manifest()
         if sklearn.__version__ != registry["runtime_sklearn_version"]:
-            self.skipTest("packaged model requires scikit-learn 1.6.1")
+            message = "packaged model requires scikit-learn 1.6.1"
+            if IN_CI:
+                # CI pins scikit-learn, so a mismatch means the environment drifted.
+                self.fail(message)
+            self.skipTest(message)
         frame = self.fixture()
         predictions = predict_rows(frame)
         prediction = predictions[0]
@@ -130,7 +137,10 @@ class MlTests(unittest.TestCase):
     def test_rf_and_xgb_predictions(self):
         registry = pretrained_manifest()
         if sklearn.__version__ != registry["runtime_sklearn_version"]:
-            self.skipTest("packaged model requires scikit-learn 1.6.1")
+            message = "packaged model requires scikit-learn 1.6.1"
+            if IN_CI:
+                self.fail(message)
+            self.skipTest(message)
         frame = self.fixture()
         for name in ("rf", "xgb"):
             predictions = predict_rows(frame, model_name=name)

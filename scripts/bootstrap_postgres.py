@@ -99,7 +99,7 @@ def main():
         conn.execute(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO learnguard_runtime"
         )
-        conn.execute("REVOKE UPDATE, DELETE ON audit_events FROM learnguard_runtime")
+        conn.execute("REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM learnguard_runtime")
         conn.execute("REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM learnguard_runtime")
         conn.execute("GRANT SELECT ON alembic_version TO learnguard_runtime")
         conn.execute("REVOKE UPDATE, DELETE ON oulad.imports FROM learnguard_runtime")
@@ -119,6 +119,7 @@ def main():
                  has_schema_privilege('learnguard_runtime', 'oulad', 'CREATE'),
                  has_table_privilege('learnguard_runtime', 'audit_events', 'UPDATE'),
                  has_table_privilege('learnguard_runtime', 'audit_events', 'DELETE'),
+                 has_table_privilege('learnguard_runtime', 'audit_events', 'TRUNCATE'),
                  runtime.rolsuper OR runtime.rolcreatedb OR runtime.rolcreaterole OR runtime.rolbypassrls,
                  EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=runtime.oid),
                  EXISTS (SELECT 1 FROM pg_database d WHERE d.datname=current_database() AND d.datdba=runtime.oid),

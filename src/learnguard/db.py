@@ -13,7 +13,7 @@ from uuid import uuid4
 from .contracts import AdvisorBrief, RiskPrediction
 
 POSTGRES_PREFIXES = ("postgres://", "postgresql://", "postgresql+psycopg://")
-EXPECTED_POSTGRES_REVISION = "0002_dataset_traceability"
+EXPECTED_POSTGRES_REVISION = "0003_audit_immutability"
 
 
 class _HybridRow:
