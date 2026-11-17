@@ -23,7 +23,7 @@ from learnguard.data import (
     prepare,
 )
 from learnguard.db import connect, init_db, insert_predictions
-from learnguard.ml import model_manifest
+from learnguard.ml_service import model_manifest
 
 
 def fixture_frames() -> dict[str, pd.DataFrame]:

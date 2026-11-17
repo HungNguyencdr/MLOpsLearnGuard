@@ -32,7 +32,7 @@ where = ["src"]
 include = ["learnguard*"]
 
 [tool.setuptools.package-data]
-learnguard = ["*.pkl", "pretrained_models.json", "*.schema.json"]
+learnguard = ["*.schema.json", "*.joblib"]
 
 [tool.ruff]
 line-length = 100

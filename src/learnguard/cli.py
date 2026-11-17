@@ -22,8 +22,7 @@ from .contracts import (
 )
 from .data import prepare
 from .db import connect, init_db, insert_predictions, set_oidc_subject_active, utc_now
-from .ml import model_manifest, predict_rows
-from .pretrained import pretrained_manifest, score_pretrained_models
+from .ml_service import model_manifest, predict_rows, score_frame, serving_info
 
 
 def main() -> None:
@@ -125,7 +124,7 @@ def main() -> None:
         )
         print(f"Snapshots: {csv}\nManifest: {manifest}")
     elif args.command == "inspect-pretrained":
-        print(json.dumps(pretrained_manifest(), indent=2))
+        print(json.dumps(serving_info(), indent=2))
     elif args.command == "score-pretrained":
         if not args.features_csv or not args.output_csv:
             parser.error("score-pretrained requires --features-csv and --output-csv")
@@ -133,18 +132,17 @@ def main() -> None:
         if source.resolve() == output.resolve() or output.exists():
             parser.error("output CSV must be a new file different from the input")
         frame = pd.read_csv(source, dtype={"id_student": str, "snapshot_id": str})
-        names = ("lgb", "lr", "rf", "xgb") if args.model in (None, "all", "both") else (args.model,)
-        scores = score_pretrained_models(frame, names)
+        scores = score_frame(frame)
         output.parent.mkdir(parents=True, exist_ok=True)
         scores.to_csv(output, index=False)
-        registry = pretrained_manifest()
+        info = serving_info()
         report = {
-            "feature_schema": registry["feature_schema"],
-            "runtime_sklearn_version": registry["runtime_sklearn_version"],
-            "training_cutoff_verified": registry["training_cutoff_verified"],
-            "target_semantics_verified": registry["target_semantics_verified"],
-            "thresholds": registry["thresholds"],
-            "models": {name: registry["models"][name] for name in names},
+            "feature_schema": info["feature_schema"],
+            "mode": info["mode"],
+            "model_version": info["model_version"],
+            "artifact": info["artifact"],
+            "artifact_present": info["artifact_present"],
+            "threshold": info["threshold"],
             "input_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
             "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
             "rows": len(scores),
