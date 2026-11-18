@@ -1,5 +1,7 @@
 # Cấu trúc dự án và kiến trúc LearnGuard
 
+> Tài liệu này ghi lại cấu trúc tại commit `6bf9bb3`. Bản kiến trúc được cập nhật theo `main` sau khi merge ML adapter nằm ở [docs/architecture/system-design.md](architecture/system-design.md), cùng [module](architecture/modules/README.md) và [ADR](architecture/adr/README.md).
+
 Tài liệu này ánh xạ các module, component và luồng xử lý vào mã nguồn trên nhánh `main` tại commit `6bf9bb3291d228c9d72d7a3cb0cb9bcbab562683`. Phạm vi là kiến trúc **đang được triển khai trong repository**, không phải toàn bộ tính năng được đề xuất trong tài liệu kế hoạch.
 
 > **Nguồn đối chiếu:** Cây tệp và quan hệ import được kiểm tra trực tiếp trên `main`. Graphify hiện lập chỉ mục repository `kieuquy283/LearnGuard` tại commit `82e2b6a`, khác repository/commit cục bộ; vì vậy không dùng kết quả Graphify làm bằng chứng cho các chi tiết chỉ có trên `main`.

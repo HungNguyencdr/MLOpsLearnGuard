@@ -1,5 +1,11 @@
 # Tài liệu LearnGuard
 
+## Kiến trúc hệ thống
+
+- [Thiết kế hệ thống](architecture/system-design.md): kiến trúc hiện tại, luồng xử lý và đối chiếu với Technical Design cùng sơ đồ gốc.
+- [Các module](architecture/modules/README.md): trách nhiệm, giao diện và vị trí mã nguồn.
+- [ADR](architecture/adr/README.md): các quyết định và giới hạn triển khai.
+
 ## Kiến trúc và mã nguồn
 
 - [Cấu trúc dự án và kiến trúc](project-architecture.md): ánh xạ module, component và thư mục trên nhánh `main`; sơ đồ cùng các luồng dữ liệu, API và nghiệp vụ.
