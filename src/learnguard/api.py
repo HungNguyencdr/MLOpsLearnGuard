@@ -3,7 +3,9 @@ from __future__ import annotations
 import hmac
 import inspect
 import json
+import math
 import os
+import re
 import sqlite3
 import statistics
 import time
@@ -19,7 +21,13 @@ from .advisor import (
     configured_provider,
     generate_brief,
 )
-from .contracts import CUTOFF_DAY, AdvisorReview, CaseDecision
+from .contracts import (
+    CUTOFF_DAY,
+    FEATURE_SCHEMA_VERSION,
+    PREDICTION_SCHEMA_VERSION,
+    AdvisorReview,
+    CaseDecision,
+)
 from .db import (
     audit,
     connect,
@@ -48,6 +56,37 @@ ASSISTANT_HISTORY_LIMIT = 6
 
 class MalformedJSON(ValueError):
     pass
+
+
+def _validate_shap_metadata(shap_metadata: dict | None) -> bool:
+    """Return True only when SHAP metadata supports at-risk/raw interpretation."""
+    if not isinstance(shap_metadata, dict):
+        return False
+    base_value = shap_metadata.get("base_value")
+    return (
+        shap_metadata.get("explained_class") == "at_risk"
+        and shap_metadata.get("output_space") == "raw"
+        and isinstance(base_value, (int, float))
+        and not isinstance(base_value, bool)
+        and math.isfinite(base_value)
+        and shap_metadata.get("contribution_scope") in {"top_k", "all_features"}
+    )
+
+
+def _get_shap_direction(shap_value: int | float | None, metadata_valid: bool) -> str:
+    """Interpret SHAP direction only for a validated at-risk/raw explanation."""
+    if (
+        not metadata_valid
+        or isinstance(shap_value, bool)
+        or not isinstance(shap_value, (int, float))
+        or not math.isfinite(shap_value)
+    ):
+        return "undetermined"
+    if shap_value > 0:
+        return "increases_risk"
+    if shap_value < 0:
+        return "decreases_risk"
+    return "neutral"
 
 
 def create_app(config: dict | None = None) -> Flask:
@@ -152,8 +191,8 @@ def create_app(config: dict | None = None) -> Flask:
             body = response.get_json(silent=True)
             if isinstance(body, dict):
                 body.setdefault("request_id", g.request_id)
-                response.set_data(json.dumps(body))
-                response.mimetype = "application/json"
+                response.set_data(json.dumps(body, ensure_ascii=False))
+                response.mimetype = "application/json; charset=utf-8"
         app.logger.info(
             json.dumps(
                 {
@@ -354,10 +393,15 @@ def create_app(config: dict | None = None) -> Flask:
         if not record:
             return jsonify(error="not_found"), 404
 
+        shap_metadata = record.get("shap")
+        shap_metadata_valid = _validate_shap_metadata(shap_metadata)
+
         enriched = []
         for factor in record.get("risk_factors", []):
             feature = factor.get("feature", "")
-            shap = factor.get("shap_value", 0.0)
+            # Missing SHAP must remain missing; it must not become a false zero.
+            shap = factor.get("shap_value")
+            risk_direction = _get_shap_direction(shap, shap_metadata_valid)
             if feature.startswith("vle_"):
                 source_table = "studentVle + vle"
                 window = "Ngày 0 đến ngày 27"
@@ -399,7 +443,7 @@ def create_app(config: dict | None = None) -> Flask:
                     "feature": feature,
                     "observed_value": factor.get("observed_value"),
                     "shap_value": shap,
-                    "risk_direction": "increases_risk" if shap > 0 else "decreases_risk",
+                    "risk_direction": risk_direction,
                     "source_table": source_table,
                     "observation_window": window,
                     "aggregation": agg,
@@ -412,6 +456,8 @@ def create_app(config: dict | None = None) -> Flask:
         return jsonify(
             prediction_id=prediction_id,
             cutoff_day=record.get("cutoff_day", CUTOFF_DAY),
+            shap_metadata_valid=shap_metadata_valid,
+            shap_metadata=shap_metadata,
             items=enriched,
             count=len(enriched),
         )
@@ -420,14 +466,26 @@ def create_app(config: dict | None = None) -> Flask:
     @roles("advisor", "admin")
     def make_brief(prediction_id):
         with connect(app.config["DB_PATH"]) as db:
-            prediction = get_prediction(db, prediction_id)
-            if not prediction:
+            stored_prediction = get_prediction(db, prediction_id)
+            if not stored_prediction:
                 return jsonify(error="not_found"), 404
             existing = get_brief(db, prediction_id)
             if existing:
                 return jsonify(existing), 200
-            if prediction["status"] != "READY":
-                raise ValueError("cannot generate brief from abstained/failed prediction")
+            if stored_prediction.get("status") != "READY":
+                return jsonify(error="insufficient_data"), 422
+            key = stored_prediction.get("student_key")
+            if not isinstance(key, dict):
+                return jsonify(error="insufficient_data"), 422
+            prediction = _student_prediction(
+                db,
+                str(key.get("id_student", "")),
+                key.get("code_module"),
+                key.get("code_presentation"),
+                prediction_id=prediction_id,
+            )
+            if prediction is None:
+                return jsonify(error="insufficient_data"), 422
         # Do not hold a SQLite transaction or write lock during provider latency.
         brief = generate_brief(prediction, configured_provider())
         try:
@@ -746,45 +804,237 @@ def create_app(config: dict | None = None) -> Flask:
         student_id: str,
         module_code: str | None,
         presentation_code: str | None,
+        prediction_id: str | None = None,
     ) -> dict | None:
-        """Return this student's own usable prediction, or None.
+        """Load one exact enrollment prediction with its verified snapshot/evidence.
 
-        Rows are matched against the exact identity known for the thread: student id
-        plus module/presentation when the thread carries them. Another student's
-        prediction is never substituted or used to fill gaps.
+        Missing module/presentation is ambiguous and therefore returns None.
+        No prediction from another enrollment is ever substituted.
         """
+        identity = (student_id, module_code, presentation_code)
+        if not all(isinstance(value, str) and value.strip() for value in identity):
+            return None
+        if prediction_id is not None and (
+            not isinstance(prediction_id, str) or not prediction_id.strip()
+        ):
+            return None
+
         rows = db.execute(
-            "SELECT r.payload_json AS payload_json, pr.created_at AS run_created_at "
-            "FROM risk_predictions r "
-            "LEFT JOIN prediction_runs pr ON pr.run_id = r.run_id "
-            "WHERE json_extract(r.payload_json, '$.student_key.id_student') = ? "
-            "AND r.status = 'READY'",
-            (student_id,),
+            """
+            SELECT
+                r.prediction_id AS db_prediction_id,
+                r.status AS db_status,
+                r.snapshot_id AS db_snapshot_id,
+                r.payload_json AS payload_json,
+                pr.created_at AS run_created_at,
+                fs.student_key_json AS snapshot_student_key_json,
+                fs.cutoff_day AS snapshot_cutoff_day,
+                fs.schema_version AS snapshot_schema_version,
+                fs.features_json AS snapshot_features_json
+            FROM risk_predictions r
+            LEFT JOIN prediction_runs pr ON pr.run_id = r.run_id
+            LEFT JOIN feature_snapshots fs ON fs.snapshot_id = r.snapshot_id
+            WHERE CAST(json_extract(r.payload_json, '$.student_key.id_student') AS TEXT) = ?
+              AND r.status = 'READY'
+            """,
+            (str(student_id),),
         ).fetchall()
-        matches: list[tuple[str, str, dict]] = []
+
+        matches = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"])
+                snapshot_key = json.loads(row["snapshot_student_key_json"])
+                features = json.loads(row["snapshot_features_json"])
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+            if not all(isinstance(value, dict) for value in (payload, snapshot_key, features)):
+                continue
+
+            key = payload.get("student_key")
+            if not isinstance(key, dict):
+                continue
+
+            # Exact enrollment match; never treat omitted fields as wildcards.
+            expected_key = {
+                "id_student": student_id,
+                "code_module": module_code,
+                "code_presentation": presentation_code,
+            }
+            if any(str(key.get(field)) != value for field, value in expected_key.items()):
+                continue
+            if any(
+                str(snapshot_key.get(field)) != value
+                for field, value in expected_key.items()
+            ):
+                continue
+
+            db_prediction_id = row["db_prediction_id"]
+            if payload.get("prediction_id") != db_prediction_id:
+                continue
+            if prediction_id is not None and db_prediction_id != prediction_id:
+                continue
+            if row["db_status"] != payload.get("status") or payload.get("status") != "READY":
+                continue
+            if payload.get("cutoff_day") != CUTOFF_DAY:
+                continue
+            if payload.get("feature_snapshot_id") != row["db_snapshot_id"]:
+                continue
+            if row["snapshot_cutoff_day"] != CUTOFF_DAY:
+                continue
+            if row["snapshot_schema_version"] != FEATURE_SCHEMA_VERSION:
+                continue
+
+            # Compare persisted evidence with the prediction payload.
+            embedded = payload.get("risk_factors")
+            if not isinstance(embedded, list):
+                continue
+            embedded_by_id = {
+                item.get("evidence_id"): item
+                for item in embedded
+                if isinstance(item, dict) and isinstance(item.get("evidence_id"), str)
+            }
+            if len(embedded_by_id) != len(embedded):
+                continue
+
+            db_evidence_rows = db.execute(
+                "SELECT evidence_id, payload_json FROM risk_factors WHERE prediction_id = ?",
+                (db_prediction_id,),
+            ).fetchall()
+            verified = {}
+            evidence_valid = True
+            for evidence_row in db_evidence_rows:
+                try:
+                    factor = json.loads(evidence_row["payload_json"])
+                except (json.JSONDecodeError, TypeError):
+                    evidence_valid = False
+                    break
+                evidence_id = evidence_row["evidence_id"]
+                if (
+                    not isinstance(factor, dict)
+                    or factor.get("evidence_id") != evidence_id
+                    or embedded_by_id.get(evidence_id) != factor
+                    or factor.get("source_refs") != [row["db_snapshot_id"]]
+                ):
+                    evidence_valid = False
+                    break
+                verified[evidence_id] = factor
+
+            if not evidence_valid or set(verified) != set(embedded_by_id):
+                continue
+
+            # Evidence values must be the values stored in this exact snapshot.
+            for factor in verified.values():
+                feature = factor.get("feature")
+                if feature not in features or features[feature] != factor.get("observed_value"):
+                    evidence_valid = False
+                    break
+            if not evidence_valid:
+                continue
+
+            payload["features"] = features
+            payload["risk_factors"] = list(verified.values())
+            payload["feature_snapshot_id"] = row["db_snapshot_id"]
+            matches.append(
+                (
+                    row["run_created_at"] or "",
+                    str(db_prediction_id),
+                    payload,
+                )
+            )
+
+        if prediction_id is not None:
+            # Exact prediction requested: do not fall back to another prediction.
+            exact = [item for item in matches if item[1] == prediction_id]
+            return exact[0][2] if exact else None
+
+        if not matches:
+            return None
+        matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return matches[0][2]
+
+    _STUDENT_ID_QUERY_RE = re.compile(
+        r"(?:sinh\s*vi[eê]n|h[oọ]c\s*vi[eê]n|\bsv\b|m[aã]\s*(?:s[oố]\s*)?(?:sv|sinh\s*vi[eê]n)?|student(?:\s*id)?|id_student)"
+        r"(?:\s+(?:m[aã](?:\s*s[oố])?|id))?\s*[:#-]?\s*(\d{3,12})\b",
+        re.IGNORECASE,
+    )
+
+    def _extract_queried_student_id(user_content: str) -> str | None:
+        try:
+            from . import assistant_context
+
+            if hasattr(assistant_context, "extract_student_id_from_query"):
+                return assistant_context.extract_student_id_from_query(user_content)
+        except ImportError:
+            pass
+        match = _STUDENT_ID_QUERY_RE.search(user_content or "")
+        return match.group(1) if match else None
+
+    def _find_student_prediction_by_id(
+        db,
+        student_id: str,
+        module_code: str | None = None,
+        presentation_code: str | None = None,
+    ) -> tuple[dict | None, bool]:
+        """Tìm prediction hợp lệ cho student_id. Trả về (prediction, is_ambiguous)."""
+        if module_code and presentation_code:
+            return _student_prediction(db, student_id, module_code, presentation_code), False
+
+        rows = db.execute(
+            "SELECT payload_json FROM risk_predictions WHERE status = 'READY'"
+        ).fetchall()
+
+        enrollments: set[tuple[str, str]] = set()
         for row in rows:
             try:
                 payload = json.loads(row["payload_json"])
             except (json.JSONDecodeError, TypeError):
                 continue
-            if not isinstance(payload, dict) or payload.get("risk_score") is None:
+            if not isinstance(payload, dict):
                 continue
             key = payload.get("student_key")
             if not isinstance(key, dict):
                 continue
-            if str(key.get("id_student")) != str(student_id):
+            if str(key.get("id_student") or "").strip() != str(student_id).strip():
                 continue
-            if module_code and str(key.get("code_module")) != str(module_code):
-                continue
-            if presentation_code and str(key.get("code_presentation")) != str(presentation_code):
-                continue
-            matches.append(
-                (row["run_created_at"] or "", str(payload.get("prediction_id") or ""), payload)
-            )
-        if not matches:
-            return None
-        matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return matches[0][2]
+            mod = key.get("code_module")
+            pres = key.get("code_presentation")
+            if mod and pres:
+                enrollments.add((str(mod), str(pres)))
+
+        valid_enrollments: list[dict] = []
+        for mod, pres in sorted(enrollments):
+            pred = _student_prediction(db, student_id, mod, pres)
+            if pred is not None:
+                valid_enrollments.append(pred)
+
+        if len(valid_enrollments) == 1:
+            return valid_enrollments[0], False
+        if len(valid_enrollments) > 1:
+            return None, True
+        return None, False
+
+    def _resolve_turn_target(
+        db, thread: dict, user_content: str, ctx: dict
+    ) -> tuple[dict | None, str | None, bool, bool]:
+        """Xác định (pred_data, target_student_id, ambiguous, is_cross_student) cho lượt hỏi."""
+        thread_student_id = _thread_student_id(thread)
+        queried_student_id = _extract_queried_student_id(user_content)
+        ctx_student_id = str(ctx["student_id"]).strip() if ctx.get("student_id") else None
+
+        target_student_id = queried_student_id or ctx_student_id or thread_student_id
+        if not target_student_id:
+            return None, None, False, False
+
+        is_cross_student = bool(thread_student_id and target_student_id != thread_student_id)
+        if not is_cross_student and target_student_id == thread_student_id:
+            return _thread_prediction(db, thread), target_student_id, False, False
+
+        mod = ctx.get("module_code") if ctx_student_id == target_student_id else None
+        pres = ctx.get("presentation_code") if ctx_student_id == target_student_id else None
+        pred_data, ambiguous = _find_student_prediction_by_id(db, target_student_id, mod, pres)
+        return pred_data, target_student_id, ambiguous, is_cross_student
 
     def _chat_history(
         db, thread_id: str, exclude_message_id: str | None = None
@@ -977,6 +1227,8 @@ def create_app(config: dict | None = None) -> Flask:
         actor_id,
         actor_role,
         request_id,
+        target_student_id: str | None = None,
+        ambiguous: bool = False,
     ):
         """True SSE: forward each provider chunk as it arrives, persist once at the end."""
         model = getattr(configured_assistant_stream_provider(), "model", None)
@@ -1024,7 +1276,14 @@ def create_app(config: dict | None = None) -> Flask:
                         generation_method,
                         provider_model,
                         validation_status,
-                    ) = _generate_assistant_reply(thread, user_content, pred_data, chat_history)
+                    ) = _generate_assistant_reply(
+                        thread,
+                        user_content,
+                        pred_data,
+                        chat_history,
+                        target_student_id=target_student_id,
+                        ambiguous=ambiguous,
+                    )
                     text_parts.append(content)
                     yield _sse("token", {"delta": content})
                 else:
@@ -1102,8 +1361,9 @@ def create_app(config: dict | None = None) -> Flask:
 
         return Response(
             stream_with_context(event_stream()),
-            mimetype="text/event-stream",
+            mimetype="text/event-stream; charset=utf-8",
             headers={
+                "Content-Type": "text/event-stream; charset=utf-8",
                 "Cache-Control": "no-cache",
                 "X-Accel-Buffering": "no",
                 "Connection": "keep-alive",
@@ -1135,13 +1395,15 @@ def create_app(config: dict | None = None) -> Flask:
         user_prompt: str,
         pred_data: dict | None,
         chat_history: list[dict[str, str]] | None = None,
+        target_student_id: str | None = None,
+        ambiguous: bool = False,
     ) -> tuple[str, list[str], str, str, str]:
-        """Build a reply grounded in this thread's own prediction and prior turns.
+        """Build a reply grounded in this turn's own prediction and prior turns.
 
         Database-free on purpose: every read happens before the call, so no
         transaction or row lock is held while a provider is slow or unreachable.
         """
-        student_id = _thread_student_id(thread)
+        student_id = target_student_id or _thread_student_id(thread)
 
         # Prefer multi-provider LLM path when prediction context is available.
         if pred_data:
@@ -1195,10 +1457,19 @@ def create_app(config: dict | None = None) -> Flask:
                 pass
 
         if student_id:
+            if ambiguous:
+                content = (
+                    f"Sinh viên {student_id} hiện có nhiều học phần/kỳ học trong hệ thống "
+                    "nên chưa thể xác định duy nhất một hồ sơ tại mốc Ngày 27.\n\n"
+                    "Cố vấn vui lòng chọn đúng sinh viên và học phần cụ thể từ danh sách theo dõi."
+                )
+                return content, [], "rule_template", "learnguard-assistant-rules", "ambiguous_student"
+
             # No usable prediction for this exact identity: explain the gap, never guess.
             content = (
                 f"Hiện chưa tìm thấy hồ sơ dự báo rủi ro cho sinh viên {student_id} tại mốc Ngày 27.\n\n"
-                "Cố vấn nên liên hệ trực tiếp với sinh viên để nắm bắt tình hình học tập thực tế."
+                "Cố vấn nên kiểm tra lại mã sinh viên, chọn sinh viên từ danh sách theo dõi "
+                "hoặc liên hệ trực tiếp với sinh viên để nắm bắt tình hình học tập thực tế."
             )
             return content, [], "rule_template", "learnguard-assistant-rules", "no_prediction"
 
@@ -1345,9 +1616,16 @@ def create_app(config: dict | None = None) -> Flask:
                 request_id=g.request_id,
             )
 
-            # Persist first, then replay only what is stored (current turn excluded).
-            chat_history = _chat_history(db, thread_id, exclude_message_id=user_msg_id)
-            pred_data = _thread_prediction(db, thread)
+            # Resolve target student for this turn (supports cross-student queries in an open thread).
+            pred_data, target_student_id, ambiguous, is_cross_student = _resolve_turn_target(
+                db, thread, user_content, ctx
+            )
+            # Do not replay prior conversation from another student into a cross-student query.
+            chat_history = (
+                []
+                if is_cross_student
+                else _chat_history(db, thread_id, exclude_message_id=user_msg_id)
+            )
 
             # Reserve the reply inside phase A so a turn is never half-written.
             assistant_msg_id = f"msg-{uuid4().hex[:12]}"
@@ -1380,6 +1658,8 @@ def create_app(config: dict | None = None) -> Flask:
                 actor_id=actor_id,
                 actor_role=actor_role,
                 request_id=req_id,
+                target_student_id=target_student_id,
+                ambiguous=ambiguous,
             )
 
         started = time.perf_counter()
@@ -1390,7 +1670,14 @@ def create_app(config: dict | None = None) -> Flask:
                 gen_method,
                 provider_model,
                 val_status,
-            ) = _generate_assistant_reply(thread, user_content, pred_data, chat_history)
+            ) = _generate_assistant_reply(
+                thread,
+                user_content,
+                pred_data,
+                chat_history,
+                target_student_id=target_student_id,
+                ambiguous=ambiguous,
+            )
         except Exception:  # the reserved turn always gets a safe reply
             app.logger.exception("assistant generation failed request_id=%s", req_id)
             content = (
@@ -1478,14 +1765,6 @@ def create_app(config: dict | None = None) -> Flask:
         return jsonify(status="recorded", feedback_id=feedback_id), 200
 
     return app
-
-
-if __name__ == "__main__":
-    app = create_app()
-    app.run(
-        host=os.getenv("LEARNGUARD_HOST", "127.0.0.1"),
-        port=int(os.getenv("LEARNGUARD_PORT", "5000")),
-    )
 
 
 if __name__ == "__main__":

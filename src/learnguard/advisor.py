@@ -100,6 +100,31 @@ def summary_for(context: dict) -> str:
 
 
 def context_from_prediction(prediction: dict) -> dict:
+    # API requests attach these fields only after joining and verifying the exact
+    # enrollment, feature snapshot and persisted evidence. Keep the pure helper
+    # usable for isolated legacy/unit fixtures that do not model database provenance.
+    provenance_present = any(
+        name in prediction
+        for name in ("student_key", "feature_snapshot_id", "features")
+    )
+    if provenance_present:
+        key = prediction.get("student_key")
+        snapshot_id = prediction.get("feature_snapshot_id")
+        features = prediction.get("features")
+        if (
+            not isinstance(key, dict)
+            or not all(
+                isinstance(key.get(name), str) and key[name].strip()
+                for name in ("id_student", "code_module", "code_presentation")
+            )
+            or not isinstance(snapshot_id, str)
+            or not snapshot_id.strip()
+            or not isinstance(features, dict)
+            or set(features) != set(FEATURES)
+            or any(value is None for value in features.values())
+        ):
+            raise ValueError("brief requires a verified enrollment and 33-feature snapshot")
+
     if (
         prediction.get("status") != "READY"
         or not isinstance(prediction.get("risk_score"), (int, float))
@@ -126,8 +151,19 @@ def context_from_prediction(prediction: dict) -> dict:
             or not math.isfinite(item["shap_value"])
             or not isinstance(item.get("observed_value"), (str, int, float))
             or isinstance(item.get("observed_value"), bool)
+            or (
+                provenance_present
+                and item.get("source_refs") != [prediction["feature_snapshot_id"]]
+            )
+            or (
+                provenance_present
+                and (
+                    item["feature"] not in prediction["features"]
+                    or item["observed_value"] != prediction["features"][item["feature"]]
+                )
+            )
         ):
-            raise ValueError("prediction evidence is invalid")
+            raise ValueError("prediction evidence is invalid or outside verified snapshot")
         evidence.append(
             {
                 "evidence_id": item["evidence_id"],
@@ -136,18 +172,35 @@ def context_from_prediction(prediction: dict) -> dict:
                 "shap_value": item["shap_value"],
             }
         )
+    shap = prediction.get("shap")
+    shap_metadata_valid = (
+        isinstance(shap, dict)
+        and shap.get("explained_class") == "at_risk"
+        and shap.get("output_space") == "raw"
+        and isinstance(shap.get("base_value"), (int, float))
+        and not isinstance(shap.get("base_value"), bool)
+        and math.isfinite(shap["base_value"])
+        and shap.get("contribution_scope") in {"top_k", "all_features"}
+    )
     limitations = prediction.get("limitations", [])
     if not isinstance(limitations, list) or not all(
         isinstance(value, str) for value in limitations
     ):
         raise ValueError("prediction limitations are invalid")
     limitations = [value for value in limitations if value in SAFE_LIMITATIONS]
+    if not shap_metadata_valid and provenance_present:
+        limitations.append("Metadata SHAP không hợp lệ; không diễn giải chiều đóng góp.")
     return {
         "prediction_id": prediction["prediction_id"],
         "cutoff_day": prediction["cutoff_day"],
         "risk_score": prediction["risk_score"],
+        "threshold": prediction.get("threshold"),
+        "student_key": dict(prediction["student_key"]) if provenance_present else None,
+        "feature_snapshot_id": prediction.get("feature_snapshot_id"),
+        "features": dict(prediction["features"]) if provenance_present else None,
         "model_version": prediction["model_version"],
         "evidence": evidence,
+        "shap_metadata_valid": shap_metadata_valid,
         "limitations": limitations,
         "allowed_support_options": list(ALLOWED_OPTIONS),
     }
@@ -387,6 +440,7 @@ def _chat_openai_compatible(
         timeout=timeout,
     )
     response.raise_for_status()
+    response.encoding = "utf-8"
     data = response.json()
     return str(data["choices"][0]["message"]["content"])
 
@@ -401,7 +455,7 @@ def _chat_gemini(
     timeout: int = 30,
 ) -> str:
     url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
         f"{model}:generateContent?key={api_key}"
     )
     response = requests.post(
@@ -415,6 +469,7 @@ def _chat_gemini(
         timeout=timeout,
     )
     response.raise_for_status()
+    response.encoding = "utf-8"
     body = response.json()
     candidates = body.get("candidates", [])
     if not candidates:
@@ -436,7 +491,7 @@ def _chat_claude(
     timeout: int = 30,
 ) -> str:
     response = requests.post(
-        "https://api.anthropic.com/v1/messages",
+        "[https://api.anthropic.com/v1/messages](https://api.anthropic.com/v1/messages)",
         headers={
             "x-api-key": api_key,
             "anthropic-version": "2023-06-01",
@@ -452,6 +507,7 @@ def _chat_claude(
         timeout=timeout,
     )
     response.raise_for_status()
+    response.encoding = "utf-8"
     body = response.json()
     texts = [
         block.get("text", "") for block in body.get("content", []) if block.get("type") == "text"
@@ -493,7 +549,7 @@ def _chat_openai_responses_json(
         "required": ["summary", "observations", "uncertainties", "suggested_support_options"],
     }
     response = requests.post(
-        "https://api.openai.com/v1/responses",
+        "[https://api.openai.com/v1/responses](https://api.openai.com/v1/responses)",
         headers={"Authorization": f"Bearer {api_key}"},
         json={
             "model": model,
@@ -512,6 +568,7 @@ def _chat_openai_responses_json(
         timeout=timeout,
     )
     response.raise_for_status()
+    response.encoding = "utf-8"
     body = response.json()
     if body.get("status") != "completed":
         raise ValueError("incomplete provider response")
@@ -536,7 +593,7 @@ def _invoke_chat(
 ) -> str:
     if provider == "openai":
         return _chat_openai_compatible(
-            base_url="https://api.openai.com/v1",
+            base_url="[https://api.openai.com/v1](https://api.openai.com/v1)",
             api_key=api_key,
             model=model,
             system_prompt=system_prompt,
@@ -682,11 +739,16 @@ def configured_assistant_provider() -> Callable[[str, str], str] | None:
 
 
 def _iter_stream_payloads(response) -> Iterator[dict]:
-    """Decode JSON payloads from a provider's SSE stream."""
-    for raw_line in response.iter_lines(decode_unicode=True):
+    """Decode JSON payloads from a provider's SSE stream strictly as UTF-8."""
+    if hasattr(response, "encoding"):
+        response.encoding = "utf-8"
+    for raw_line in response.iter_lines(decode_unicode=False):
         if not raw_line:
             continue
-        line = raw_line.strip()
+        if isinstance(raw_line, bytes):
+            line = raw_line.decode("utf-8").strip()
+        else:
+            line = str(raw_line).strip()
         if not line.startswith("data:"):
             continue
         payload = line[len("data:") :].strip()
@@ -744,7 +806,7 @@ def _stream_gemini(
     timeout: int = 30,
 ) -> Iterator[str]:
     url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
         f"{model}:streamGenerateContent?alt=sse&key={api_key}"
     )
     response = requests.post(
@@ -781,7 +843,7 @@ def _stream_claude(
     timeout: int = 30,
 ) -> Iterator[str]:
     response = requests.post(
-        "https://api.anthropic.com/v1/messages",
+        "[https://api.anthropic.com/v1/messages](https://api.anthropic.com/v1/messages)",
         headers={
             "x-api-key": api_key,
             "anthropic-version": "2023-06-01",
@@ -819,7 +881,7 @@ def _stream_chat(
 ) -> Iterator[str]:
     if provider in {"openai", "opensource"}:
         return _stream_openai_compatible(
-            base_url=base_url or "https://api.openai.com/v1",
+            base_url=base_url or "[https://api.openai.com/v1](https://api.openai.com/v1)",
             api_key=api_key or "not-needed",
             model=model,
             system_prompt=system_prompt,
