@@ -1,8 +1,7 @@
 """Model-serving adapter. Training stays on Kaggle.
 
-Loads ``model_pipeline.joblib`` (preprocessing + classifier). If that file is
-not in this package directory yet, ``predict_rows`` returns schema-valid mock
-predictions so the advisor API and UI keep working.
+Loads the single ``model_pipeline.joblib`` artifact (preprocessing + classifier).
+Inference fails if the artifact is missing; demo records are created by ``seed-demo``.
 """
 
 from __future__ import annotations
@@ -30,8 +29,6 @@ from .contracts import (
 PACKAGE_DIR = Path(__file__).resolve().parent
 ARTIFACT_NAME = "model_pipeline.joblib"
 DEFAULT_THRESHOLD = 0.4004
-ACCEPTED_MODEL_NAMES = frozenset({"lgb", "lr", "rf", "xgb", "pipeline"})
-MOCK_MODEL_VERSION = "notebook-mock-fallback"
 _NUMERIC_SKIP = set(STATIC_FEATURES[:5] + ("disability",))
 
 
@@ -47,8 +44,8 @@ def serving_info() -> dict:
         return {
             "artifact": ARTIFACT_NAME,
             "artifact_present": False,
-            "mode": "mock",
-            "model_version": MOCK_MODEL_VERSION,
+            "mode": "unavailable",
+            "model_version": None,
             "artifact_sha256": None,
             "threshold": DEFAULT_THRESHOLD,
             "feature_schema": FEATURE_SCHEMA_VERSION,
@@ -68,10 +65,10 @@ def serving_info() -> dict:
 
 
 def load_pipeline():
-    """Load the bundled pipeline, or return None when the artifact is absent."""
+    """Load the bundled pipeline or fail before producing any scores."""
     path = artifact_path()
     if not path.is_file():
-        return None
+        raise FileNotFoundError(f"model artifact missing: {path}; run cannot produce predictions")
     model = joblib.load(path)
     if not hasattr(model, "predict_proba"):
         raise ValueError(
@@ -82,23 +79,18 @@ def load_pipeline():
 
 
 def model_manifest(
-    name: str,
     dataset_sha256: str,
     data_manifest: dict | None = None,
     data_manifest_sha256: str | None = None,
 ) -> dict:
-    """Inference-run metadata consumed by ``insert_predictions``.
-
-    ``name`` is accepted for the existing CLI (``lgb``/``lr``/``rf``/``xgb``).
-    Every name resolves to the single pipeline artifact.
-    """
-    if name not in ACCEPTED_MODEL_NAMES:
-        raise ValueError(f"unknown model: {name}")
+    """Inference-run metadata for the single packaged pipeline artifact."""
     info = serving_info()
+    if not info["artifact_present"]:
+        raise FileNotFoundError(f"model artifact missing: {artifact_path()}")
     source = data_manifest or {}
     return {
         "model_version": info["model_version"],
-        "model_kind": "pipeline" if info["artifact_present"] else "mock",
+        "model_kind": "pipeline",
         "artifact": info["artifact"],
         "artifact_sha256": info["artifact_sha256"],
         "dataset_sha256": dataset_sha256,
@@ -151,24 +143,19 @@ def validate_snapshots(frame: pd.DataFrame, with_target: bool = False) -> None:
         raise ValueError("snapshot has no rows")
 
 
-def predict_rows(frame: pd.DataFrame, model_name: str = "lgb") -> list[RiskPrediction]:
+def predict_rows(frame: pd.DataFrame) -> list[RiskPrediction]:
     """Score day-27 snapshots into the existing ``RiskPrediction`` schema."""
-    if model_name not in ACCEPTED_MODEL_NAMES:
-        raise ValueError(f"unknown model: {model_name}")
     validate_snapshots(frame)
     info = serving_info()
     model = load_pipeline()
-    if model is None:
-        predictions = [_mock_prediction(row, info) for _, row in frame.iterrows()]
-    else:
-        predictions = _pipeline_predictions(frame, model, info)
+    predictions = _pipeline_predictions(frame, model, info)
     for prediction in predictions:
         validate_prediction_schema(prediction.to_dict())
     return predictions
 
 
 def score_frame(frame: pd.DataFrame) -> pd.DataFrame:
-    """Class-1 probabilities for a feature CSV. Uses the mock scorer if needed."""
+    """Class-1 probabilities from the packaged pipeline for a feature CSV."""
     if frame.empty:
         raise ValueError("pretrained input has no rows")
     info = serving_info()
@@ -177,10 +164,6 @@ def score_frame(frame: pd.DataFrame) -> pd.DataFrame:
     for column in ("id_student", "code_module", "code_presentation", "snapshot_id"):
         if column in frame.columns:
             result[column] = frame[column]
-    if model is None:
-        result["class_1_probability"] = [_mock_probability(row) for _, row in frame.iterrows()]
-        result["model_version"] = info["model_version"]
-        return result
     inputs = _model_inputs(frame, model)
     scores = np.asarray(model.predict_proba(inputs), dtype=float)[:, 1]
     result["class_1_probability"] = scores
@@ -260,83 +243,6 @@ def _pipeline_predictions(frame: pd.DataFrame, model, info: dict) -> list[RiskPr
                 )
             )
     return predictions
-
-
-def _mock_prediction(row: pd.Series, info: dict) -> RiskPrediction:
-    snapshot_id = str(row.snapshot_id)
-    model_version = info["model_version"]
-    key = StudentKey(str(row.id_student), str(row.code_module), str(row.code_presentation))
-    prediction_id = hashlib.sha256(f"{snapshot_id}|{model_version}".encode()).hexdigest()[:24]
-    if not np.isfinite(_mock_probability(row)):
-        return RiskPrediction(
-            prediction_id,
-            key,
-            CUTOFF_DAY,
-            "INSUFFICIENT_DATA",
-            model_version,
-            snapshot_id,
-            limitations=["Thiếu feature số trong snapshot."],
-            is_demo=True,
-        )
-    score = _mock_probability(row)
-    factors = _mock_factors(row, snapshot_id, model_version)
-    return RiskPrediction(
-        prediction_id=prediction_id,
-        student_key=key,
-        cutoff_day=CUTOFF_DAY,
-        status="READY",
-        model_version=model_version,
-        feature_snapshot_id=snapshot_id,
-        risk_score=score,
-        predicted_label=int(score >= DEFAULT_THRESHOLD),
-        threshold=DEFAULT_THRESHOLD,
-        risk_factors=factors,
-        limitations=[
-            "Bản mock: chưa có model_pipeline.joblib. Điểm và SHAP không phải dự báo của model Kaggle.",
-        ],
-        is_demo=True,
-        shap=SHAPMetadata("at_risk", "raw", 0.0, "top_k"),
-    )
-
-
-def _mock_probability(row: pd.Series) -> float:
-    clicks = _num(row, "vle_total_clicks")
-    days = _num(row, "vle_active_days")
-    avg = _num(row, "assess_avg_score")
-    late = _num(row, "assess_avg_days_late")
-    attempts = _num(row, "num_of_prev_attempts")
-    if not all(np.isfinite(value) for value in (clicks, days, avg, late, attempts)):
-        return float("nan")
-    logit = 1.2 - clicks / 400.0 - days / 12.0 - avg / 80.0 + late / 20.0 + attempts * 0.35
-    return float(1.0 / (1.0 + np.exp(-logit)))
-
-
-def _mock_factors(row: pd.Series, snapshot_id: str, model_version: str) -> list[RiskFactor]:
-    signals = {
-        "vle_total_clicks": -_num(row, "vle_total_clicks") / 400.0,
-        "vle_active_days": -_num(row, "vle_active_days") / 12.0,
-        "assess_avg_score": -_num(row, "assess_avg_score") / 80.0,
-        "assess_avg_days_late": _num(row, "assess_avg_days_late") / 20.0,
-        "num_of_prev_attempts": _num(row, "num_of_prev_attempts") * 0.35,
-    }
-    ranked = sorted(signals, key=lambda name: abs(signals[name]), reverse=True)[:3]
-    factors = []
-    for feature in ranked:
-        value = row.get(feature, 0)
-        if isinstance(value, np.generic):
-            value = value.item()
-        if pd.isna(value):
-            value = "Thiếu dữ liệu"
-        factors.append(
-            RiskFactor(
-                feature=feature,
-                observed_value=value,
-                shap_value=float(signals[feature]),
-                evidence_id=f"{snapshot_id}:{model_version}:{feature}",
-                source_refs=[snapshot_id],
-            )
-        )
-    return factors
 
 
 def _model_feature_names(model) -> list[str]:
@@ -468,12 +374,3 @@ def _top_factors(
         if len(factors) == 3:
             break
     return factors
-
-
-def _num(row: pd.Series, name: str) -> float:
-    if name not in row.index:
-        return 0.0
-    value = pd.to_numeric(row[name], errors="coerce")
-    if pd.isna(value):
-        return 0.0
-    return float(value)

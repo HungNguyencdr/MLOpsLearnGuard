@@ -1,3 +1,3 @@
 # Model artifacts
 
-Engine chính dùng `src/learnguard/lgb_model.pkl` hoặc `lr_model.pkl` cùng registry checksum trong `src/learnguard/pretrained_models.json`; xem [mô tả engine](../docs/data-ml/pretrained-models.md). `artifacts/models` chỉ giữ artifact lịch sử của prototype 6 feature, không được lệnh `batch-predict` hiện tại nạp.
+`artifacts/models/legacy/` giữ bốn pipeline `.pkl` và manifest checksum từ notebook để đối chiếu nghiên cứu bằng `tests/test_pretrained.py`; xem [mô tả model](../docs/data-ml/pretrained-models.md). `batch-predict` không nạp các file này: artifact đang phục vụ là `src/learnguard/model_pipeline.joblib` được đóng gói trong backend.

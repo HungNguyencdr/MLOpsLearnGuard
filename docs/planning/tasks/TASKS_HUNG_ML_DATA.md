@@ -89,7 +89,7 @@ Việc chia ngẫu nhiên theo dòng (`row-wise split`) này gặp phải **2 r�
    - Bảng thông số Hyperparameters chi tiết của 4 mô hình: Baseline (Logistic Regression), Random Forest, XGBoost và Champion (LightGBM).
    - Ngưỡng threshold tối ưu F1: Baseline (`0.4030`), RF (`0.3650`), XGB (`0.3715`), LGB (`0.3811`).
    - Bảng so sánh đa chiều: PR-AUC, ROC-AUC, F1, Recall, Precision, Flagged Rate và Ma trận nhầm lẫn (Confusion Matrix).
-   - Mã băm SHA-256 chính thức của các file artifact `.pkl` trong `src/learnguard/`.
+   - Mã băm SHA-256 chính thức của các file artifact `.pkl` trong `artifacts/models/legacy/`.
 2. Trình bày rõ luận điểm giải thích SHAP:
    - SHAP giải thích đóng góp toán học của đặc trưng, **không suy diễn quan hệ nhân quả**.
    - Cố vấn học tập là người ra quyết định can thiệp cuối cùng (Human-in-the-Loop).

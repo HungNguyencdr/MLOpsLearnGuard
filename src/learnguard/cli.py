@@ -35,8 +35,8 @@ def main() -> None:
             "seed-demo",
             "prepare",
             "batch-predict",
-            "inspect-pretrained",
-            "score-pretrained",
+            "inspect-model",
+            "score-model",
             "set-oidc-user-active",
             "migrate",
             "import-oulad",
@@ -60,7 +60,6 @@ def main() -> None:
     parser.add_argument("--subject", help="OIDC subject to activate/deactivate")
     parser.add_argument("--active", choices=["true", "false"])
     parser.add_argument("--sqlite-db", help="existing SQLite System DB to copy into PostgreSQL")
-    parser.add_argument("--model", choices=["lgb", "lr", "rf", "xgb", "all", "both"], default=None)
     args = parser.parse_args()
     db_path = os.getenv("LEARNGUARD_DATABASE_URL") or os.getenv("LEARNGUARD_DB", "learnguard.db")
     if args.command == "migrate":
@@ -123,11 +122,11 @@ def main() -> None:
             dataset_sha256=args.dataset_sha256,
         )
         print(f"Snapshots: {csv}\nManifest: {manifest}")
-    elif args.command == "inspect-pretrained":
+    elif args.command == "inspect-model":
         print(json.dumps(serving_info(), indent=2))
-    elif args.command == "score-pretrained":
+    elif args.command == "score-model":
         if not args.features_csv or not args.output_csv:
-            parser.error("score-pretrained requires --features-csv and --output-csv")
+            parser.error("score-model requires --features-csv and --output-csv")
         source, output = Path(args.features_csv), Path(args.output_csv)
         if source.resolve() == output.resolve() or output.exists():
             parser.error("output CSV must be a new file different from the input")
@@ -151,12 +150,9 @@ def main() -> None:
         report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"Scores: {output}\nManifest: {report_path}")
     elif args.command == "batch-predict":
-        if args.model in ("both", "all"):
-            parser.error("batch-predict accepts one model: lgb, lr, rf, or xgb")
         init_db(db_path)
         run_started_at = utc_now()
         frame = pd.read_csv(args.snapshot_csv, dtype={"id_student": str})
-        model_name = args.model or "lgb"
         snapshot_path = Path(args.snapshot_csv)
         dataset_sha256 = hashlib.sha256(snapshot_path.read_bytes()).hexdigest()
         source_manifest = None
@@ -175,9 +171,9 @@ def main() -> None:
                 "batch-predict requires data_manifest.json next to the snapshot; "
                 "run prepare first or pass --allow-unverified-source"
             )
-        manifest = model_manifest(model_name, dataset_sha256, source_manifest, data_manifest_sha256)
+        manifest = model_manifest(dataset_sha256, source_manifest, data_manifest_sha256)
         manifest["run_started_at"] = run_started_at
-        predictions = predict_rows(frame, model_name)
+        predictions = predict_rows(frame)
         snapshots = {}
         for _, row in frame.iterrows():
             values = {}

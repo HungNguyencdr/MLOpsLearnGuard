@@ -40,7 +40,7 @@ Tương ứng TN=4.773, FP=4.042, FN=1.443, TP=5.477. Tổng số mẫu trong ma
 
 ## Artifact và truy xuất
 
-SHA-256 joblib được cung cấp cho lần chạy mới: `f7335c822e2858219fd1541095448435eadb2fd225f16a555fde07bd3293cb15`. Tên file không được cung cấp và artifact chưa có trong workspace, nên checksum này chưa được xác minh và chưa thay thế checksum các `.pkl` mà ứng dụng hiện đang nạp. Registry ghi nhận riêng hash được báo cáo và trạng thái xác minh.
+Ứng dụng hiện nạp `src/learnguard/model_pipeline.joblib`; SHA-256 của file trong repository là `4732ce05bf02ad68959ccbd0001d1e4d40cb84886b66f7d1704890c9db395b0c`. Một báo cáo notebook khác nêu hash `f7335c822e2858219fd1541095448435eadb2fd225f16a555fde07bd3293cb15`, nhưng chưa có bằng chứng liên kết hash đó với artifact đang phục vụ. Các chỉ số trong card này không được tự động gắn cho `.joblib` hiện tại; cần đánh giá riêng đúng file và cohort.
 
 ## Giới hạn và sử dụng
 

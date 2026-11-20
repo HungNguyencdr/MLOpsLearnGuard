@@ -17,7 +17,7 @@ Ranh giới quan trọng của thiết kế gốc: score là ước lượng, kh
 | ML | OULAD → cutoff → feature → LightGBM → SHAP | `data.py` tạo snapshot; `ml_service.py` tải `model_pipeline.joblib`, suy luận batch, tạo evidence. Artifact hiện là LightGBM pipeline. |
 | LLM | Prompt, context, provider, API status, rule template | `advisor.py` và `assistant_context.py` cung cấp provider, kiểm tra nội dung và fallback. |
 | Lưu trữ | System DB chung | PostgreSQL trong Compose; SQLite được hỗ trợ cho local/dev. |
-| Model thiếu | Thiết kế gốc yêu cầu abstain/failed, không xuất score giả | `ml_service.py` hiện trả prediction mock có `is_demo=True` khi thiếu artifact. Không được coi mock là dự báo thật. |
+| Model thiếu | Thiết kế gốc yêu cầu abstain/failed, không xuất score giả | Lệnh suy luận dừng với `FileNotFoundError`; không ghi prediction mới. |
 
 ## 2. Các container và quan hệ chạy
 
@@ -88,7 +88,7 @@ Thiết kế DOCX yêu cầu baseline Logistic Regression, candidate LightGBM, c
 
 Notebook Kaggle hiện export các tên `lgb_model.pkl`, `lr_model.pkl`, `rf_model.pkl`, `xgb_model.pkl`, không export trực tiếp `model_pipeline.joblib`. Repo đã chứa một artifact `.joblib` hoạt động, nhưng chưa có pipeline tự động tải/promote model mới từ Kaggle. Thay artifact đòi hỏi kiểm tra 33 feature đúng tên/thứ tự, cấu trúc `preprocessor`/`classifier`, phiên bản thư viện, threshold và hiệu năng trên dữ liệu giữ lại. Việc thay file không cập nhật prediction cũ; phải chạy batch mới với model version tương ứng.
 
-`model_name` trong adapter hiện chấp nhận `lgb`, `lr`, `rf`, `xgb`, `pipeline`, nhưng tất cả cùng trỏ tới **một** artifact `.joblib`. Không diễn giải alias CLI là bốn model được phục vụ độc lập. Khi artifact vắng mặt, adapter xuất prediction mock để demo; bản thiết kế gốc muốn abstain/failed cho tình huống production. Xem [ADR về batch serving](adr/0003-batch-inference-and-model-artifact.md).
+CLI không có `--model`: `batch-predict`, `score-model` và `inspect-model` chỉ dùng hoặc mô tả `model_pipeline.joblib`. Khi artifact vắng mặt, suy luận dừng; dữ liệu demo được tạo bằng `seed-demo` riêng. Xem [ADR về batch serving](adr/0003-batch-inference-and-model-artifact.md).
 
 ## 6. Luồng cố vấn và trợ lý
 
@@ -135,7 +135,7 @@ Backend hỗ trợ `LEARNGUARD_AUTH_MODE=token` cho local/development và `oidc`
 | LLM không khả dụng | Có rule template fallback, brief gắn trạng thái. | Kiểm tra grounding, giới hạn retry/chi phí và guideline đã duyệt. |
 | DB không khả dụng | `/ready` phản ánh DB; API trả lỗi thay vì kết quả rỗng giả. | Diễn tập restore và đo recovery. |
 | Snapshot sai schema/cutoff | `validate_snapshots()` từ chối input không hợp lệ. | Bổ sung kiểm chứng `available_at`, đặc biệt score assessment. |
-| Artifact ML thiếu | Adapter tạo mock có `is_demo=True`. | Với dữ liệu thật, chặn/promote hoặc dùng trạng thái abstain/failed theo thiết kế; không đưa mock vào quyết định. |
+| Artifact ML thiếu | Batch và chấm CSV dừng trước khi sinh score. | Khôi phục/promote artifact hợp lệ rồi chạy lại; prediction cũ trong DB không tự thay đổi. |
 | LLM claim sai | Validator/fallback kiểm tra evidence và một số nội dung không an toàn. | Rubric đánh giá thủ công và test tình huống chưa thể thay bằng kiểm tra chuỗi đơn thuần. |
 | Model hoặc threshold mới | Chưa có tự động retrain/promote từ Kaggle. | Version artifact, đánh giá, approval, smoke test và rollback trước phát hành. |
 

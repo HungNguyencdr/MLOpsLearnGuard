@@ -102,7 +102,7 @@ Dữ liệu nằm trong Docker Volume (không commit lên Git), nên lần đầ
   docker compose exec backend python -m learnguard.cli prepare
 
   # 3. Batch inference bằng LightGBM và ghi vào PostgreSQL
-  docker compose exec backend python -m learnguard.cli batch-predict --model lgb
+  docker compose exec backend python -m learnguard.cli batch-predict
   ```
   Snapshot hiện tại (`dataset_version=oulad-14cded2b54332bcb`) tạo **27.553 hồ sơ / 22 cohort**; batch inference mất khoảng 2–3 phút và mỗi hồ sơ có 3 risk factor (SHAP). Số lượng phụ thuộc snapshot, nên luôn đối chiếu `COUNT(*)` với số dòng CSV thay vì hard-code con số kỳ vọng.
 
@@ -201,7 +201,7 @@ Truy cập ứng dụng tại: **[http://localhost:3000](http://localhost:3000)*
 
 Token mẫu để trống có chủ đích. Shared bearer token chỉ dùng trong local/development. Cho người dùng tổ chức, cấu hình `LEARNGUARD_AUTH_MODE=oidc` cùng issuer/client credentials/JWKS/audience/role claim; backend từ chối token không hợp lệ và user chưa active. Next.js giữ access token trong session Auth.js được mã hóa server-side; browser không nhận advisor token. OIDC cần HTTPS và redirect URI `https://<host>/api/auth/callback/organization` đã đăng ký ở IdP.
 
-`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**. Xem [runbook](docs/operations/runbook.md) để tạo 33 feature từ OULAD và import dự báo bằng model `.pkl` đã cung cấp; không cần huấn luyện lại. Dữ liệu OULAD lấy bằng `python scripts/download_oulad.py`; cách cả nhóm chạy và cộng tác trên notebook bằng Kaggle (dataset, version pin, lấy `.pkl` về repo) ở [Kaggle cho nhóm](docs/data-ml/kaggle-team-setup.md). LightGBM trong `src/learnguard/lgb_model.pkl` là engine mặc định; có thể chọn Logistic Regression bằng `--model lr`. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
+`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**. Xem [runbook](docs/operations/runbook.md) để tạo 33 feature từ OULAD và import dự báo bằng `src/learnguard/model_pipeline.joblib`; không cần huấn luyện lại. Dữ liệu OULAD lấy bằng `python scripts/download_oulad.py`; quy trình notebook Kaggle ở [Kaggle cho nhóm](docs/data-ml/kaggle-team-setup.md). `batch-predict` luôn dùng một pipeline LightGBM đóng gói, không có tùy chọn chọn LR/RF/XGB. Thiếu artifact thì lệnh dừng, không tạo điểm giả. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
 
 ---
 
@@ -261,19 +261,16 @@ ruff format --check src/learnguard tests scripts
 LearnGuard/
 ├── .github/workflows/          # CI/CD Workflows (GitHub Actions kiểm thử Python & Next.js)
 ├── data/                       # Dữ liệu OULAD và database SQLite cục bộ
-├── artifacts/                  # Mô hình học máy đã huấn luyện (.pkl)
-├── docs/                       # Tài liệu thiết kế hệ thống, API và quy chuẩn
-│   ├── frontend/               # Tài liệu chuyên sâu giao diện người dùng
-│   ├── api-contracts.md        # Hợp đồng API giữa Frontend và Backend
-│   ├── runbook.md              # Hướng dẫn tiền xử lý dữ liệu và vận hành
-│   ├── pretrained-models.md    # Đặc tả mô hình LightGBM / LR và ngưỡng cutoff
-│   └── AI_ASSISTANT_PLAN.md    # Kế hoạch & kiến trúc Trợ lý AI
+├── artifacts/                  # Artifact nghiên cứu và dữ liệu tạo khi vận hành
+├── docs/                       # Tài liệu theo architecture, contracts, data-ml, operations...
 ├── src/
 │   ├── learnguard/             # Backend Python Flask, ML Pipelines, SHAP & AI Agents
-│   │   ├── cli.py              # CLI quản trị dữ liệu, migrate và serve
-│   │   ├── domain/             # Logic nghiệp vụ cố vấn và quy tắc an toàn
-│   │   ├── ml/                 # Pipeline trích xuất đặc trưng và suy luận SHAP
-│   │   └── api/                # REST endpoints và SSE streaming chat
+│   │   ├── cli.py              # CLI dữ liệu, batch inference và serve
+│   │   ├── ml_service.py       # Adapter suy luận một pipeline
+│   │   ├── model_pipeline.joblib # Artifact đang phục vụ
+│   │   ├── pretrained.py       # Đối chiếu các model notebook cũ
+│   │   ├── api.py, db.py       # API và lưu trữ hệ thống
+│   │   └── contracts.py        # Schema và hợp đồng nghiệp vụ
 │   └── web/                    # Frontend Next.js 16 (App Router, React 19)
 │       ├── src/
 │       │   ├── app/            # App Router routes (/dashboard, /students, /assistant)

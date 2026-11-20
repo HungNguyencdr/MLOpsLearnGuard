@@ -9,6 +9,7 @@ data/raw/*
 data/interim/*
 data/processed/*
 artifacts/models/*
+!artifacts/models/legacy/
 *.egg-info/
 .docker-local/
 node_modules/

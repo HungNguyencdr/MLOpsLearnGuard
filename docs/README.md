@@ -19,7 +19,7 @@
 - [Model card](data-ml/model-card.md): benchmark và giới hạn của các model ngày 27.
 - [Thông số và benchmark](data-ml/ML_MODELS_BENCHMARK_AND_SPECIFICATIONS.md): tiền xử lý, chỉ số và so sánh model.
 - [Kaggle cho nhóm](data-ml/kaggle-team-setup.md): tạo dataset, chạy notebook, chia sẻ và lấy `.pkl` về repo.
-- [Model pretrained](data-ml/pretrained-models.md): model `.pkl`, threshold và giới hạn.
+- [Model đang phục vụ](data-ml/pretrained-models.md): pipeline `.joblib`, artifact nghiên cứu `.pkl` và giới hạn.
 
 ## Assistant và giao diện
 

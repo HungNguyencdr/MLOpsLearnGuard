@@ -47,7 +47,7 @@ Kết quả đúng cần thấy:
 
 * Ghi rõ trong README nhóm: **dataset slug + version** và **notebook version** đang dùng.
 * Khi cần đổi dataset: **Add Input → Datasets → chọn đúng version** (Kaggle cho chọn version thay vì "latest"), rồi Run All và so lại 27.553 dòng.
-* Không đổi `CUTOFF_DAY`, danh sách feature và thứ tự feature nếu chưa cập nhật `src/learnguard/contracts.py` + `src/learnguard/pretrained_models.json`. Loader trong app kiểm tra cứng schema 33 feature và sẽ từ chối `.pkl` sai thứ tự.
+* Không đổi `CUTOFF_DAY`, danh sách feature và thứ tự feature nếu chưa cập nhật `src/learnguard/contracts.py` + `artifacts/models/legacy/pretrained_models.json`. Loader đối chiếu kiểm tra cứng schema 33 feature và sẽ từ chối `.pkl` sai thứ tự.
 * Giữ `random_state=42` và split 70/15/15 như hiện tại để số liệu so sánh được giữa các thành viên.
 
 ## 5. Chia sẻ và cộng tác
@@ -61,10 +61,7 @@ Kết quả đúng cần thấy:
 
 1. **Save Version** → **Save & Run All (Commit)**. Notebook chạy từ đầu đến cuối.
 2. Tab **Output** của version vừa lưu có `lr_model.pkl` và `lgb_model.pkl` (ghi vào `/kaggle/working`), tải về.
-3. Chỉ thay engine khi nhóm chủ động đổi model:
-   * copy vào `src/learnguard/`,
-   * tính `sha256sum` và cập nhật `models.<lgb|lr>.sha256`, `thresholds`, `runtime_sklearn_version` trong `src/learnguard/pretrained_models.json`,
-   * chạy `pytest tests/test_pretrained.py`.
+3. Các `.pkl` này là artifact nghiên cứu. Nếu cập nhật bộ đối chiếu, đặt file vào `artifacts/models/legacy/`, cập nhật checksum/threshold/runtime trong `pretrained_models.json` cùng thư mục và chạy `python -m unittest discover -s tests -p test_pretrained.py -v`. `batch-predict` không nạp `.pkl`. Muốn thay model đang phục vụ, cần xuất pipeline tương thích thành `model_pipeline.joblib`, kiểm tra 33 feature/thứ tự, runtime, threshold và chất lượng, rồi cập nhật artifact được đóng gói. Repo chưa tự động tải hoặc promote artifact từ Kaggle.
 
 **Pin phiên bản package trước khi lưu `.pkl`.** Loader yêu cầu đúng `scikit-learn==1.6.1`:
 
@@ -72,7 +69,7 @@ Kết quả đúng cần thấy:
 !pip install -q scikit-learn==1.6.1 lightgbm==4.7.0
 ```
 
-Kaggle image mới thường có scikit-learn mới hơn 1.6.1; nếu lưu `.pkl` với version khác, app sẽ từ chối load (`requires scikit-learn 1.6.1`).
+Kaggle image mới có thể có scikit-learn khác 1.6.1; loader nghiên cứu `pretrained.py` sẽ từ chối `.pkl` không đúng phiên bản đã ghi trong manifest.
 
 ## 7. Kaggle CLI (tuỳ chọn)
 

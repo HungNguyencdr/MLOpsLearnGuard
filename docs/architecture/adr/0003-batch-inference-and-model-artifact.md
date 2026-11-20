@@ -9,8 +9,8 @@ Model cần được huấn luyện/đánh giá riêng với đường phục v�
 
 ## Quyết định hiện tại
 
-CLI `prepare` tạo feature snapshot; CLI `batch-predict` gọi `ml_service.py` để tải `model_pipeline.joblib`, suy luận và lưu prediction/evidence. Flask chỉ đọc DB cho request hồ sơ. Adapter là module Python trong process CLI, không phải socket server. Artifact được đóng gói bởi `pyproject.toml`/Dockerfile; version suy ra từ SHA-256. Threshold hiện là hằng `0.4004`. Mọi alias model CLI hiện cùng dùng một pipeline.
+CLI `prepare` tạo feature snapshot; CLI `batch-predict` gọi `ml_service.py` để tải duy nhất `model_pipeline.joblib`, suy luận và lưu prediction/evidence. Flask chỉ đọc DB cho request hồ sơ. Adapter là module Python trong process CLI, không phải socket server. Artifact được đóng gói bởi `pyproject.toml`/Dockerfile; version suy ra từ SHA-256. Threshold hiện là hằng `0.4004`. CLI không nhận lựa chọn model khác.
 
 ## Hệ quả và việc còn thiếu
 
-Đường model mới cần artifact đúng tên, 33 feature/schema/thứ tự, runtime tương thích, threshold và báo cáo đánh giá. Notebook Kaggle hiện xuất `.pkl` tên khác; repo chưa tự tải/kiểm tra/phê duyệt/promote model từ Kaggle. Artifact thiếu hiện kích hoạt mock score có `is_demo=True`; thiết kế gốc yêu cầu abstain/failed cho dữ liệu thật. Không được xem mock là kết quả model được duyệt. Prediction cũ không tự tính lại khi đổi artifact. Xem [module ML](../modules/ml-serving.md).
+Đường model mới cần artifact đúng tên, 33 feature/schema/thứ tự, runtime tương thích, threshold và báo cáo đánh giá. Notebook Kaggle hiện xuất `.pkl` tên khác; repo chưa tự tải/kiểm tra/phê duyệt/promote model từ Kaggle. Artifact thiếu làm lệnh suy luận dừng trước khi ghi prediction; `seed-demo` là đường riêng để tạo dữ liệu demo. Prediction cũ không tự tính lại khi đổi artifact. Xem [module ML](../modules/ml-serving.md).
