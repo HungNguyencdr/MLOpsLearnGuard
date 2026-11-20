@@ -18,7 +18,7 @@
 
 Sinh viên rút vào/trước ngày 27 bị loại khỏi cohort; VLE event và assessment submission sau ngày 27 không được đi vào snapshot. `final_result` tạo nhãn hậu nghiệm cho huấn luyện/đánh giá. Thiết kế gốc phân biệt `event_time` với `available_at`: một sự kiện xảy ra trước cutoff chưa chắc dữ liệu đã có sẵn lúc đó.
 
-Hiện OULAD không có timestamp công bố `assess_avg_score`. Feature này vẫn được dùng, kèm limitation `assessment_score_availability_verified=false`; vì vậy temporal leakage chưa được loại trừ hoàn toàn. Quyết định dùng timestamp khác hoặc huấn luyện lại không có feature đó cần đánh giá model mới. Chi tiết kiểm chứng và giới hạn dữ liệu nằm trong [Data ingestion review](../../data-ingestion-review.md).
+Hiện OULAD không có timestamp công bố `assess_avg_score`. Feature này vẫn được dùng, kèm limitation `assessment_score_availability_verified=false`; vì vậy temporal leakage chưa được loại trừ hoàn toàn. Quyết định dùng timestamp khác hoặc huấn luyện lại không có feature đó cần đánh giá model mới. Chi tiết kiểm chứng và giới hạn dữ liệu nằm trong [Data ingestion review](../../data-ml/data-ingestion-review.md).
 
 ## Đầu ra và kiểm thử
 

@@ -201,7 +201,7 @@ Truy cập ứng dụng tại: **[http://localhost:3000](http://localhost:3000)*
 
 Token mẫu để trống có chủ đích. Shared bearer token chỉ dùng trong local/development. Cho người dùng tổ chức, cấu hình `LEARNGUARD_AUTH_MODE=oidc` cùng issuer/client credentials/JWKS/audience/role claim; backend từ chối token không hợp lệ và user chưa active. Next.js giữ access token trong session Auth.js được mã hóa server-side; browser không nhận advisor token. OIDC cần HTTPS và redirect URI `https://<host>/api/auth/callback/organization` đã đăng ký ở IdP.
 
-`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**. Xem [runbook](docs/runbook.md) để tạo 33 feature từ OULAD và import dự báo bằng model `.pkl` đã cung cấp; không cần huấn luyện lại. Dữ liệu OULAD lấy bằng `python scripts/download_oulad.py`; cách cả nhóm chạy và cộng tác trên notebook bằng Kaggle (dataset, version pin, lấy `.pkl` về repo) ở [Kaggle cho nhóm](docs/kaggle-team-setup.md). LightGBM trong `src/learnguard/lgb_model.pkl` là engine mặc định; có thể chọn Logistic Regression bằng `--model lr`. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
+`seed-demo` chỉ tạo bản ghi **SYNTHETIC DEMO**. Xem [runbook](docs/operations/runbook.md) để tạo 33 feature từ OULAD và import dự báo bằng model `.pkl` đã cung cấp; không cần huấn luyện lại. Dữ liệu OULAD lấy bằng `python scripts/download_oulad.py`; cách cả nhóm chạy và cộng tác trên notebook bằng Kaggle (dataset, version pin, lấy `.pkl` về repo) ở [Kaggle cho nhóm](docs/data-ml/kaggle-team-setup.md). LightGBM trong `src/learnguard/lgb_model.pkl` là engine mặc định; có thể chọn Logistic Regression bằng `--model lr`. Dự báo là tín hiệu hỗ trợ, không phải kết luận về một sinh viên.
 
 ---
 
@@ -288,8 +288,8 @@ LearnGuard/
 
 ## Tài Liệu Tham Khảo
 
-* [API Contracts](docs/api-contracts.md): Chi tiết các endpoints, mã lỗi và schema dữ liệu.
+* [API Contracts](docs/contracts/api-contracts.md): Chi tiết các endpoints, mã lỗi và schema dữ liệu.
 * [Kiến Trúc Giao Diện & UI Guide](docs/frontend/README.md): Hướng dẫn thiết kế component và kiểm thử frontend.
-* [Mô Hình Học Máy & SHAP](docs/pretrained-models.md): Giải thích kỹ thuật về đặc trưng OULAD và tính toán SHAP.
-* [Kế Hoạch Trợ Lý AI](docs/AI_ASSISTANT_PLAN.md): Thiết kế kỹ thuật và kiến trúc luồng dữ liệu của AI Assistant.
+* [Mô Hình Học Máy & SHAP](docs/data-ml/pretrained-models.md): Giải thích kỹ thuật về đặc trưng OULAD và tính toán SHAP.
+* [Hợp Đồng Trợ Lý AI](docs/contracts/assistant-llm-contract.md): Thiết kế kỹ thuật và kiến trúc luồng dữ liệu của AI Assistant.
 * [Mục Lục Toàn Bộ Tài Liệu](docs/README.md): Danh mục tài liệu gốc và tài liệu vận hành.

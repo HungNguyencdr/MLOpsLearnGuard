@@ -13,4 +13,4 @@ Flask có `token` mode chỉ cho local/development và `oidc` mode xác minh JWT
 
 ## Hệ quả và khoảng cách
 
-`src/web/src/auth.ts` hiện có token local mặc định trong `backendAccessToken()` và `assertSameOrigin()` không kiểm tra. Vì vậy không mô tả access token forwarding/session/origin production như đã bảo đảm. Cũng cần xác nhận policy advisor→cohort cụ thể, TLS ingress, retention và secret handling trên môi trường đích. Xem [module identity](../modules/identity-security.md) và [API contracts](../../api-contracts.md).
+`src/web/src/auth.ts` hiện có token local mặc định trong `backendAccessToken()` và `assertSameOrigin()` không kiểm tra. Vì vậy không mô tả access token forwarding/session/origin production như đã bảo đảm. Cũng cần xác nhận policy advisor→cohort cụ thể, TLS ingress, retention và secret handling trên môi trường đích. Xem [module identity](../modules/identity-security.md) và [API contracts](../../contracts/api-contracts.md).

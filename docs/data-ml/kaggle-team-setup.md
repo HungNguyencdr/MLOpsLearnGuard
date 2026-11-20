@@ -114,4 +114,4 @@ Mẫu có sẵn ở `scripts/kernel-metadata.json`; đổi `id`, `dataset_source
 
 * **Local**: cần ≥ 4 GB RAM trống (`studentVle.csv` ~450 MB) và Python 3.10–3.13. `pandas==2.3.3` chạy trên Python 3.14 hiện lỗi `pivot_table` MultiIndex (index bị gộp sai, `df_final` phình lên 53.225 dòng) — dùng Python 3.12/3.13 hoặc container của repo.
 * **Kaggle**: RAM 16 GB+ nên không gặp giới hạn này; vẫn nên pin scikit-learn như mục 6 nếu lấy `.pkl`.
-* Notebook có nguy cơ leakage `assess_avg_score` (OULAD không có ngày công bố điểm), xem `docs/pretrained-models.md` trước khi dùng kết quả cho quyết định thật.
+* Notebook có nguy cơ leakage `assess_avg_score` (OULAD không có ngày công bố điểm), xem `docs/data-ml/pretrained-models.md` trước khi dùng kết quả cho quyết định thật.

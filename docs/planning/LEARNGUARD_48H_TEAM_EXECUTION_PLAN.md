@@ -17,7 +17,7 @@ Tạo bản demo khởi chạy lại được, đi từ Dashboard → hồ sơ �
 | Frontend | Next.js ở src/web có Dashboard, Students, Profile, Evidence Drawer, Brief/Review và Case Workflow. AI Chat là placeholder disabled. | Drawer dùng risk_factors từ prediction, chưa tải raw source qua Evidence API. |
 | Test/CI | Lượt kiểm tra gần nhất: 19 Python unittest, 27 frontend unit tests đạt; CI đã khai báo lint/typecheck/unit/build/Playwright. | 10 Mock E2E mới được liệt kê, chưa chạy runtime tại máy Windows do spawn EPERM. PR CI và System E2E chưa xác minh. |
 
-Số liệu OULAD/import trong [progress.md](progress.md) là kết quả đã ghi trước đây, không chứng minh DB demo hiện tại có dữ liệu thật. seed-demo chỉ tạo **SYNTHETIC DEMO**. Muốn gọi là dự báo OULAD, phải có sáu CSV nguồn, manifest/checksum, prepare, batch-predict và model version.
+Số liệu OULAD/import trong [progress.md](../operations/progress.md) là kết quả đã ghi trước đây, không chứng minh DB demo hiện tại có dữ liệu thật. seed-demo chỉ tạo **SYNTHETIC DEMO**. Muốn gọi là dự báo OULAD, phải có sáu CSV nguồn, manifest/checksum, prepare, batch-predict và model version.
 
 ## 2. Contract dùng cho đợt này
 
@@ -30,7 +30,7 @@ Số liệu OULAD/import trong [progress.md](progress.md) là kết quả đã g
 | Browser | Next route /api/* trong src/web/src/app/api làm proxy tới Flask. Mock E2E dùng page.route nên không kiểm chứng proxy/Flask/DB. |
 | Status | Prediction: READY, INSUFFICIENT_DATA, PREDICTION_FAILED. Brief: BRIEF_VALIDATED, BRIEF_FALLBACK, BRIEF_FAILED. Không gọi template fallback là LLM validated. |
 
-Không dùng các URL /api/v1/students, /api/v1/evidence/{evidence_id} hoặc advisor-brief:generate từ bản kế hoạch cũ như thể đã triển khai. JSON mẫu phải lấy từ [API contract](api-contracts.md), contracts.py và response thật.
+Không dùng các URL /api/v1/students, /api/v1/evidence/{evidence_id} hoặc advisor-brief:generate từ bản kế hoạch cũ như thể đã triển khai. JSON mẫu phải lấy từ [API contract](../contracts/api-contracts.md), contracts.py và response thật.
 
 ## 3. Backlog 48 giờ
 
@@ -63,7 +63,7 @@ Check-in tại T+0, T+4, T+8, T+12 và T+16 giờ làm việc. Mỗi owner báo 
 
 ## 5. Lệnh đúng theo repository
 
-**Tại root** (sau khi cài dependency theo [README](../README.md)):
+**Tại root** (sau khi cài dependency theo [README](../../README.md)):
 
     python -m ruff check src/learnguard tests scripts
     python -m ruff format --check src/learnguard tests scripts
@@ -102,4 +102,4 @@ Máy Windows ở lượt kiểm tra gần nhất chặn npm ci install script v�
 - Auth hiện là token advisor/admin cho local demo; chưa có kiểm soát quyền theo từng sinh viên. Trước triển khai thực tế cần scope theo resource, identity provider và test 403.
 - Sau demo: quyết định xử lý temporal leakage và đánh giá theo sinh viên/cohort; bổ sung raw evidence resolver; triển khai chat API có citation; đo hiệu năng/fairness/vận hành. Mỗi việc cần kế hoạch và test riêng.
 
-[Master project plan](LEARNGUARD_MASTER_PROJECT_PLAN.md) là định hướng dài hạn. Khi khác biệt về route, schema, model hoặc trạng thái, ưu tiên code/contract hiện hành và ghi quyết định vào [decisions.md](decisions.md).
+[Master project plan](LEARNGUARD_MASTER_PROJECT_PLAN.md) là định hướng dài hạn. Khi khác biệt về route, schema, model hoặc trạng thái, ưu tiên code/contract hiện hành và ghi quyết định vào [decisions.md](../operations/decisions.md).

@@ -1,32 +1,38 @@
 # Tài liệu LearnGuard
 
-## Kiến trúc hệ thống
+## Kiến trúc
 
 - [Thiết kế hệ thống](architecture/system-design.md): kiến trúc hiện tại, luồng xử lý và đối chiếu với Technical Design cùng sơ đồ gốc.
+- [Cấu trúc dự án](architecture/project-architecture.md): ánh xạ module, component và thư mục tại commit được ghi trong tài liệu.
 - [Các module](architecture/modules/README.md): trách nhiệm, giao diện và vị trí mã nguồn.
 - [ADR](architecture/adr/README.md): các quyết định và giới hạn triển khai.
 
-## Kiến trúc và mã nguồn
+## Hợp đồng
 
-- [Cấu trúc dự án và kiến trúc](project-architecture.md): ánh xạ module, component và thư mục trên nhánh `main`; sơ đồ cùng các luồng dữ liệu, API và nghiệp vụ.
+- [API](contracts/api-contracts.md): endpoint, vai trò và mã lỗi.
+- [Assistant/LLM](contracts/assistant-llm-contract.md): context, citation, fallback và hội thoại.
 
-## Vận hành và hợp đồng
+## Dữ liệu và ML
 
-- [API contracts](api-contracts.md): endpoint, vai trò và mã lỗi.
-- [Runbook](runbook.md): chuẩn bị dữ liệu và chạy dự báo với model đã cung cấp.
-- [Data dictionary](data-dictionary.md): dữ liệu, feature và định danh dataset.
-- [Rà soát nhập OULAD/PostgreSQL](data-ingestion-review.md): checksum, dataset version, truy vết dự báo và câu hỏi cho product owner.
-- [Model card cũ](model-card.md): kết quả prototype 6 feature.
-- [Kaggle cho nhóm](kaggle-team-setup.md): tạo dataset, chạy notebook, chia sẻ và lấy `.pkl` về repo.
-- [Engine ML hiện tại](pretrained-models.md): model `.pkl`, threshold và giới hạn.
-- [LLM evaluation](llm-evaluation.md): tiêu chí kiểm tra brief.
+- [Data dictionary](data-ml/data-dictionary.md): dữ liệu, feature và định danh dataset.
+- [Rà soát nhập OULAD/PostgreSQL](data-ml/data-ingestion-review.md): checksum, dataset version, truy vết dự báo và câu hỏi cho product owner.
+- [Model card](data-ml/model-card.md): benchmark và giới hạn của các model ngày 27.
+- [Thông số và benchmark](data-ml/ML_MODELS_BENCHMARK_AND_SPECIFICATIONS.md): tiền xử lý, chỉ số và so sánh model.
+- [Kaggle cho nhóm](data-ml/kaggle-team-setup.md): tạo dataset, chạy notebook, chia sẻ và lấy `.pkl` về repo.
+- [Model pretrained](data-ml/pretrained-models.md): model `.pkl`, threshold và giới hạn.
 
-## Trạng thái và kế hoạch hiện hành
+## Assistant và giao diện
 
-- [Progress](progress.md): kết quả đã kiểm chứng.
-- [Decisions](decisions.md): quyết định tạm thời và mục cần chốt.
+- [Đánh giá LLM](assistant/llm-evaluation.md): tiêu chí kiểm tra brief.
 - [Frontend](frontend/README.md): cách chạy Next.js, kiến trúc giao diện, kế hoạch kiểm thử, trạng thái và kế hoạch triển khai.
 
-## Tài liệu gốc
+## Vận hành và kế hoạch
+
+- [Runbook](operations/runbook.md): chuẩn bị dữ liệu và chạy dự báo.
+- [Progress](operations/progress.md): kết quả đã kiểm chứng.
+- [Decisions](operations/decisions.md): quyết định tạm thời và mục cần chốt.
+- [Kế hoạch dự án](planning/LEARNGUARD_MASTER_PROJECT_PLAN.md), [kế hoạch 48 giờ](planning/LEARNGUARD_48H_TEAM_EXECUTION_PLAN.md) và [phân công](planning/tasks/): tài liệu kế hoạch theo thời điểm, không thay thế trạng thái mã nguồn hiện tại.
+
+## Tài liệu nguồn
 
 Thư mục [reference](reference/) giữ [đề bài](reference/CHỦ%20ĐỀ%204.docx), [sơ đồ kiến trúc](reference/architecture.drawio), [thiết kế kỹ thuật](reference/LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.docx) và [kế hoạch triển khai ban đầu](reference/LEARNGUARD_IMPLEMENTATION_PLAN.md). Kế hoạch ban đầu mô tả UI Streamlit và chỉ dùng làm tham chiếu lịch sử; giao diện hiện hành được mô tả trong [tài liệu Frontend](frontend/ui-migration.md).

@@ -12,4 +12,4 @@
 
 Theo Technical Design, dùng pseudonymous ID, không gửi nguyên hồ sơ hoặc secret cho LLM, không log token/raw prompt không cần thiết, và không cho free text nguồn điều khiển system prompt. `X-Request-ID`, actor, action, entity, status và model/prompt version hỗ trợ audit. Các đặc tính bảo mật phải được kiểm chứng bằng test/API config và quyền DB, không suy ra từ tên module.
 
-Đọc tiếp: [API contracts](../../api-contracts.md), `tests/test_oidc.py`, `tests/test_oidc_api.py`, `tests/test_api.py`, `migrations/versions/0003_audit_immutability.py`.
+Đọc tiếp: [API contracts](../../contracts/api-contracts.md), `tests/test_oidc.py`, `tests/test_oidc_api.py`, `tests/test_api.py`, `migrations/versions/0003_audit_immutability.py`.

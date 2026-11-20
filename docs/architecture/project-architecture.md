@@ -1,6 +1,6 @@
 # Cấu trúc dự án và kiến trúc LearnGuard
 
-> Tài liệu này ghi lại cấu trúc tại commit `6bf9bb3`. Bản kiến trúc được cập nhật theo `main` sau khi merge ML adapter nằm ở [docs/architecture/system-design.md](architecture/system-design.md), cùng [module](architecture/modules/README.md) và [ADR](architecture/adr/README.md).
+> Tài liệu này ghi lại cấu trúc tại commit `6bf9bb3`. Bản kiến trúc được cập nhật theo `main` sau khi merge ML adapter nằm ở [docs/architecture/system-design.md](system-design.md), cùng [module](modules/README.md) và [ADR](adr/README.md).
 
 Tài liệu này ánh xạ các module, component và luồng xử lý vào mã nguồn trên nhánh `main` tại commit `6bf9bb3291d228c9d72d7a3cb0cb9bcbab562683`. Phạm vi là kiến trúc **đang được triển khai trong repository**, không phải toàn bộ tính năng được đề xuất trong tài liệu kế hoạch.
 
@@ -162,6 +162,6 @@ flowchart LR
 | Một request được xử lý thế nào | `src/web/src/app/api/` | `lib/api.ts` → `src/learnguard/api.py` → `db.py`. |
 | Một điểm rủi ro được tạo thế nào | `src/learnguard/cli.py` (`prepare`, `batch-predict`) | `data.py` → `ml.py` → `pretrained.py` → `db.py`. |
 | Brief/assistant lấy ngữ cảnh ở đâu | `src/learnguard/api.py` | `advisor.py`, `assistant_context.py`, `db.py`. |
-| Bảng dữ liệu và truy vết dataset | `migrations/versions/` | `postgres_data.py`, `data.py`, `docs/data-dictionary.md`. |
+| Bảng dữ liệu và truy vết dataset | `migrations/versions/` | `postgres_data.py`, `data.py`, `docs/data-ml/data-dictionary.md`. |
 
-Tài liệu liên quan: [API contracts](api-contracts.md), [Data dictionary](data-dictionary.md), [Runbook](runbook.md), [Pretrained models](pretrained-models.md), [Rà soát nhập OULAD](data-ingestion-review.md).
+Tài liệu liên quan: [API contracts](../contracts/api-contracts.md), [Data dictionary](../data-ml/data-dictionary.md), [Runbook](../operations/runbook.md), [Pretrained models](../data-ml/pretrained-models.md), [Rà soát nhập OULAD](../data-ml/data-ingestion-review.md).

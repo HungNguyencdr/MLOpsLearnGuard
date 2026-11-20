@@ -37,7 +37,7 @@ flowchart LR
 
 Compose khởi động `postgres` → `migrate` → `backend` → `web`. `backend` và `web` là hai process/container riêng. Model inference **không** được gọi trong request xem hồ sơ: CLI chạy batch rồi ghi DB; Flask đọc prediction đã lưu. Tên “ML socket” trong nhánh refactor chỉ module adapter Python `ml_service.py`, không phải TCP/WebSocket service hay endpoint suy luận thời gian thực.
 
-Next.js có API routes riêng cho cohort, prediction, brief và intervention; `/api/v1/[...path]` proxy các đường backend còn lại, trong đó có assistant. Backend dùng `/api/v1` cho nghiệp vụ. `GET /live` kiểm tra process; `/ready` và `/health` kiểm tra khả năng phục vụ cùng DB. Chi tiết endpoint, role và lỗi nằm trong [API contracts](../api-contracts.md).
+Next.js có API routes riêng cho cohort, prediction, brief và intervention; `/api/v1/[...path]` proxy các đường backend còn lại, trong đó có assistant. Backend dùng `/api/v1` cho nghiệp vụ. `GET /live` kiểm tra process; `/ready` và `/health` kiểm tra khả năng phục vụ cùng DB. Chi tiết endpoint, role và lỗi nằm trong [API contracts](../contracts/api-contracts.md).
 
 ## 3. Ranh giới module
 
@@ -78,7 +78,7 @@ flowchart LR
     R --> Q["API cohort/detail/evidence"]
 ```
 
-Provenance hiện đi từ prediction tới run, snapshot, model manifest và dataset manifest. Import PostgreSQL giữ checksum/row count của OULAD trong `oulad.imports` và `oulad.source_rows`. Khóa dự báo và idempotency ngăn nạp lặp cùng model/dataset/schema. Xem [Data dictionary](../data-dictionary.md) và [rà soát nhập OULAD](../data-ingestion-review.md).
+Provenance hiện đi từ prediction tới run, snapshot, model manifest và dataset manifest. Import PostgreSQL giữ checksum/row count của OULAD trong `oulad.imports` và `oulad.source_rows`. Khóa dự báo và idempotency ngăn nạp lặp cùng model/dataset/schema. Xem [Data dictionary](../data-ml/data-dictionary.md) và [rà soát nhập OULAD](../data-ml/data-ingestion-review.md).
 
 **Giới hạn temporal:** `assess_avg_score` hiện nằm trong feature set. OULAD thiếu thời điểm công bố điểm nên `date_submitted ≤ 27` chưa chứng minh score đã khả dụng ở ngày 27. Code/manifest ghi limitation; chưa thể khẳng định pipeline loại trừ toàn bộ temporal leakage. Việc huấn luyện lại model bỏ feature này hoặc có timestamp công bố cần quyết định riêng.
 
@@ -120,7 +120,7 @@ sequenceDiagram
     F->>D: Transaction + audit
 ```
 
-Review brief (`approve`/`edit`/`reject`) và quyết định case (`intervene`/`monitor`/`dismiss`) là hai chuỗi bản ghi khác nhau. Review dùng `base_version` để từ chối bản cũ; can thiệp và follow-up do cố vấn ghi sau quyết định phù hợp. Assistant hội thoại dùng thread/message/feedback, context từ prediction và đường fallback quy tắc. LLM không được thay score hoặc tạo hành động can thiệp tự động. Xem [LLM contract](../assistant-llm-contract.md).
+Review brief (`approve`/`edit`/`reject`) và quyết định case (`intervene`/`monitor`/`dismiss`) là hai chuỗi bản ghi khác nhau. Review dùng `base_version` để từ chối bản cũ; can thiệp và follow-up do cố vấn ghi sau quyết định phù hợp. Assistant hội thoại dùng thread/message/feedback, context từ prediction và đường fallback quy tắc. LLM không được thay score hoặc tạo hành động can thiệp tự động. Xem [LLM contract](../contracts/assistant-llm-contract.md).
 
 ## 7. Persistence, xác thực và audit
 
@@ -145,6 +145,6 @@ CI chạy lint, format, backend tests và frontend lint/typecheck/unit/build/E2E
 
 1. Yêu cầu nghiệp vụ/cutoff trong Technical Design Revised và sơ đồ draw.io xác định **ý định thiết kế**. Bản Word dùng nhãn `[REQUIRED]`, `[ARCH]`, `[DESIGN]`, `[TBD]`; khi trích dẫn phải giữ sự phân biệt đó.
 2. Code trên `main`, migration, Compose và test xác định **hành vi hiện tại**. Khi code khác sơ đồ cũ, ghi cả hai và giải thích tại ADR thay vì âm thầm đổi nguồn.
-3. [API contracts](../api-contracts.md), [Data dictionary](../data-dictionary.md), [Runbook](../runbook.md), [LLM contract](../assistant-llm-contract.md) là tài liệu chi tiết theo miền. Nếu thay API/schema, cập nhật chúng cùng tài liệu module tương ứng.
+3. [API contracts](../contracts/api-contracts.md), [Data dictionary](../data-ml/data-dictionary.md), [Runbook](../operations/runbook.md), [LLM contract](../contracts/assistant-llm-contract.md) là tài liệu chi tiết theo miền. Nếu thay API/schema, cập nhật chúng cùng tài liệu module tương ứng.
 
 Sơ đồ draw.io vẫn có giá trị diễn giải bốn lớp, nhưng nhãn “Streamlit” là lịch sử. Các sơ đồ Mermaid ở đây thể hiện topology của bản đang triển khai; không bổ sung service chưa tồn tại.
