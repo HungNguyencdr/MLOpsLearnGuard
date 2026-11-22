@@ -127,18 +127,12 @@ NGUYÊN TẮC BẮT BUỘC (GUARDRAILS):
 
 
 def _is_finite_number(value: Any) -> bool:
-    return (
-        isinstance(value, Real)
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-    )
+    return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(float(value))
 
 
 def _identity_value(name: str, *values: Any) -> str:
     normalized = {
-        str(value).strip()
-        for value in values
-        if value is not None and str(value).strip()
+        str(value).strip() for value in values if value is not None and str(value).strip()
     }
     if len(normalized) != 1:
         raise ValueError(f"prediction {name} is missing or inconsistent")
@@ -166,13 +160,16 @@ def build_student_assistant_context(
         raise TypeError("prediction must be a dictionary")
     if prediction.get("status") != "READY" or prediction.get("risk_score") is None:
         raise ValueError("Prediction must be READY and contain risk_score")
-    if not isinstance(prediction.get("prediction_id"), str) or not prediction["prediction_id"].strip():
+    if (
+        not isinstance(prediction.get("prediction_id"), str)
+        or not prediction["prediction_id"].strip()
+    ):
         raise ValueError("prediction_id is required")
 
     # Backward-compatible path for isolated callers that provide no database
     # provenance at all (e.g. prompt unit fixtures). Production API paths attach
     # snapshot provenance and therefore always take the strict branch below.
-    if "feature_snapshot_id" not in prediction and "features" not in prediction:
+    if "features" not in prediction:
         risk_factors = prediction.get("risk_factors", [])
         valid_evidence = {}
         for item in risk_factors:
@@ -189,16 +186,30 @@ def build_student_assistant_context(
                 "observed_value": item.get("observed_value"),
                 "shap_value": shap_value,
                 "direction": (
-                    "Tăng rủi ro" if shap_valid and shap_value > 0
-                    else "Giảm rủi ro" if shap_valid and shap_value < 0
+                    "Tăng rủi ro"
+                    if shap_valid and shap_value > 0
+                    else "Giảm rủi ro"
+                    if shap_valid and shap_value < 0
                     else "Chưa xác định"
                 ),
             }
         student_key = prediction.get("student_key")
         if isinstance(student_key, dict):
-            student_id = prediction.get("student_id") or prediction.get("id_student") or student_key.get("id_student")
-            module = prediction.get("module") or prediction.get("code_module") or student_key.get("code_module")
-            presentation = prediction.get("presentation") or prediction.get("code_presentation") or student_key.get("code_presentation")
+            student_id = (
+                prediction.get("student_id")
+                or prediction.get("id_student")
+                or student_key.get("id_student")
+            )
+            module = (
+                prediction.get("module")
+                or prediction.get("code_module")
+                or student_key.get("code_module")
+            )
+            presentation = (
+                prediction.get("presentation")
+                or prediction.get("code_presentation")
+                or student_key.get("code_presentation")
+            )
         else:
             student_id = prediction.get("student_id") or prediction.get("id_student")
             module = prediction.get("module") or prediction.get("code_module")
@@ -264,17 +275,12 @@ def build_student_assistant_context(
     features = prediction.get("features")
     if not isinstance(features, dict) or set(features) != set(FEATURES):
         raise ValueError("verified feature snapshot must contain exactly 33 features")
-    missing_features = [
-        name for name in FEATURES
-        if name not in features or features[name] is None
-    ]
+    missing_features = [name for name in FEATURES if name not in features or features[name] is None]
     if missing_features:
-        raise ValueError(
-            "feature snapshot contains missing values: " + ", ".join(missing_features)
-        )
+        raise ValueError("feature snapshot contains missing values: " + ", ".join(missing_features))
     for name, value in features.items():
         if isinstance(value, bool) or not isinstance(value, (str, Real)):
-            raise ValueError(f"invalid feature value: {name}")
+            raise TypeError(f"invalid feature value: {name}")
         if isinstance(value, Real) and not math.isfinite(float(value)):
             raise ValueError(f"non-finite feature value: {name}")
 
@@ -286,7 +292,7 @@ def build_student_assistant_context(
     valid_evidence: dict[str, dict[str, Any]] = {}
     for item in risk_factors:
         if not isinstance(item, dict):
-            raise ValueError("invalid evidence record")
+            raise TypeError("invalid evidence record")
         evidence_id = item.get("evidence_id")
         feature = item.get("feature")
         shap_value = item.get("shap_value")
@@ -327,9 +333,7 @@ def build_student_assistant_context(
         raise ValueError("prediction limitations must be a list of strings")
     limitations = list(limitations)
     if not shap_valid:
-        limitations.append(
-            "Metadata SHAP không đủ điều kiện; không diễn giải chiều đóng góp."
-        )
+        limitations.append("Metadata SHAP không đủ điều kiện; không diễn giải chiều đóng góp.")
 
     return {
         "prediction_id": prediction["prediction_id"],
@@ -458,7 +462,11 @@ def generate_assistant_fallback(context: dict[str, Any], user_prompt: str = "") 
     """Sinh phản hồi rule-template an toàn bằng tiếng Việt tự nhiên khi LLM gặp sự cố hoặc vi phạm guardrails."""
     student_id = context.get("student_id") or "chưa xác định"
     queried_id = extract_student_id_from_query(user_prompt)
-    if queried_id and context.get("student_id") and queried_id != str(context["student_id"]).strip():
+    if (
+        queried_id
+        and context.get("student_id")
+        and queried_id != str(context["student_id"]).strip()
+    ):
         return _cross_student_mismatch_response(queried_id, str(context["student_id"]).strip())
     cutoff = context.get("cutoff_day", 27)
     risk_score = context.get("risk_score")
@@ -577,7 +585,16 @@ def execute_assistant_turn(
                 "generation_method": "llm",
                 "validation_status": "passed",
             }
-        except (ValueError, KeyError, TypeError, TimeoutError, OSError, RuntimeError, IndexError):
+        except (
+            AttributeError,
+            ValueError,
+            KeyError,
+            TypeError,
+            TimeoutError,
+            OSError,
+            RuntimeError,
+            IndexError,
+        ):
             return generate_assistant_fallback(context, user_query)
 
     return generate_assistant_fallback(context, user_query)
