@@ -52,6 +52,17 @@ from .oidc import InvalidAccessToken, verify_access_token
 
 ASSISTANT_HISTORY_LIMIT = 6
 
+_IGNORED_HISTORY_STATUSES = frozenset(
+    {
+        "pending",
+        "generation_failed",
+        "no_prediction",
+        "ambiguous_student",
+        "student_id_mismatch",
+        "interrupted",
+    }
+)
+
 
 class MalformedJSON(ValueError):
     pass
@@ -1084,15 +1095,15 @@ def create_app(config: dict | None = None) -> Flask:
         """Newest persisted turns of this thread only, oldest first, capped at the limit.
 
         The caller's current message is excluded so a turn never appears twice in the
-        prompt, and only messages already stored in ``assistant_messages`` are sent.
+        prompt, and only valid completed messages stored in ``assistant_messages`` are sent.
         """
         items = list_assistant_messages(db, thread_id)
         history = []
         for message in items:
             if message["message_id"] == exclude_message_id:
                 continue
-            # A reserved-but-unfilled reply is not a turn the model should replay.
-            if message.get("validation_status") == "pending":
+            status = str(message.get("validation_status") or "").strip().lower()
+            if status in _IGNORED_HISTORY_STATUSES:
                 continue
             content = (message.get("content") or "").strip()
             if message["sender_role"] not in ("user", "assistant") or not content:
@@ -1124,14 +1135,7 @@ def create_app(config: dict | None = None) -> Flask:
         return grounded
 
     def _execute_assistant_turn(context, user_prompt, provider, chat_history):
-        """Run one assistant turn, preferring the prompt engine's native history input.
-
-        The prompt engine belongs to the LLM track. While its signature stays
-        ``(context, user_query, provider)`` the prior turns travel inside the provider
-        prompt via ``_provider_with_history``; as soon as it accepts ``chat_history``
-        the turns are handed over natively and the engine decides how to render them.
-        Either way its system prompt, citation validator and guardrails stay untouched.
-        """
+        """Run one assistant turn, preferring the prompt engine's native history input."""
         from . import assistant_context
 
         parameters = inspect.signature(assistant_context.execute_assistant_turn).parameters
@@ -1243,15 +1247,25 @@ def create_app(config: dict | None = None) -> Flask:
         try:
             from . import assistant_context
 
-            stream_provider = _provider_with_history(
-                configured_assistant_stream_provider(), chat_history or []
-            )
-            if stream_provider is None:
+            raw_provider = configured_assistant_stream_provider()
+            if raw_provider is None:
                 return None
             context = assistant_context.build_student_assistant_context(pred_data)
             system_prompt = assistant_context.build_assistant_system_prompt()
-            user_prompt = assistant_context.build_assistant_user_prompt(context, user_content)
-            return _clean_tag_stream(stream_provider(system_prompt, user_prompt), raw_sink=raw_sink)
+            user_prompt_params = inspect.signature(
+                assistant_context.build_assistant_user_prompt
+            ).parameters
+            if "chat_history" in user_prompt_params:
+                stream_provider = raw_provider
+                user_prompt = assistant_context.build_assistant_user_prompt(
+                    context, user_content, chat_history=chat_history or []
+                )
+            else:
+                stream_provider = _provider_with_history(raw_provider, chat_history or [])
+                user_prompt = assistant_context.build_assistant_user_prompt(context, user_content)
+            return _clean_tag_stream(
+                stream_provider(system_prompt, user_prompt), raw_sink=raw_sink
+            )
         except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
             return None
 
