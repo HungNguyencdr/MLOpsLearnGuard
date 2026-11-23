@@ -69,7 +69,7 @@ DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
     "gemini": "gemini-2.5-flash-lite",
     "claude": "claude-3-5-haiku-20241022",
-    "opensource": "llama-3.1-8b-instruct",
+    "opensource": "qwen2.5:3b",
 }
 
 
