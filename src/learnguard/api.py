@@ -1275,9 +1275,15 @@ def create_app(config: dict | None = None) -> Flask:
         try:
             from . import assistant_context
 
-            valid, _problems = assistant_context.validate_assistant_response(
-                text, set(context.get("valid_evidence", {}))
-            )
+            params = inspect.signature(assistant_context.validate_assistant_response).parameters
+            if "context" in params:
+                valid, _problems = assistant_context.validate_assistant_response(
+                    text, context.get("valid_evidence", {}), context=context
+                )
+            else:
+                valid, _problems = assistant_context.validate_assistant_response(
+                    text, context.get("valid_evidence", {})
+                )
         except (ImportError, AttributeError, KeyError, TypeError, ValueError):
             return "passed"
         return "passed" if valid else "failed_validation"
@@ -1425,7 +1431,18 @@ def create_app(config: dict | None = None) -> Flask:
                 )
                 return
 
-            yield _sse("citations", {"citations": citations})
+            from . import assistant_context
+
+            build_meta = getattr(assistant_context, "build_citation_metadata", None)
+            citation_metadata = (
+                build_meta(context, citations)
+                if callable(build_meta) and context is not None
+                else []
+            )
+            yield _sse(
+                "citations",
+                {"citations": citations, "citation_metadata": citation_metadata},
+            )
             yield _sse(
                 "done",
                 {
@@ -1788,9 +1805,22 @@ def create_app(config: dict | None = None) -> Flask:
             request_id=req_id,
         )
 
+        citation_metadata: list[dict] = []
+        if pred_data and citations:
+            try:
+                from . import assistant_context
+
+                build_meta = getattr(assistant_context, "build_citation_metadata", None)
+                if callable(build_meta):
+                    ctx_obj = assistant_context.build_student_assistant_context(pred_data)
+                    citation_metadata = build_meta(ctx_obj, citations)
+            except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+                citation_metadata = []
+
         message = dict(pending) | {
             "content": content,
             "citations": citations,
+            "citation_metadata": citation_metadata,
             "citations_json": citations_json,
             "generation_method": gen_method,
             "provider_model": provider_model,
