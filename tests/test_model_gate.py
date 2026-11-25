@@ -16,7 +16,7 @@ class TestModelGate(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.root_dir = Path(__file__).resolve().parent.parent
         cls.model_path = cls.root_dir / "src" / "learnguard" / "model_pipeline.joblib"
-        cls.golden_path = cls.root_dir / "tests" / "fixtures" / "golden_test.parquet"
+        cls.golden_path = cls.root_dir / "tests" / "fixtures" / "golden_test."
         cls.baseline_path = cls.root_dir / "tests" / "baseline_metrics.json"
 
         with cls.baseline_path.open("r", encoding="utf-8") as f:
@@ -24,7 +24,7 @@ class TestModelGate(unittest.TestCase):
 
         cls.target_col = cls.baseline.get("target_column", "target")
         cls.pipeline = joblib.load(cls.model_path)
-        cls.golden_df = pd.read_parquet(cls.golden_path)
+        cls.golden_df = pd.read_csv(cls.golden_path)
 
         cls.X_test = cls.golden_df.drop(columns=[cls.target_col])
         cls.y_test = cls.golden_df[cls.target_col].to_numpy()
