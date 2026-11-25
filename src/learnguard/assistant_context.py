@@ -235,9 +235,7 @@ def humanize_feature_name(feature: str) -> str:
     return clean
 
 
-def build_citation_metadata(
-    context: dict[str, Any], cited_ids: list[str]
-) -> list[dict[str, Any]]:
+def build_citation_metadata(context: dict[str, Any], cited_ids: list[str]) -> list[dict[str, Any]]:
     """Tạo danh sách citation metadata có cấu trúc để Frontend mở Evidence Drawer."""
     valid_evidence = context.get("valid_evidence", {})
     if not isinstance(valid_evidence, dict):
@@ -824,9 +822,13 @@ def _validate_cited_clause(
             continue
 
         # 2. Kiểm tra đảo ngược chiều đóng góp SHAP
-        if direction == "Tăng rủi ro" and re.search(r"giảm\s+(?:điểm\s+|mức\s+)?rủi\s*ro", clause_lower):
+        if direction == "Tăng rủi ro" and re.search(
+            r"giảm\s+(?:điểm\s+|mức\s+)?rủi\s*ro", clause_lower
+        ):
             problems.append(f"Citation {eid} contradicts SHAP direction (expected Tăng rủi ro)")
-        elif direction == "Giảm rủi ro" and re.search(r"tăng\s+(?:điểm\s+|mức\s+)?rủi\s*ro", clause_lower):
+        elif direction == "Giảm rủi ro" and re.search(
+            r"tăng\s+(?:điểm\s+|mức\s+)?rủi\s*ro", clause_lower
+        ):
             problems.append(f"Citation {eid} contradicts SHAP direction (expected Giảm rủi ro)")
 
         # 3. Kiểm tra nhất quán số liệu của phân đoạn gắn với evidence này
@@ -960,9 +962,7 @@ def _validate_context_wide_numbers(
 
     for pattern, candidate_features in metric_checks:
         allowed_nums = [
-            known_values_by_feature[f]
-            for f in candidate_features
-            if f in known_values_by_feature
+            known_values_by_feature[f] for f in candidate_features if f in known_values_by_feature
         ]
         if not allowed_nums:
             continue
@@ -1035,9 +1035,7 @@ def validate_assistant_response(
             clause_ids = EVIDENCE_TAG_PATTERN.findall(clause)
             if not clause_ids:
                 continue
-            clause_problems = _validate_cited_clause(
-                clause, clause_ids, evidence_map, ignore_nums
-            )
+            clause_problems = _validate_cited_clause(clause, clause_ids, evidence_map, ignore_nums)
             if clause_problems:
                 return False, clause_problems
 

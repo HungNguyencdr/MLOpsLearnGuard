@@ -1263,9 +1263,7 @@ def create_app(config: dict | None = None) -> Flask:
             else:
                 stream_provider = _provider_with_history(raw_provider, chat_history or [])
                 user_prompt = assistant_context.build_assistant_user_prompt(context, user_content)
-            return _clean_tag_stream(
-                stream_provider(system_prompt, user_prompt), raw_sink=raw_sink
-            )
+            return _clean_tag_stream(stream_provider(system_prompt, user_prompt), raw_sink=raw_sink)
         except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
             return None
 
