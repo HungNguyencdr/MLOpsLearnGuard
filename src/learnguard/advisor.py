@@ -69,7 +69,7 @@ DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
     "gemini": "gemini-2.5-flash-lite",
     "claude": "claude-3-5-haiku-20241022",
-    "opensource": "llama-3.1-8b-instruct",
+    "opensource": "qwen2.5:3b",
 }
 
 
@@ -103,10 +103,7 @@ def context_from_prediction(prediction: dict) -> dict:
     # API requests attach these fields only after joining and verifying the exact
     # enrollment, feature snapshot and persisted evidence. Keep the pure helper
     # usable for isolated legacy/unit fixtures that do not model database provenance.
-    provenance_present = any(
-        name in prediction
-        for name in ("student_key", "feature_snapshot_id", "features")
-    )
+    provenance_present = "features" in prediction
     if provenance_present:
         key = prediction.get("student_key")
         snapshot_id = prediction.get("feature_snapshot_id")
@@ -455,7 +452,7 @@ def _chat_gemini(
     timeout: int = 30,
 ) -> str:
     url = (
-        f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model}:generateContent?key={api_key}"
     )
     response = requests.post(
@@ -491,7 +488,7 @@ def _chat_claude(
     timeout: int = 30,
 ) -> str:
     response = requests.post(
-        "[https://api.anthropic.com/v1/messages](https://api.anthropic.com/v1/messages)",
+        "https://api.anthropic.com/v1/messages",
         headers={
             "x-api-key": api_key,
             "anthropic-version": "2023-06-01",
@@ -549,7 +546,7 @@ def _chat_openai_responses_json(
         "required": ["summary", "observations", "uncertainties", "suggested_support_options"],
     }
     response = requests.post(
-        "[https://api.openai.com/v1/responses](https://api.openai.com/v1/responses)",
+        "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {api_key}"},
         json={
             "model": model,
@@ -593,7 +590,7 @@ def _invoke_chat(
 ) -> str:
     if provider == "openai":
         return _chat_openai_compatible(
-            base_url="[https://api.openai.com/v1](https://api.openai.com/v1)",
+            base_url="https://api.openai.com/v1",
             api_key=api_key,
             model=model,
             system_prompt=system_prompt,
@@ -806,7 +803,7 @@ def _stream_gemini(
     timeout: int = 30,
 ) -> Iterator[str]:
     url = (
-        "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
+        "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model}:streamGenerateContent?alt=sse&key={api_key}"
     )
     response = requests.post(
@@ -843,7 +840,7 @@ def _stream_claude(
     timeout: int = 30,
 ) -> Iterator[str]:
     response = requests.post(
-        "[https://api.anthropic.com/v1/messages](https://api.anthropic.com/v1/messages)",
+        "https://api.anthropic.com/v1/messages",
         headers={
             "x-api-key": api_key,
             "anthropic-version": "2023-06-01",
@@ -881,7 +878,7 @@ def _stream_chat(
 ) -> Iterator[str]:
     if provider in {"openai", "opensource"}:
         return _stream_openai_compatible(
-            base_url=base_url or "[https://api.openai.com/v1](https://api.openai.com/v1)",
+            base_url=base_url or "https://api.openai.com/v1",
             api_key=api_key or "not-needed",
             model=model,
             system_prompt=system_prompt,

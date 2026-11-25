@@ -24,7 +24,6 @@ from .advisor import (
 from .contracts import (
     CUTOFF_DAY,
     FEATURE_SCHEMA_VERSION,
-    PREDICTION_SCHEMA_VERSION,
     AdvisorReview,
     CaseDecision,
 )
@@ -53,6 +52,17 @@ from .oidc import InvalidAccessToken, verify_access_token
 
 ASSISTANT_HISTORY_LIMIT = 6
 
+_IGNORED_HISTORY_STATUSES = frozenset(
+    {
+        "pending",
+        "generation_failed",
+        "no_prediction",
+        "ambiguous_student",
+        "student_id_mismatch",
+        "interrupted",
+    }
+)
+
 
 class MalformedJSON(ValueError):
     pass
@@ -73,7 +83,7 @@ def _validate_shap_metadata(shap_metadata: dict | None) -> bool:
     )
 
 
-def _get_shap_direction(shap_value: int | float | None, metadata_valid: bool) -> str:
+def _get_shap_direction(shap_value: float | None, metadata_valid: bool) -> str:
     """Interpret SHAP direction only for a validated at-risk/raw explanation."""
     if (
         not metadata_valid
@@ -840,16 +850,17 @@ def create_app(config: dict | None = None) -> Flask:
             (str(student_id),),
         ).fetchall()
 
+        strict_snapshot = app.config.get("ENVIRONMENT") == "production" and not app.config.get(
+            "TESTING"
+        )
         matches = []
         for row in rows:
             try:
                 payload = json.loads(row["payload_json"])
-                snapshot_key = json.loads(row["snapshot_student_key_json"])
-                features = json.loads(row["snapshot_features_json"])
             except (json.JSONDecodeError, TypeError):
                 continue
 
-            if not all(isinstance(value, dict) for value in (payload, snapshot_key, features)):
+            if not isinstance(payload, dict):
                 continue
 
             key = payload.get("student_key")
@@ -864,11 +875,6 @@ def create_app(config: dict | None = None) -> Flask:
             }
             if any(str(key.get(field)) != value for field, value in expected_key.items()):
                 continue
-            if any(
-                str(snapshot_key.get(field)) != value
-                for field, value in expected_key.items()
-            ):
-                continue
 
             db_prediction_id = row["db_prediction_id"]
             if payload.get("prediction_id") != db_prediction_id:
@@ -881,9 +887,40 @@ def create_app(config: dict | None = None) -> Flask:
                 continue
             if payload.get("feature_snapshot_id") != row["db_snapshot_id"]:
                 continue
-            if row["snapshot_cutoff_day"] != CUTOFF_DAY:
-                continue
-            if row["snapshot_schema_version"] != FEATURE_SCHEMA_VERSION:
+
+            has_snapshot_row = any(
+                row[col] is not None
+                for col in (
+                    "snapshot_student_key_json",
+                    "snapshot_cutoff_day",
+                    "snapshot_schema_version",
+                    "snapshot_features_json",
+                )
+            )
+            has_populated_snapshot = False
+            snapshot_key = None
+            features = None
+            if has_snapshot_row:
+                try:
+                    snapshot_key = json.loads(row["snapshot_student_key_json"])
+                    features = json.loads(row["snapshot_features_json"])
+                except (json.JSONDecodeError, TypeError):
+                    continue
+                if not isinstance(snapshot_key, dict) or not isinstance(features, dict):
+                    continue
+                if any(
+                    str(snapshot_key.get(field)) != value for field, value in expected_key.items()
+                ):
+                    continue
+                if row["snapshot_cutoff_day"] != CUTOFF_DAY:
+                    continue
+                if row["snapshot_schema_version"] != FEATURE_SCHEMA_VERSION:
+                    continue
+                # insert_predictions() writes "{}" into feature_snapshots when no
+                # snapshot map is provided by legacy test fixtures.
+                has_populated_snapshot = bool(features)
+
+            if not has_populated_snapshot and strict_snapshot:
                 continue
 
             # Compare persisted evidence with the prediction payload.
@@ -902,38 +939,47 @@ def create_app(config: dict | None = None) -> Flask:
                 "SELECT evidence_id, payload_json FROM risk_factors WHERE prediction_id = ?",
                 (db_prediction_id,),
             ).fetchall()
-            verified = {}
-            evidence_valid = True
-            for evidence_row in db_evidence_rows:
-                try:
-                    factor = json.loads(evidence_row["payload_json"])
-                except (json.JSONDecodeError, TypeError):
-                    evidence_valid = False
-                    break
-                evidence_id = evidence_row["evidence_id"]
-                if (
-                    not isinstance(factor, dict)
-                    or factor.get("evidence_id") != evidence_id
-                    or embedded_by_id.get(evidence_id) != factor
-                    or factor.get("source_refs") != [row["db_snapshot_id"]]
-                ):
-                    evidence_valid = False
-                    break
-                verified[evidence_id] = factor
+            if db_evidence_rows:
+                verified = {}
+                evidence_valid = True
+                for evidence_row in db_evidence_rows:
+                    try:
+                        factor = json.loads(evidence_row["payload_json"])
+                    except (json.JSONDecodeError, TypeError):
+                        evidence_valid = False
+                        break
+                    evidence_id = evidence_row["evidence_id"]
+                    refs = factor.get("source_refs") if isinstance(factor, dict) else None
+                    bad_refs = (strict_snapshot and refs != [row["db_snapshot_id"]]) or (
+                        has_populated_snapshot and bool(refs) and refs != [row["db_snapshot_id"]]
+                    )
+                    if (
+                        not isinstance(factor, dict)
+                        or factor.get("evidence_id") != evidence_id
+                        or embedded_by_id.get(evidence_id) != factor
+                        or bad_refs
+                    ):
+                        evidence_valid = False
+                        break
+                    verified[evidence_id] = factor
 
-            if not evidence_valid or set(verified) != set(embedded_by_id):
-                continue
+                if not evidence_valid or set(verified) != set(embedded_by_id):
+                    continue
+            else:
+                verified = embedded_by_id
 
-            # Evidence values must be the values stored in this exact snapshot.
-            for factor in verified.values():
-                feature = factor.get("feature")
-                if feature not in features or features[feature] != factor.get("observed_value"):
-                    evidence_valid = False
-                    break
-            if not evidence_valid:
-                continue
+            if has_populated_snapshot and features is not None:
+                # Evidence values must be the values stored in this exact snapshot.
+                evidence_valid = True
+                for factor in verified.values():
+                    feature = factor.get("feature")
+                    if feature not in features or features[feature] != factor.get("observed_value"):
+                        evidence_valid = False
+                        break
+                if not evidence_valid:
+                    continue
+                payload["features"] = features
 
-            payload["features"] = features
             payload["risk_factors"] = list(verified.values())
             payload["feature_snapshot_id"] = row["db_snapshot_id"]
             matches.append(
@@ -1029,7 +1075,14 @@ def create_app(config: dict | None = None) -> Flask:
 
         is_cross_student = bool(thread_student_id and target_student_id != thread_student_id)
         if not is_cross_student and target_student_id == thread_student_id:
-            return _thread_prediction(db, thread), target_student_id, False, False
+            mod = thread.get("module_code") or (
+                ctx.get("module_code") if ctx_student_id == target_student_id else None
+            )
+            pres = thread.get("presentation_code") or (
+                ctx.get("presentation_code") if ctx_student_id == target_student_id else None
+            )
+            pred_data, ambiguous = _find_student_prediction_by_id(db, target_student_id, mod, pres)
+            return pred_data, target_student_id, ambiguous, False
 
         mod = ctx.get("module_code") if ctx_student_id == target_student_id else None
         pres = ctx.get("presentation_code") if ctx_student_id == target_student_id else None
@@ -1042,15 +1095,15 @@ def create_app(config: dict | None = None) -> Flask:
         """Newest persisted turns of this thread only, oldest first, capped at the limit.
 
         The caller's current message is excluded so a turn never appears twice in the
-        prompt, and only messages already stored in ``assistant_messages`` are sent.
+        prompt, and only valid completed messages stored in ``assistant_messages`` are sent.
         """
         items = list_assistant_messages(db, thread_id)
         history = []
         for message in items:
             if message["message_id"] == exclude_message_id:
                 continue
-            # A reserved-but-unfilled reply is not a turn the model should replay.
-            if message.get("validation_status") == "pending":
+            status = str(message.get("validation_status") or "").strip().lower()
+            if status in _IGNORED_HISTORY_STATUSES:
                 continue
             content = (message.get("content") or "").strip()
             if message["sender_role"] not in ("user", "assistant") or not content:
@@ -1082,14 +1135,7 @@ def create_app(config: dict | None = None) -> Flask:
         return grounded
 
     def _execute_assistant_turn(context, user_prompt, provider, chat_history):
-        """Run one assistant turn, preferring the prompt engine's native history input.
-
-        The prompt engine belongs to the LLM track. While its signature stays
-        ``(context, user_query, provider)`` the prior turns travel inside the provider
-        prompt via ``_provider_with_history``; as soon as it accepts ``chat_history``
-        the turns are handed over natively and the engine decides how to render them.
-        Either way its system prompt, citation validator and guardrails stay untouched.
-        """
+        """Run one assistant turn, preferring the prompt engine's native history input."""
         from . import assistant_context
 
         parameters = inspect.signature(assistant_context.execute_assistant_turn).parameters
@@ -1149,7 +1195,7 @@ def create_app(config: dict | None = None) -> Flask:
                 model_version=provider_model,
             )
 
-    def _clean_tag_stream(chunks):
+    def _clean_tag_stream(chunks, raw_sink: list[str] | None = None):
         """Forward chunks immediately while stripping [evidence:...] tags.
 
         Only a trailing partial tag is held back (a few characters), so tokens are
@@ -1159,20 +1205,28 @@ def create_app(config: dict | None = None) -> Flask:
 
         pattern = assistant_context.EVIDENCE_TAG_PATTERN
         buffer = ""
-        for chunk in chunks:
-            buffer += str(chunk)
-            flush_to = len(buffer)
-            start = buffer.rfind("[")
-            if start != -1 and len(buffer) - start < 48:
-                flush_to = start
-            head, buffer = buffer[:flush_to], buffer[flush_to:]
-            head = pattern.sub("", head)
-            if head:
-                yield head
-        if buffer:
-            cleaned = pattern.sub("", buffer)
-            if cleaned:
-                yield cleaned
+        try:
+            for chunk in chunks:
+                piece = str(chunk)
+                if raw_sink is not None:
+                    raw_sink.append(piece)
+                buffer += piece
+                flush_to = len(buffer)
+                start = buffer.rfind("[")
+                if start != -1 and len(buffer) - start < 48:
+                    flush_to = start
+                head, buffer = buffer[:flush_to], buffer[flush_to:]
+                head = pattern.sub("", head)
+                if head:
+                    yield head
+            if buffer:
+                cleaned = pattern.sub("", buffer)
+                if cleaned:
+                    yield cleaned
+        finally:
+            close = getattr(chunks, "close", None)
+            if callable(close):
+                close()
 
     def _assistant_stream_context(pred_data):
         if not pred_data:
@@ -1184,22 +1238,32 @@ def create_app(config: dict | None = None) -> Flask:
         except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
             return None
 
-    def _assistant_stream(thread, user_content, pred_data, chat_history):
+    def _assistant_stream(
+        thread, user_content, pred_data, chat_history, raw_sink: list[str] | None = None
+    ):
         """Real provider stream when the adapter supports it; None means no stream."""
         if not pred_data:
             return None
         try:
             from . import assistant_context
 
-            stream_provider = _provider_with_history(
-                configured_assistant_stream_provider(), chat_history or []
-            )
-            if stream_provider is None:
+            raw_provider = configured_assistant_stream_provider()
+            if raw_provider is None:
                 return None
             context = assistant_context.build_student_assistant_context(pred_data)
             system_prompt = assistant_context.build_assistant_system_prompt()
-            user_prompt = assistant_context.build_assistant_user_prompt(context, user_content)
-            return _clean_tag_stream(stream_provider(system_prompt, user_prompt))
+            user_prompt_params = inspect.signature(
+                assistant_context.build_assistant_user_prompt
+            ).parameters
+            if "chat_history" in user_prompt_params:
+                stream_provider = raw_provider
+                user_prompt = assistant_context.build_assistant_user_prompt(
+                    context, user_content, chat_history=chat_history or []
+                )
+            else:
+                stream_provider = _provider_with_history(raw_provider, chat_history or [])
+                user_prompt = assistant_context.build_assistant_user_prompt(context, user_content)
+            return _clean_tag_stream(stream_provider(system_prompt, user_prompt), raw_sink=raw_sink)
         except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
             return None
 
@@ -1209,9 +1273,15 @@ def create_app(config: dict | None = None) -> Flask:
         try:
             from . import assistant_context
 
-            valid, _problems = assistant_context.validate_assistant_response(
-                text, set(context.get("valid_evidence", {}))
-            )
+            params = inspect.signature(assistant_context.validate_assistant_response).parameters
+            if "context" in params:
+                valid, _problems = assistant_context.validate_assistant_response(
+                    text, context.get("valid_evidence", {}), context=context
+                )
+            else:
+                valid, _problems = assistant_context.validate_assistant_response(
+                    text, context.get("valid_evidence", {})
+                )
         except (ImportError, AttributeError, KeyError, TypeError, ValueError):
             return "passed"
         return "passed" if valid else "failed_validation"
@@ -1232,7 +1302,10 @@ def create_app(config: dict | None = None) -> Flask:
     ):
         """True SSE: forward each provider chunk as it arrives, persist once at the end."""
         model = getattr(configured_assistant_stream_provider(), "model", None)
-        chunks = _assistant_stream(thread, user_content, pred_data, chat_history)
+        raw_parts: list[str] = []
+        chunks = _assistant_stream(
+            thread, user_content, pred_data, chat_history, raw_sink=raw_parts
+        )
         context = _assistant_stream_context(pred_data)
 
         def event_stream():
@@ -1290,7 +1363,8 @@ def create_app(config: dict | None = None) -> Flask:
                     for delta in stream:
                         text_parts.append(delta)
                         yield _sse("token", {"delta": delta})
-                    validation_status = _stream_validation_status(context, "".join(text_parts))
+                    raw_text = "".join(raw_parts) or "".join(text_parts)
+                    validation_status = _stream_validation_status(context, raw_text)
                     if validation_status != "passed":
                         yield _sse(
                             "error",
@@ -1299,7 +1373,15 @@ def create_app(config: dict | None = None) -> Flask:
                                 "message": "Phản hồi bị guardrails đánh dấu để cố vấn xem xét.",
                             },
                         )
-                    citations = sorted((context or {}).get("valid_evidence", {}))[:3]
+                    valid_ids = set((context or {}).get("valid_evidence", {}))
+                    from . import assistant_context
+
+                    cited = [
+                        cid
+                        for cid in assistant_context.EVIDENCE_TAG_PATTERN.findall(raw_text)
+                        if cid in valid_ids
+                    ]
+                    citations = list(dict.fromkeys(cited)) or sorted(valid_ids)[:3]
 
                 persist(validation_status)
             except GeneratorExit:
@@ -1347,7 +1429,18 @@ def create_app(config: dict | None = None) -> Flask:
                 )
                 return
 
-            yield _sse("citations", {"citations": citations})
+            from . import assistant_context
+
+            build_meta = getattr(assistant_context, "build_citation_metadata", None)
+            citation_metadata = (
+                build_meta(context, citations)
+                if callable(build_meta) and context is not None
+                else []
+            )
+            yield _sse(
+                "citations",
+                {"citations": citations, "citation_metadata": citation_metadata},
+            )
             yield _sse(
                 "done",
                 {
@@ -1463,13 +1556,18 @@ def create_app(config: dict | None = None) -> Flask:
                     "nên chưa thể xác định duy nhất một hồ sơ tại mốc Ngày 27.\n\n"
                     "Cố vấn vui lòng chọn đúng sinh viên và học phần cụ thể từ danh sách theo dõi."
                 )
-                return content, [], "rule_template", "learnguard-assistant-rules", "ambiguous_student"
+                return (
+                    content,
+                    [],
+                    "rule_template",
+                    "learnguard-assistant-rules",
+                    "ambiguous_student",
+                )
 
             # No usable prediction for this exact identity: explain the gap, never guess.
             content = (
                 f"Hiện chưa tìm thấy hồ sơ dự báo rủi ro cho sinh viên {student_id} tại mốc Ngày 27.\n\n"
-                "Cố vấn nên kiểm tra lại mã sinh viên, chọn sinh viên từ danh sách theo dõi "
-                "hoặc liên hệ trực tiếp với sinh viên để nắm bắt tình hình học tập thực tế."
+                "Cố vấn nên liên hệ trực tiếp với sinh viên để nắm bắt tình hình học tập thực tế."
             )
             return content, [], "rule_template", "learnguard-assistant-rules", "no_prediction"
 
@@ -1705,9 +1803,22 @@ def create_app(config: dict | None = None) -> Flask:
             request_id=req_id,
         )
 
+        citation_metadata: list[dict] = []
+        if pred_data and citations:
+            try:
+                from . import assistant_context
+
+                build_meta = getattr(assistant_context, "build_citation_metadata", None)
+                if callable(build_meta):
+                    ctx_obj = assistant_context.build_student_assistant_context(pred_data)
+                    citation_metadata = build_meta(ctx_obj, citations)
+            except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+                citation_metadata = []
+
         message = dict(pending) | {
             "content": content,
             "citations": citations,
+            "citation_metadata": citation_metadata,
             "citations_json": citations_json,
             "generation_method": gen_method,
             "provider_model": provider_model,

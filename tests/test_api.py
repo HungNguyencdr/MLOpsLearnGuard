@@ -47,6 +47,12 @@ class ApiTests(unittest.TestCase):
             predicted_label=1,
             risk_factors=[RiskFactor("vle_total_clicks", 12, 0.2, "ev-1")],
             limitations=["Day 27 only"],
+            shap={
+                "explained_class": "at_risk",
+                "output_space": "raw",
+                "base_value": 0.35,
+                "contribution_scope": "all_features",
+            },
         )
         with connect(self.db_path) as db:
             insert_predictions(
