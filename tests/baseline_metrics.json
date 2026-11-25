@@ -1,8 +1,8 @@
 {
   "model_version": "v1.0-baseline",
-  "pr_auc": 0.72,
-  "roc_auc": 0.80,
-  "recall": 0.65,
+  "pr_auc": 0.695867,
+  "roc_auc": 0.738908,
+  "recall": 0.668931,
   "max_latency_ms": 250.0,
   "target_column": "target"
 }
