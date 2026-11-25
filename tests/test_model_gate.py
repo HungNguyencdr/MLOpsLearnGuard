@@ -16,7 +16,7 @@ class TestModelGate(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.root_dir = Path(__file__).resolve().parent.parent
         cls.model_path = cls.root_dir / "src" / "learnguard" / "model_pipeline.joblib"
-        cls.golden_path = cls.root_dir / "tests" / "fixtures" / "golden_test."
+        cls.golden_path = cls.root_dir / "tests" / "fixtures" / "golden_test.csv"
         cls.baseline_path = cls.root_dir / "tests" / "baseline_metrics.json"
 
         with cls.baseline_path.open("r", encoding="utf-8") as f:
