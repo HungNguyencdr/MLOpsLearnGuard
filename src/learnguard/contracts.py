@@ -48,7 +48,6 @@ ASSESSMENT_FEATURES = (
     "assess_submitted_count",
     "assess_cma_avg_score",
     "assess_avg_days_late",
-    "assess_cma_avg_score",
 )
 FEATURES = STATIC_FEATURES + VLE_FEATURES + ASSESSMENT_FEATURES
 PREDICTION_STATUSES = {"READY", "INSUFFICIENT_DATA", "PREDICTION_FAILED"}
