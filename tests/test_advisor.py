@@ -115,6 +115,10 @@ class AdvisorTests(unittest.TestCase):
         post.return_value = response
         brief = generate_brief(self.prediction, configured_provider())
         self.assertEqual(brief.status, "BRIEF_VALIDATED")
+        self.assertEqual(brief.prompt_version, "advisor-v1")
+        self.assertEqual(post.call_args.args[0], "https://api.openai.com/v1/responses")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer unit-test-key")
+        self.assertEqual(post.call_args.kwargs["timeout"], 30)
         request_body = post.call_args.kwargs["json"]
         self.assertFalse(request_body["store"])
         self.assertEqual(request_body["text"]["format"]["type"], "json_schema")

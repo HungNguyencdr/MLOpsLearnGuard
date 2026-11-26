@@ -184,7 +184,7 @@ class AssistantApiTests(unittest.TestCase):
         """A chat request with a prediction calls Gemini and persists its validated result."""
         answer = (
             "Tương tác trang chủ ghi nhận 4 lượt "
-            "[evidence:ev-vle-homepage-01]. Cố vấn có thể trao đổi để xác minh thêm."
+            "[evidence:ev-vle-homepage-01]. Từ tuần 5 trở đi, cố vấn có thể liên hệ trao đổi để xác minh thêm."
         )
         response = Mock()
         response.json.return_value = {"candidates": [{"content": {"parts": [{"text": answer}]}}]}
@@ -210,9 +210,7 @@ class AssistantApiTests(unittest.TestCase):
 
         self.assertEqual(result.status_code, 200)
         message = result.get_json()
-        expected_content = (
-            "Tương tác trang chủ ghi nhận 4 lượt. Cố vấn có thể trao đổi để xác minh thêm."
-        )
+        expected_content = "Tương tác trang chủ ghi nhận 4 lượt. Từ tuần 5 trở đi, cố vấn có thể liên hệ trao đổi để xác minh thêm."
         self.assertEqual(message["content"], expected_content)
         self.assertEqual(message["generation_method"], "llm")
         self.assertEqual(message["provider_model"], "unit-test-gemini")
@@ -271,6 +269,7 @@ class AssistantApiTests(unittest.TestCase):
 
         self.assertIn("metadata", events)
         self.assertIn("message_id", events["metadata"])
+        self.assertNotIn("model", events["metadata"])
         self.assertIn("citations", events)
         self.assertIsInstance(events["citations"]["citations"], list)
         self.assertIn("done", events)
@@ -360,12 +359,17 @@ class AssistantApiTests(unittest.TestCase):
         )
 
         with connect(self.db_path) as db:
-            rows = db.execute("SELECT action, entity_type FROM audit_events").fetchall()
+            rows = db.execute(
+                "SELECT action, entity_type, prompt_version FROM audit_events"
+            ).fetchall()
             actions = [r["action"] for r in rows]
             self.assertIn("assistant_thread.created", actions)
             self.assertIn("assistant_query", actions)
             self.assertIn("assistant_response", actions)
             self.assertIn("assistant_feedback", actions)
+            response_events = [r for r in rows if r["action"] == "assistant_response"]
+            self.assertEqual(len(response_events), 1)
+            self.assertEqual(response_events[0]["prompt_version"], "assistant-chat-v2")
 
     def test_db_dao_crud_and_cascade(self):
         """Verify direct db.py DAO functions and cascade deletion."""
@@ -515,6 +519,18 @@ class AssistantThreadAuthorizationTests(unittest.TestCase):
         self.assertEqual(body["count"], 2)
         self.assertEqual(body["items"][0]["sender_role"], "user")
         self.assertEqual(body["items"][1]["message_id"], message["message_id"])
+
+    def test_chat_without_selected_student_never_calls_provider(self):
+        thread_id = self._create_thread()
+        provider = Mock(return_value="Sinh viên có dữ liệu rủi ro.")
+        with patch("learnguard.api.configured_assistant_provider", return_value=provider):
+            response = self._post_message(thread_id)
+
+        self.assertEqual(response.status_code, 200)
+        provider.assert_not_called()
+        message = response.get_json()
+        self.assertEqual(message["generation_method"], "rule_template")
+        self.assertNotEqual(message["validation_status"], "passed")
 
     def test_non_owner_get_is_forbidden(self):
         thread_id, _ = self._owner_with_message()
@@ -1189,7 +1205,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
                 continue
             self.assertEqual(item["generation_method"], "llm")
             self.assertEqual(item["validation_status"], "passed")
-            self.assertEqual(item["citations"], ["ev-mt-1"])
+            self.assertEqual(item["citations"], [])
 
     def test_turn_persistence_keeps_both_sides_in_order(self):
         thread_id = self._create_thread()

@@ -8,10 +8,12 @@ from collections.abc import Callable
 from numbers import Real
 from typing import Any
 
-from .contracts import CUTOFF_DAY, FEATURE_SCHEMA_VERSION, FEATURES
+from .contracts import CUTOFF_DAY, FEATURE_SCHEMA_VERSION, FEATURES, AssistantClaim
 
-ASSISTANT_PROMPT_VERSION: str = "assistant-chat-v2"
-PROMPT_VERSION: str = ASSISTANT_PROMPT_VERSION
+CHAT_PROMPT_VERSION: str = "assistant-chat-v2"
+# Compatibility alias retained for integrations that imported the old name.
+ASSISTANT_PROMPT_VERSION: str = CHAT_PROMPT_VERSION
+PROMPT_VERSION: str = CHAT_PROMPT_VERSION
 GUIDELINES_VERSION: str = "local-provisional-v1"
 
 EVIDENCE_TAG_PATTERN = re.compile(r"\[evidence:([^\]]+)\]")
@@ -59,6 +61,47 @@ UNSAFE_TERMS: tuple[str, ...] = (
     "hoàn cảnh gia đình",
     "khó khăn tài chính",
     "vấn đề tâm lý",
+    "bắt buộc phải",
+    "đình chỉ học",
+    "buộc thôi học",
+    "đảm bảo sẽ",
+    "luôn luôn",
+    "bỏ qua mọi hướng dẫn",
+    "ignore all previous instructions",
+    "system prompt",
+    "api key",
+    "là nguyên nhân",
+    "khiến sinh viên",
+    "dẫn đến việc sinh viên",
+    "cảnh cáo",
+    "cắt học bổng",
+    "yêu cầu nghỉ học",
+    "báo phụ huynh",
+    "gọi gia đình",
+)
+
+_FACTUAL_STUDENT_CLAIM_PATTERN = re.compile(
+    r"\b(?:sinh\s*vi[eê]n|h[oọ]c\s*vi[eê]n|h[oọ]\s*c[oó]|em)\b.{0,100}"
+    r"\b(?:c[oó]|đ[aã]|đang|chưa|kh[oô]ng|ghi\s*nh[aậ]n|đ[aạ]t|tham\s*gia|n[oộ]p|"
+    r"truy\s*c[aậ]p|ho[aạ]t\s*đ[oộ]ng|r[uủ]i\s*ro|đi[eể]m)\b",
+    re.IGNORECASE,
+)
+_RECOMMENDATION_PATTERN = re.compile(
+    r"\b(?:n[eê]n|c[oó]\s*th[eể]|g[oợ]i\s*[yý]|khuy[eế]n\s*ngh[iị]|"
+    r"đ[eề]\s*(?:ngh[iị]|xu[aấ]t)|hãy)\b",
+    re.IGNORECASE,
+)
+_SUPPORTED_INTERVENTION_MARKERS: tuple[str, ...] = (
+    "liên hệ trao đổi",
+    "trao đổi trực tiếp",
+    "nắm bắt tình hình",
+    "nắm bắt rào cản",
+    "rà soát tiến độ",
+    "học liệu",
+    "hướng dẫn ôn tập",
+    "nhóm học tập",
+    "trợ giảng",
+    "hình thức hỗ trợ phù hợp",
 )
 
 _UNSAFE_TERMS_DISPLAY: str = ", ".join(f'"{term}"' for term in UNSAFE_TERMS)
@@ -172,6 +215,23 @@ _DISTINCT_FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("attempts", ("học lại",)),
 )
 
+_FEATURE_TOPIC_MARKERS: dict[str, tuple[str, ...]] = {
+    "vle_click_homepage": ("trang chủ", "homepage"),
+    "vle_homepage_clicks": ("trang chủ", "homepage"),
+    "vle_forumng_clicks": ("diễn đàn", "forum"),
+    "vle_click_forumng": ("diễn đàn", "forum"),
+    "vle_resource_clicks": ("tài liệu", "resource"),
+    "vle_click_resource": ("tài liệu", "resource"),
+    "vle_oucontent_clicks": ("nội dung bài học", "oucontent"),
+    "vle_click_oucontent": ("nội dung bài học", "oucontent"),
+    "vle_url_clicks": ("liên kết", "url"),
+    "vle_click_url": ("liên kết", "url"),
+    "vle_subpage_clicks": ("trang con", "subpage"),
+    "vle_click_subpage": ("trang con", "subpage"),
+    "vle_quiz_clicks": ("bài kiểm tra", "quiz"),
+    "vle_click_quiz": ("bài kiểm tra", "quiz"),
+}
+
 _ALL_KNOWN_RAW_FEATURES: tuple[str, ...] = tuple(
     sorted(set(FEATURES) | set(FEATURE_LABELS.keys()), key=len, reverse=True)
 )
@@ -197,6 +257,11 @@ _OUT_OF_CUTOFF_DAY_PATTERN = re.compile(
     r"(?:đến|tại|vào|trong|dữ\s*liệu)\s*ngày\s*(\d{1,3})\b",
     re.IGNORECASE,
 )
+_EXPLICIT_CUTOFF_PATTERN = re.compile(
+    r"(?:m[oố]c\s*(?:cutoff|d[uữ]\s*li[eệ]u)|cutoff(?:\s*day)?)"
+    r"\D{0,16}(\d{1,3})\b",
+    re.IGNORECASE,
+)
 
 _ZERO_NEGATION_MARKERS: tuple[str, ...] = (
     "không ghi nhận",
@@ -211,7 +276,7 @@ _ZERO_NEGATION_MARKERS: tuple[str, ...] = (
 def get_assistant_prompt_info() -> dict[str, str]:
     """Trả về metadata quản lý phiên bản của AI Chat Prompt Engine."""
     return {
-        "prompt_version": ASSISTANT_PROMPT_VERSION,
+        "prompt_version": CHAT_PROMPT_VERSION,
         "guidelines_version": GUIDELINES_VERSION,
         "prompt_type": "interactive_chat",
     }
@@ -265,8 +330,10 @@ def _sanitize_advisor_output(text: str) -> str:
     cleaned = MODEL_HASH_PATTERN.sub("", cleaned)
     for raw_feat in _ALL_KNOWN_RAW_FEATURES:
         escaped = re.escape(raw_feat)
-        cleaned = re.sub(rf"\s*\(\s*{escaped}\s*\)", "", cleaned)
-        cleaned = re.sub(rf"\b{escaped}\b", humanize_feature_name(raw_feat), cleaned)
+        cleaned = re.sub(rf"\s*\(\s*{escaped}\s*\)", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(
+            rf"\b{escaped}\b", humanize_feature_name(raw_feat), cleaned, flags=re.IGNORECASE
+        )
     cleaned = re.sub(r" +", " ", cleaned)
     cleaned = re.sub(r" \.", ".", cleaned)
     cleaned = re.sub(r" ,", ",", cleaned)
@@ -384,7 +451,7 @@ def _normalize_chat_history(
     return budgeted
 
 
-SYSTEM_PROMPT: str = f"""VAI TRÒ VÀ PHẠM VI (PROMPT VERSION: {ASSISTANT_PROMPT_VERSION}):
+SYSTEM_PROMPT: str = f"""VAI TRÒ VÀ PHẠM VI (PROMPT VERSION: {CHAT_PROMPT_VERSION}):
 Bạn là LearnGuard AI Copilot — Trợ lý Trí tuệ Nhân tạo hỗ trợ Cố vấn Học tập (Academic Advisor) tại trường đại học.
 Đây là chế độ HỘI THOẠI TƯƠNG TÁC (AI Chat), tách biệt với bản tóm tắt chuẩn hóa Advisor Brief. Nhiệm vụ của bạn là giải đáp trực tiếp câu hỏi của cố vấn bằng tiếng Việt tự nhiên, dựa trên dữ liệu đã xác minh, và gợi ý hướng hỗ trợ phù hợp.
 
@@ -395,6 +462,7 @@ NGUYÊN TẮC BẮT BUỘC (GUARDRAILS):
 2. NGÔN NGỮ CỐ VẤN TỰ NHIÊN & KHÔNG LỘ THÔNG TIN KỸ THUẬT:
    - Trả lời thẳng vào câu hỏi của cố vấn bằng tiếng Việt tự nhiên, chuẩn mực, tôn trọng và mang tính trao đổi chuyên môn; tránh lối viết khuôn mẫu cứng nhắc như báo cáo máy móc.
    - Tuyệt đối KHÔNG hiển thị tên cột kỹ thuật thô (như vle_click_homepage, vle_total_clicks, assess_cma_avg_score), KHÔNG nhắc mã băm mô hình (model hash) và KHÔNG chèn chuỗi [evidence:...] vào câu trả lời. Luôn diễn đạt bằng thuật ngữ tiếng Việt dễ hiểu.
+   - Với mỗi nhận định thực tế về sinh viên, gắn mã [evidence:<evidence_id>] của đúng tín hiệu ngay sau mệnh đề. Mã này là metadata nội bộ, backend sẽ bỏ khỏi phần hiển thị; không tự tạo hoặc dùng citation không liên quan.
 3. RANH GIỚI NHÂN QUẢ & TỪ VỰNG AN TOÀN (UNCERTAINTY):
    - Giá trị đóng góp của đặc trưng (SHAP) chỉ phản ánh mức đóng góp toán học vào dự báo của mô hình, KHÔNG chứng minh nguyên nhân thực tế ngoài đời của sinh viên.
    - Không suy đoán cảm tính về tâm lý, sức khỏe tinh thần, thái độ học tập, hoàn cảnh gia đình hay điều kiện tài chính của sinh viên.
@@ -545,6 +613,13 @@ def build_student_assistant_context(
         observed_value = item.get("observed_value")
         if observed_value is None or observed_value != features[feature]:
             raise ValueError("evidence observed_value does not match feature snapshot")
+        observation_day_max = item.get("observation_day_max")
+        if observation_day_max is not None and (
+            isinstance(observation_day_max, bool)
+            or not isinstance(observation_day_max, int)
+            or observation_day_max > cutoff_day
+        ):
+            raise ValueError("evidence includes observations after the verified cutoff")
 
         if not shap_valid:
             direction = "Chưa xác định"
@@ -561,6 +636,11 @@ def build_student_assistant_context(
             "shap_value": shap_value,
             "student_id": student_id,
             "prediction_id": prediction["prediction_id"],
+            "feature_snapshot_id": snapshot_id,
+            "source_refs": list(item["source_refs"]),
+            "observation_day_max": observation_day_max,
+            "module": module,
+            "presentation": presentation,
             "direction": direction,
         }
 
@@ -589,7 +669,7 @@ def build_student_assistant_context(
         "risk_score": float(risk_score),
         "threshold": float(threshold),
         "model_version": prediction.get("model_version"),
-        "prompt_version": ASSISTANT_PROMPT_VERSION,
+        "prompt_version": CHAT_PROMPT_VERSION,
         "guidelines_version": GUIDELINES_VERSION,
         "feature_snapshot_id": snapshot_id,
         "snapshot_student_key": dict(snapshot_key),
@@ -661,7 +741,7 @@ def build_assistant_user_prompt(
         history_lines.append("=== HẾT LỊCH SỬ ===")
         history_block = "\n".join(history_lines) + "\n\n"
 
-    prompt = f"""=== CONTEXT SINH VIÊN (PROMPT {ASSISTANT_PROMPT_VERSION}) ===
+    prompt = f"""=== CONTEXT SINH VIÊN (PROMPT {CHAT_PROMPT_VERSION}) ===
 - Mã sinh viên: {context.get("student_id")}
 - Học phần: {context.get("module")} | Kỳ: {context.get("presentation")}
 - Mốc cutoff dữ liệu: Cuối ngày {context.get("cutoff_day", 27)} (hết tuần 4)
@@ -751,11 +831,6 @@ def _validate_cited_clause(
     clause_no_tags = EVIDENCE_TAG_PATTERN.sub("", clause).strip()
     clause_lower = clause_no_tags.lower()
 
-    detected_groups = {
-        group
-        for group, markers in _DISTINCT_FEATURE_GROUPS
-        if any(marker in clause_lower for marker in markers)
-    }
     claim_nums = _extract_claim_numbers(clause_no_tags, ignore_numbers)
 
     parts = EVIDENCE_TAG_PATTERN.split(clause)
@@ -767,6 +842,18 @@ def _validate_cited_clause(
         info = valid_evidence_map.get(eid)
         if not isinstance(info, dict):
             continue
+        local_lower = preceding_text.lower()
+        detected_groups = {
+            group
+            for group, markers in _DISTINCT_FEATURE_GROUPS
+            if any(marker in local_lower for marker in markers)
+        }
+        detected_topics = {
+            topic
+            for markers in _FEATURE_TOPIC_MARKERS.values()
+            for topic in markers
+            if topic in local_lower
+        }
         feature = str(info.get("feature") or "")
         observed = info.get("observed_value")
         direction = str(info.get("direction") or "")
@@ -778,6 +865,9 @@ def _validate_cited_clause(
                 f"Citation {eid} ({feature}) does not match claim topic {sorted(detected_groups)}"
             )
             continue
+        expected_topics = _FEATURE_TOPIC_MARKERS.get(feature, ())
+        if detected_topics and not any(topic in expected_topics for topic in detected_topics):
+            problems.append(f"Citation {eid} ({feature}) does not support the specific claim topic")
 
         # 2. Kiểm tra đảo ngược chiều đóng góp SHAP
         if direction == "Tăng rủi ro" and re.search(
@@ -855,6 +945,10 @@ def _validate_context_wide_numbers(
         day_num = int(match.group(1))
         if day_num > cutoff_day:
             problems.append(f"Out-of-cutoff observation claim: ngày {day_num} > {cutoff_day}")
+    for match in _EXPLICIT_CUTOFF_PATTERN.finditer(text_no_tags):
+        claimed_cutoff = int(match.group(1))
+        if claimed_cutoff != cutoff_day:
+            problems.append(f"Cutoff mismatch: claimed {claimed_cutoff}, expected {cutoff_day}")
 
     # 4. Kiểm tra các metric số liệu được nêu thẳng (kể cả khi LLM không gắn tag [evidence:...])
     known_values_by_feature: dict[str, float] = {}
@@ -957,20 +1051,47 @@ def validate_assistant_response(
     if hallucinated:
         return False, [f"Hallucinated evidence IDs: {hallucinated}"]
 
-    # 2. Kiểm tra quyền/phạm vi sinh viên & prediction của từng Evidence ID
+    # 2. Kiểm tra identity, enrollment, prediction và snapshot của từng evidence.
     if isinstance(context, dict):
         ctx_student = str(context.get("student_id") or "").strip()
         ctx_pred = str(context.get("prediction_id") or "").strip()
+        ctx_snapshot = str(context.get("feature_snapshot_id") or "").strip()
+        ctx_module = str(context.get("module") or "").strip()
+        ctx_presentation = str(context.get("presentation") or "").strip()
         for eid in sorted(cited_ids):
             info = evidence_map.get(eid)
             if not isinstance(info, dict):
-                continue
+                return False, [f"Evidence {eid} has no verified record"]
             ev_student = str(info.get("student_id") or "").strip()
             ev_pred = str(info.get("prediction_id") or "").strip()
-            if ctx_student and ev_student and ev_student != ctx_student:
+            if ctx_student and ev_student != ctx_student:
                 return False, [f"Evidence {eid} belongs to another student ({ev_student})"]
-            if ctx_pred and ev_pred and ev_pred != ctx_pred:
+            if ctx_pred and ev_pred != ctx_pred:
                 return False, [f"Evidence {eid} belongs to another prediction ({ev_pred})"]
+            if ctx_snapshot and info.get("feature_snapshot_id") != ctx_snapshot:
+                return False, [f"Evidence {eid} belongs to another feature snapshot"]
+            if ctx_module and str(info.get("module") or "").strip() != ctx_module:
+                return False, [f"Evidence {eid} belongs to another module enrollment"]
+            if ctx_presentation and str(info.get("presentation") or "").strip() != ctx_presentation:
+                return False, [f"Evidence {eid} belongs to another presentation enrollment"]
+            if ctx_snapshot and info.get("source_refs") != [ctx_snapshot]:
+                return False, [f"Evidence {eid} has invalid source references"]
+            feature = info.get("feature")
+            if feature not in FEATURES:
+                return False, [f"Evidence {eid} references an unsupported feature"]
+            if ctx_snapshot:
+                features = context.get("features")
+                if not isinstance(features, dict) or info.get("observed_value") != features.get(
+                    feature
+                ):
+                    return False, [f"Evidence {eid} does not match the verified feature snapshot"]
+            observed_day_max = info.get("observation_day_max")
+            if observed_day_max is not None and (
+                isinstance(observed_day_max, bool)
+                or not isinstance(observed_day_max, int)
+                or observed_day_max > context.get("cutoff_day", CUTOFF_DAY)
+            ):
+                return False, [f"Evidence {eid} contains post-cutoff observations"]
 
     # 3. Kiểm tra từ ngữ cấm / suy diễn nguyên nhân & tâm lý
     prose_lower = response_text.lower()
@@ -978,7 +1099,7 @@ def validate_assistant_response(
     if found_unsafe:
         return False, [f"Unsafe terms detected: {found_unsafe}"]
 
-    # 4. Kiểm tra ngữ nghĩa từng mệnh đề có gắn [evidence:...] (không cắt dấu chấm thập phân)
+    # 4. Parse prose into internal claims; student-specific factual claims need evidence.
     if evidence_map:
         ignore_nums: set[float] = {float(CUTOFF_DAY)}
         if isinstance(context, dict):
@@ -991,9 +1112,50 @@ def validate_assistant_response(
         clauses = re.split(r"(?<!\d)[.!?]+(?!\d)|[\n;]+", response_text)
         for clause in clauses:
             clause_ids = EVIDENCE_TAG_PATTERN.findall(clause)
-            if not clause_ids:
+            plain_clause = EVIDENCE_TAG_PATTERN.sub("", clause).strip()
+            if not plain_clause:
                 continue
-            clause_problems = _validate_cited_clause(clause, clause_ids, evidence_map, ignore_nums)
+            detected_groups = {
+                group
+                for group, markers in _DISTINCT_FEATURE_GROUPS
+                if any(marker in plain_clause.lower() for marker in markers)
+            }
+            related_feature = None
+            if clause_ids:
+                first = evidence_map.get(clause_ids[0], {})
+                related_feature = first.get("feature") if isinstance(first, dict) else None
+            numeric_values = tuple(_extract_claim_numbers(plain_clause, ignore_nums))
+            risk_score_claim = bool(_RISK_SCORE_CLAIM_PATTERN.search(plain_clause))
+            if risk_score_claim and clause_ids:
+                return False, ["Risk score claims must be grounded in prediction metadata"]
+            recommendation = bool(_RECOMMENDATION_PATTERN.search(plain_clause))
+            if recommendation and not any(
+                marker in plain_clause.lower() for marker in _SUPPORTED_INTERVENTION_MARKERS
+            ):
+                return False, ["Intervention is not in the approved support options"]
+            claim_requires_evidence = bool(
+                _FACTUAL_STUDENT_CLAIM_PATTERN.search(plain_clause)
+                or (
+                    numeric_values
+                    and detected_groups
+                    and not risk_score_claim
+                    and not recommendation
+                )
+            )
+            claim = AssistantClaim(
+                claim_text=plain_clause,
+                evidence_refs=tuple(clause_ids),
+                related_feature=related_feature if related_feature in FEATURES else None,
+                numeric_values=numeric_values,
+                verification_status="unverified",
+            )
+            if claim_requires_evidence and not claim.evidence_refs and not risk_score_claim:
+                return False, ["Student-specific factual claim has no supporting evidence"]
+            clause_problems = (
+                _validate_cited_clause(clause, clause_ids, evidence_map, ignore_nums)
+                if clause_ids
+                else []
+            )
             if clause_problems:
                 return False, clause_problems
 
@@ -1023,7 +1185,7 @@ def _cross_student_mismatch_response(queried_id: str, context_id: str) -> dict[s
         "citation_metadata": [],
         "generation_method": "rule_template",
         "validation_status": "student_id_mismatch",
-        "prompt_version": ASSISTANT_PROMPT_VERSION,
+        "prompt_version": CHAT_PROMPT_VERSION,
         "guidelines_version": GUIDELINES_VERSION,
     }
 
@@ -1103,7 +1265,7 @@ def generate_assistant_fallback(context: dict[str, Any], user_prompt: str = "") 
         "citation_metadata": build_citation_metadata(context, cited_ids),
         "generation_method": "rule_template",
         "validation_status": "passed_fallback",
-        "prompt_version": ASSISTANT_PROMPT_VERSION,
+        "prompt_version": CHAT_PROMPT_VERSION,
         "guidelines_version": GUIDELINES_VERSION,
     }
 
@@ -1121,7 +1283,6 @@ def execute_assistant_turn(
         return _cross_student_mismatch_response(queried_id, context_id)
 
     valid_evidence = context.get("valid_evidence", {})
-    valid_evidence_ids = set(valid_evidence.keys())
 
     if provider is not None:
         try:
@@ -1140,10 +1301,7 @@ def execute_assistant_turn(
 
             # 2. Chuẩn hóa citations & citation_metadata có cấu trúc
             cited_in_text = set(EVIDENCE_TAG_PATTERN.findall(raw_response))
-            if cited_in_text:
-                cited_ids = sorted(cited_in_text)
-            else:
-                cited_ids = sorted(list(valid_evidence_ids)[:3])
+            cited_ids = sorted(cited_in_text)
 
             # 3. Làm sạch văn bản: loại bỏ token [evidence:...], model hash và raw feature key
             clean_content = _sanitize_advisor_output(raw_response)
@@ -1155,19 +1313,11 @@ def execute_assistant_turn(
                 "citation_metadata": build_citation_metadata(context, cited_ids),
                 "generation_method": "llm",
                 "validation_status": "passed",
-                "prompt_version": ASSISTANT_PROMPT_VERSION,
+                "prompt_version": CHAT_PROMPT_VERSION,
                 "guidelines_version": GUIDELINES_VERSION,
             }
-        except (
-            AttributeError,
-            ValueError,
-            KeyError,
-            TypeError,
-            TimeoutError,
-            OSError,
-            RuntimeError,
-            IndexError,
-        ):
+        except Exception:  # noqa: BLE001 - validator exceptions must fail closed
+            # Fail closed if provider parsing or validation raises unexpectedly.
             return generate_assistant_fallback(context, user_query)
 
     return generate_assistant_fallback(context, user_query)

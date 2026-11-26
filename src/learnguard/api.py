@@ -1209,6 +1209,8 @@ def create_app(config: dict | None = None) -> Flask:
             )
             if updated.rowcount != 1:
                 raise sqlite3.DatabaseError("assistant reply placeholder is missing")
+            from .assistant_context import CHAT_PROMPT_VERSION
+
             audit(
                 db,
                 actor_id=actor_id,
@@ -1218,14 +1220,11 @@ def create_app(config: dict | None = None) -> Flask:
                 entity_id=message_id,
                 request_id=request_id,
                 model_version=provider_model,
+                prompt_version=CHAT_PROMPT_VERSION,
             )
 
     def _clean_tag_stream(chunks, raw_sink: list[str] | None = None):
-        """Forward chunks immediately while stripping [evidence:...] tags.
-
-        Only a trailing partial tag is held back (a few characters), so tokens are
-        still sent as they arrive instead of waiting for the full response.
-        """
+        """Collect raw provider chunks and strip citation tags for internal use."""
         from . import assistant_context
 
         pattern = assistant_context.EVIDENCE_TAG_PATTERN
@@ -1294,21 +1293,16 @@ def create_app(config: dict | None = None) -> Flask:
 
     def _stream_validation_status(context, text: str) -> str:
         if context is None:
-            return "passed"
+            return "failed_validation"
         try:
             from . import assistant_context
 
-            params = inspect.signature(assistant_context.validate_assistant_response).parameters
-            if "context" in params:
-                valid, _problems = assistant_context.validate_assistant_response(
-                    text, context.get("valid_evidence", {}), context=context
-                )
-            else:
-                valid, _problems = assistant_context.validate_assistant_response(
-                    text, context.get("valid_evidence", {})
-                )
-        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
-            return "passed"
+            valid, _problems = assistant_context.validate_assistant_response(
+                text, context.get("valid_evidence", {}), context=context
+            )
+        except Exception:
+            app.logger.exception("assistant stream validator failed closed")
+            return "failed_validation"
         return "passed" if valid else "failed_validation"
 
     def _stream_assistant_response(
@@ -1325,7 +1319,7 @@ def create_app(config: dict | None = None) -> Flask:
         target_student_id: str | None = None,
         ambiguous: bool = False,
     ):
-        """True SSE: forward each provider chunk as it arrives, persist once at the end."""
+        """Buffer provider output, validate and persist it before sending any text to SSE."""
         model = getattr(configured_assistant_stream_provider(), "model", None)
         raw_parts: list[str] = []
         chunks = _assistant_stream(
@@ -1359,13 +1353,12 @@ def create_app(config: dict | None = None) -> Flask:
                     request_id=request_id,
                 )
 
-            yield _sse(
-                "metadata",
-                {"message_id": message_id, "model": provider_model, "status": "generating"},
-            )
-
             stream = chunks
             try:
+                yield _sse(
+                    "metadata",
+                    {"message_id": message_id, "status": "generating"},
+                )
                 if stream is None:
                     # Adapter has no real stream: one honest chunk, never a fake split.
                     (
@@ -1383,37 +1376,54 @@ def create_app(config: dict | None = None) -> Flask:
                         ambiguous=ambiguous,
                     )
                     text_parts.append(content)
-                    yield _sse("token", {"delta": content})
                 else:
-                    for delta in stream:
-                        text_parts.append(delta)
-                        yield _sse("token", {"delta": delta})
+                    for _delta in stream:
+                        pass
                     raw_text = "".join(raw_parts) or "".join(text_parts)
                     validation_status = _stream_validation_status(context, raw_text)
-                    if validation_status != "passed":
-                        yield _sse(
-                            "error",
-                            {
-                                "code": "validation_failed",
-                                "message": "Phản hồi bị guardrails đánh dấu để cố vấn xem xét.",
-                            },
-                        )
-                    valid_ids = set((context or {}).get("valid_evidence", {}))
-                    from . import assistant_context
+                    if validation_status == "passed":
+                        from . import assistant_context
 
-                    cited = [
-                        cid
-                        for cid in assistant_context.EVIDENCE_TAG_PATTERN.findall(raw_text)
-                        if cid in valid_ids
-                    ]
-                    citations = list(dict.fromkeys(cited)) or sorted(valid_ids)[:3]
+                        cited = list(
+                            dict.fromkeys(assistant_context.EVIDENCE_TAG_PATTERN.findall(raw_text))
+                        )
+                        citations = cited
+                        text_parts.append(assistant_context._sanitize_advisor_output(raw_text))
+                    else:
+                        from . import assistant_context
+
+                        fallback = assistant_context.generate_assistant_fallback(
+                            context or {}, user_content
+                        )
+                        text_parts.append(fallback["content"])
+                        citations = fallback.get("citations", [])
+                        generation_method = "rule_template"
+                        provider_model = "learnguard-assistant-rules"
 
                 persist(validation_status)
+                if validation_status == "failed_validation":
+                    yield _sse(
+                        "error",
+                        {
+                            "code": "validation_failed",
+                            "message": "Phản hồi không vượt qua kiểm định; đã dùng nội dung an toàn dự phòng.",
+                        },
+                    )
+                if text_parts:
+                    yield _sse("token", {"delta": "".join(text_parts)})
             except GeneratorExit:
                 close = getattr(stream, "close", None)
                 if callable(close):
                     close()
-                if text_parts and not saved:
+                if not saved:
+                    text_parts.clear()
+                    citations.clear()
+                    text_parts.append(
+                        "Phản hồi bị gián đoạn trước khi hoàn tất kiểm định. "
+                        "Cố vấn vui lòng gửi lại câu hỏi để nhận phân tích an toàn."
+                    )
+                    generation_method = "rule_template"
+                    provider_model = "learnguard-assistant-rules"
                     try:
                         persist("interrupted")
                     except sqlite3.Error:
@@ -1423,12 +1433,13 @@ def create_app(config: dict | None = None) -> Flask:
                 raise
             except Exception:
                 app.logger.exception("assistant stream failed request_id=%s", request_id)
-                if not text_parts:
-                    text_parts.append(
-                        "Hệ thống chưa tạo được phân tích cho lượt hỏi này. "
-                        "Cố vấn vui lòng thử lại, hoặc xem trực tiếp hồ sơ sinh viên "
-                        "ở màn hình rủi ro."
-                    )
+                text_parts.clear()
+                citations.clear()
+                text_parts.append(
+                    "Hệ thống chưa tạo được phân tích cho lượt hỏi này. "
+                    "Cố vấn vui lòng thử lại, hoặc xem trực tiếp hồ sơ sinh viên "
+                    "ở màn hình rủi ro."
+                )
                 generation_method = "rule_template"
                 provider_model = "learnguard-assistant-rules"
                 validation_status = "generation_failed"
@@ -1436,6 +1447,7 @@ def create_app(config: dict | None = None) -> Flask:
                     persist("generation_failed")
                 except sqlite3.Error:
                     app.logger.exception("failed to persist failed reply request_id=%s", request_id)
+                yield _sse("token", {"delta": "".join(text_parts)})
                 yield _sse(
                     "error",
                     {
@@ -1542,22 +1554,6 @@ def create_app(config: dict | None = None) -> Flask:
             except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
                 pass
 
-        # No prediction context: still try LLM with a minimal system prompt if configured.
-        provider = _provider_with_history(configured_assistant_provider(), chat_history or [])
-        if provider is not None and not pred_data and not student_id:
-            try:
-                system = (
-                    "Bạn là LearnGuard AI Copilot hỗ trợ cố vấn học tập. "
-                    "Không bịa số liệu. Nếu thiếu hồ sơ sinh viên, yêu cầu chọn sinh viên cụ thể."
-                )
-                content = provider(system, user_prompt)
-                model_name = getattr(provider, "model", None) or "llm"
-                return content, [], "llm", model_name, "passed"
-            except (OSError, TimeoutError, ValueError, KeyError, TypeError) as exc:
-                app.logger.warning(
-                    "assistant fallback triggered without prediction context: %s", exc
-                )
-
         if pred_data:
             try:
                 from . import assistant_context
@@ -1574,6 +1570,7 @@ def create_app(config: dict | None = None) -> Flask:
             except (ImportError, AttributeError, KeyError, TypeError, ValueError):
                 pass
 
+        # Without a verified prediction, do not ask an LLM to produce student claims.
         if student_id:
             if ambiguous:
                 content = (

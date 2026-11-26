@@ -446,25 +446,32 @@ Kích hoạt bằng `"stream": true` hoặc `Accept: text/event-stream`. Respons
 
 | Event | Data | Khi nào |
 |---|---|---|
-| `metadata` | `{"message_id", "model", "status": "generating"}` | Ngay khi mở stream |
-| `token` | `{"delta": "..."}` | Mỗi chunk provider trả về (không cắt nhỏ response hoàn chỉnh) |
-| `error` | `{"code": "validation_failed"\|"generation_failed", "message": "..."}` | Guardrail phát hiện sau khi stream xong, hoặc provider/orchestration lỗi |
-| `citations` | `{"citations": ["ev-..."]}` | Sau khi stream xong, trước `done` (không gửi trong nhánh lỗi generation) |
+| `metadata` | `{"message_id", "status": "generating"}` | Ngay khi mở stream; không tiết lộ model metadata |
+| `token` | `{"delta": "..."}` | Một event chứa nội dung đã validate; không gửi chunk thô từ provider |
+| `error` | `{"code": "validation_failed"\|"generation_failed", "message": "..."}` | Guardrail phát hiện sau khi buffer xong, hoặc provider/orchestration lỗi |
+| `citations` | `{"citations": ["ev-..."]}` | Sau nội dung đã validate, trước `done` (không gửi trong nhánh lỗi generation) |
 | `done` | `{"message_id", "latency_ms", "generation_method", "status": "completed"\|"failed", "validation_status"?}` | Kết thúc stream; `validation_status` chỉ có khi `status="completed"` |
 
 Thứ tự:
 
-- Thành công: `metadata` → nhiều `token` → (`error` nếu `validation_failed`) → `citations` → `done`.
+- Thành công: `metadata` → `token` → `citations` → `done`.
+- Validation thất bại: `metadata` → `error` → `token` (safe fallback) → `citations` → `done` với
+  `validation_status="failed_validation"`. Nội dung LLM bị từ chối không được gửi hoặc lưu.
 - Lỗi generation: `metadata` → `error` → `done` với `status="failed"`, `generation_method="rule_template"`.
-  Nếu chưa có token nào, backend lưu câu trả lời an toàn vào DB nhưng không gửi nội dung đó qua stream.
-- Client ngắt kết nối: **không** có `done`; reply đã nhận được lưu với
-  `validation_status="interrupted"`.
+  Backend lưu câu trả lời an toàn; không gửi phần output provider sinh dở.
+- Backend buffer, validate và persist nội dung trước khi phát `token`. Client ngắt kết nối sau
+  đó có thể không nhận `done`, nhưng message đã lưu với trạng thái kiểm định thực tế.
 - Adapter không hỗ trợ stream thật (`configured_assistant_stream_provider()` trả `None`):
-  gửi đúng **một** event `token` chứa toàn bộ câu trả lời đã validate.
+  gửi đúng **một** event `token` chứa toàn bộ câu trả lời đã validate/fallback.
 
 Frontend hiện đọc các event này trong `src/web/src/hooks/useAssistantChat.ts` (nhánh
 `event:` → `token`/`citations`/`done`/`metadata`/`error`) và chấp nhận `citations` là mảng
 string (backend) hoặc mảng object có `evidence_id` (mock). Giữ nguyên tên event khi refactor.
+
+Compatibility note: `metadata.model` đã bị bỏ vì là thông tin cấu hình nội bộ; repository
+frontend hiện không đọc trường này. Client ngoài repository nếu phụ thuộc vào `metadata.model`
+cần bỏ dependency. `token.delta` vẫn giữ schema cũ, nhưng chỉ đến sau khi generation hoàn tất,
+được validate và persist; client không còn nhận token tăng dần.
 
 ---
 
@@ -477,6 +484,9 @@ string (backend) hoặc mảng object có `evidence_id` (mock). Giữ nguyên t�
   1. **Phase A** — ghi user message + audit `assistant_query` + reserve reply `pending`.
   2. **Generation** — gọi provider khi không còn transaction/connection/row lock.
   3. **Phase B** — điền reply + audit `assistant_response`.
+- `assistant_response` ghi phiên bản Chat Prompt trong `audit_events.prompt_version`;
+  message/HTTP response giữ nguyên schema hiện tại. Advisor Brief trả và audit phiên bản
+  `advisor-v1` qua `prompt_version` hiện hữu.
 - Phase B lỗi → `503 database_unavailable`; phase A vẫn commit (thread giữ cặp hỏi–đáp với
   reply `pending`, không có nội dung dở dang). Hiện **chưa có** cơ chế tự retry reply `pending`.
 - Request bị từ chối (`401/403/404/422`) không ghi message hay audit.

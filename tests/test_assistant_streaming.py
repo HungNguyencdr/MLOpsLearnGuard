@@ -153,15 +153,14 @@ class AssistantStreamingTests(unittest.TestCase):
         provider.model = model
         return provider
 
-    def test_chunks_are_forwarded_while_the_generator_is_still_blocked(self):
-        release = threading.Event()
-        first_produced = threading.Event()
+    def test_chunks_are_buffered_until_the_complete_response_is_validated(self):
+        produced: list[str] = []
 
         def provider(_system: str, _user: str):
             def generator():
-                first_produced.set()
+                produced.append("Xin ")
                 yield "Xin "
-                release.wait(5)
+                produced.append("chào")
                 yield "chào"
 
             return generator()
@@ -173,26 +172,13 @@ class AssistantStreamingTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.mimetype, "text/event-stream")
 
-            chunks = iter(response.response)
-            pending = b""
-            saw_first_token = False
-            for _ in range(10):
-                pending += next(chunks)
-                if b"event: token" in pending and b"Xin" in pending:
-                    saw_first_token = True
-                    break
-            self.assertTrue(saw_first_token, pending)
-            self.assertTrue(first_produced.is_set())
-            # The first token arrived before the provider produced its second chunk.
-            self.assertFalse(release.is_set())
-
-            release.set()
-            pending += b"".join(chunks)
+            pending = response.get_data()
 
         events = parse_events(pending)
         names = [name for name, _ in events]
         self.assertEqual(names[0], "metadata")
         self.assertEqual(names[-1], "done")
+        self.assertEqual(produced, ["Xin ", "chào"])
         self.assertEqual(
             "".join(payload["delta"] for name, payload in events if name == "token"), "Xin chào"
         )
@@ -209,7 +195,7 @@ class AssistantStreamingTests(unittest.TestCase):
             raw = response.get_data()
 
         events = parse_events(raw)
-        self.assertEqual([name for name, _ in events].count("token"), 3)
+        self.assertEqual([name for name, _ in events].count("token"), 1)
         self.assertEqual(events[-1][0], "done")
         self.assertEqual(events[-1][1]["status"], "completed")
         self.assertEqual(events[-1][1]["validation_status"], "passed")
@@ -224,7 +210,7 @@ class AssistantStreamingTests(unittest.TestCase):
             ).fetchall()
         self.assertEqual(len(audits), 1)
 
-    def test_stream_error_emits_error_event_and_saves_the_partial_reply(self):
+    def test_stream_error_emits_error_event_without_saving_or_exposing_partial_reply(self):
         thread_id = self._thread()
 
         def provider(_system: str, _user: str):
@@ -244,7 +230,9 @@ class AssistantStreamingTests(unittest.TestCase):
         self.assertEqual(errors[0]["code"], "generation_failed")
         self.assertEqual(events[-1][1]["status"], "failed")
         saved = self._saved(thread_id)
-        self.assertEqual(saved[1]["content"], "Phần đầu")
+        self.assertNotIn("Phần đầu", saved[1]["content"])
+        self.assertNotIn("Phần đầu", raw.decode("utf-8"))
+        self.assertIn("Hệ thống chưa tạo được phân tích", saved[1]["content"])
         self.assertEqual(saved[1]["validation_status"], "generation_failed")
 
     def test_guardrail_violation_is_flagged_at_stream_end(self):
@@ -257,10 +245,31 @@ class AssistantStreamingTests(unittest.TestCase):
         events = parse_events(raw)
         errors = [payload for name, payload in events if name == "error"]
         self.assertEqual(errors[0]["code"], "validation_failed")
+        self.assertNotIn("chắc chắn", raw.decode("utf-8"))
+        self.assertIn("event: token", raw.decode("utf-8"))
         self.assertEqual(events[-1][1]["validation_status"], "failed_validation")
         self.assertEqual(self._saved(thread_id)[1]["validation_status"], "failed_validation")
 
-    def test_client_disconnect_saves_interrupted_reply_and_closes_generator(self):
+    def test_validator_exception_fails_closed_and_never_sends_generated_text(self):
+        thread_id = self._thread()
+        provider = self._stream_provider(["Sinh viên có 40 lượt tương tác."])
+        with (
+            patch("learnguard.api.configured_assistant_stream_provider", return_value=provider),
+            patch(
+                "learnguard.assistant_context.validate_assistant_response",
+                side_effect=RuntimeError("validator crashed"),
+            ),
+        ):
+            response = self._ask(thread_id)
+            raw = response.get_data(as_text=True)
+
+        self.assertNotIn("40 lượt tương tác", raw)
+        self.assertIn("validation_failed", raw)
+        saved = self._saved(thread_id)[1]
+        self.assertEqual(saved["validation_status"], "failed_validation")
+        self.assertNotIn("40 lượt tương tác", saved["content"])
+
+    def test_client_disconnect_after_validated_reply_keeps_persisted_result(self):
         generator_closed = threading.Event()
         thread_id = self._thread()
 
@@ -288,13 +297,27 @@ class AssistantStreamingTests(unittest.TestCase):
 
         self.assertTrue(generator_closed.is_set())
         saved = self._saved(thread_id)
-        self.assertEqual(saved[1]["content"], "Phần đầu")
-        self.assertEqual(saved[1]["validation_status"], "interrupted")
+        self.assertEqual(saved[1]["content"], "Phần đầuPhần sau")
+        self.assertEqual(saved[1]["validation_status"], "passed")
 
         # The thread stays usable and history does not fail on the interrupted turn.
         with patch("learnguard.api.configured_assistant_stream_provider", return_value=None):
             follow_up = self._ask(thread_id, "Tiếp tục")
         self.assertEqual(follow_up.status_code, 200)
+
+    def test_disconnect_before_validation_persists_safe_interrupted_status(self):
+        thread_id = self._thread()
+        provider = self._stream_provider(["Sinh viên có 40 lượt tương tác."])
+        with patch("learnguard.api.configured_assistant_stream_provider", return_value=provider):
+            response = self._ask(thread_id)
+            chunks = iter(response.response)
+            first_event = next(chunks).decode("utf-8")
+            self.assertIn("event: metadata", first_event)
+            response.close()
+
+        saved = self._saved(thread_id)[1]
+        self.assertEqual(saved["validation_status"], "interrupted")
+        self.assertNotIn("40 lượt tương tác", saved["content"])
 
     def test_adapter_without_stream_sends_one_honest_chunk(self):
         thread_id = self._thread()
