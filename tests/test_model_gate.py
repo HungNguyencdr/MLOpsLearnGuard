@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score, recall_score, roc_auc_score
 
+from learnguard.contracts import FEATURES
+
 
 class TestModelGate(unittest.TestCase):
     """Automated CI quality gate for candidate model_pipeline.joblib."""
@@ -33,6 +35,12 @@ class TestModelGate(unittest.TestCase):
         self.assertTrue(self.model_path.exists(), f"Missing model artifact: {self.model_path}")
         self.assertTrue(self.golden_path.exists(), f"Missing golden dataset: {self.golden_path}")
         self.assertGreater(len(self.golden_df), 0, "Golden test dataset is empty")
+
+        missing_features = set(FEATURES) - set(self.X_test.columns)
+        self.assertFalse(
+            missing_features,
+            f"Golden test dataset violates contracts.FEATURES, missing: {sorted(missing_features)}",
+        )
 
     def test_02_inference_schema_and_latency(self) -> None:
         start_time = time.perf_counter()
