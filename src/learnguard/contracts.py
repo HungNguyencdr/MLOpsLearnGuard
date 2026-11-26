@@ -46,7 +46,7 @@ VLE_FEATURES = ("vle_total_clicks", "vle_active_days", "vle_distinct_resources")
 )
 ASSESSMENT_FEATURES = (
     "assess_submitted_count",
-    "assess_avg_score",
+    "assess_cma_avg_score",
     "assess_avg_days_late",
 )
 FEATURES = STATIC_FEATURES + VLE_FEATURES + ASSESSMENT_FEATURES
