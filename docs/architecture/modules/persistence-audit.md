@@ -12,7 +12,7 @@
 | Hội thoại | `assistant_threads` → `assistant_messages` → `assistant_feedback`. |
 | Quản trị | `oidc_users`, `audit_events`, `alembic_version`. |
 
-`risk_predictions.payload_json` và các payload hệ thống giữ hợp đồng JSON chung với SQLite; nguồn OULAD trong PostgreSQL dùng JSONB. `db.py` ghi snapshot/model/run khi import batch, đọc danh sách theo cohort, lưu brief, thread, message và feedback. Một prediction phải truy về run, snapshot, model version và dataset; evidence nối lại prediction/snapshot. Xem [data ingestion review](../../data-ingestion-review.md) cho các checksum và giới hạn truy vết đã kiểm chứng.
+`risk_predictions.payload_json` và các payload hệ thống giữ hợp đồng JSON chung với SQLite; nguồn OULAD trong PostgreSQL dùng JSONB. `db.py` ghi snapshot/model/run khi import batch, đọc danh sách theo cohort, lưu brief, thread, message và feedback. Một prediction phải truy về run, snapshot, model version và dataset; evidence nối lại prediction/snapshot. Xem [data ingestion review](../../data-ml/data-ingestion-review.md) cho các checksum và giới hạn truy vết đã kiểm chứng.
 
 ## Transaction và bất biến
 

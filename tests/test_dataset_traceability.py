@@ -147,7 +147,7 @@ class PredictionTraceTests(unittest.TestCase):
             student_key=StudentKey("1", "AAA", "2014J"),
             cutoff_day=CUTOFF_DAY,
             status="READY",
-            model_version=model_manifest("lgb", "c" * 64)["model_version"],
+            model_version=model_manifest("c" * 64)["model_version"],
             feature_snapshot_id="snap-trace",
             risk_score=0.6,
             threshold=0.4,
@@ -157,7 +157,7 @@ class PredictionTraceTests(unittest.TestCase):
 
     def test_run_records_dataset_model_schema_and_cutoff(self):
         prediction = self.prediction()
-        manifest = model_manifest("lgb", "c" * 64, trace_manifest(), "d" * 64)
+        manifest = model_manifest("c" * 64, trace_manifest(), "d" * 64)
         self.assertEqual(manifest["source_dataset_version"], "oulad-0123456789abcdef")
         self.assertEqual(manifest["source_dataset_sha256"], "a" * 64)
         self.assertTrue(manifest["source_manifest_verified"])
@@ -218,10 +218,8 @@ class PredictionTraceTests(unittest.TestCase):
                 )
 
     def test_idempotency_key_rejects_a_different_source_dataset(self):
-        manifest = model_manifest("lgb", "c" * 64, trace_manifest())
-        other = model_manifest(
-            "lgb", "c" * 64, {**trace_manifest(), "source_dataset_sha256": "e" * 64}
-        )
+        manifest = model_manifest("c" * 64, trace_manifest())
+        other = model_manifest("c" * 64, {**trace_manifest(), "source_dataset_sha256": "e" * 64})
         with tempfile.TemporaryDirectory() as temp:
             db_path = Path(temp) / "system.db"
             init_db(db_path)

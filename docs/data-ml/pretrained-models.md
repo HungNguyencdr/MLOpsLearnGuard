@@ -1,20 +1,21 @@
-# Engine ML từ notebook
+# Model ML đang phục vụ và artifact nghiên cứu
 
-`src/learnguard/lgb_model.pkl` là engine mặc định hiện tại; `lr_model.pkl` là lựa chọn thay thế. Cả hai là pipeline gồm `ColumnTransformer` và classifier, nhận đúng 33 feature theo `scripts/ouladdataminer.ipynb`. Dùng scikit-learn 1.6.1. Loader kiểm tra phiên bản, SHA-256, schema/thứ tự 33 feature, threshold hợp lệ và lớp `[0, 1]`. SHA-256 pickle được lưu trong `src/learnguard/pretrained_models.json`; registry cũng lưu SHA-256 notebook nguồn. **Checksum dataset dùng để ghi run là checksum snapshot CSV đầu vào inference, không phải checksum training dataset.** Training dataset checksum không được lưu cùng pickle hiện tại.
+Đường vận hành là `cli.py` → `ml_service.py` → **một** `src/learnguard/model_pipeline.joblib`. Artifact hiện chứa preprocessing và LightGBM, nhận 33 feature. `batch-predict` không nhận `--model` và không chọn LR/RF/XGB. `score-model` chấm CSV độc lập bằng chính artifact này; `inspect-model` cho biết tên, checksum, version và trạng thái hiện diện. Nếu file thiếu, các lệnh suy luận dừng với `FileNotFoundError` và không sinh score. `seed-demo` tạo bản ghi tổng hợp theo đường riêng.
 
-Notebook chọn threshold theo F1 trên validation: LightGBM `0.4004`, LR `0.3596`. `batch-predict` mặc định dùng LightGBM; `--model lr` chọn LR. `batch-predict` **bắt buộc** có `data_manifest.json` cùng thư mục và khớp `output_sha256` của CSV; chỉ dùng `--allow-unverified-source` cho tình huống đặc biệt, khi đó run được ghi là không pin dataset. Mỗi run ghi: model version/artifact hash/threshold, inference CSV hash, `feature_schema_version`, `cutoff_day`, `dataset_version` + `source_dataset_sha256` + `source_imported_at` (khi có), hash manifest, tên/checksum sáu file nguồn và thời điểm bắt đầu chạy. Các trường này nằm trong `prediction_runs` và `model_versions`, nên truy được từ prediction/evidence về dataset, model và schema (xem `docs/data-ingestion-review.md`).
+Threshold vận hành hiện đặt cố định là `0.4004` trong adapter. `batch-predict` **bắt buộc** có `data_manifest.json` cùng thư mục và khớp `output_sha256` của CSV; chỉ dùng `--allow-unverified-source` cho tình huống đặc biệt, khi đó run được ghi là không pin dataset. Mỗi run ghi model version/hash/threshold, checksum CSV inference, schema/cutoff, nguồn dữ liệu và thời gian bắt đầu. **Checksum dataset của run là checksum snapshot CSV đầu vào inference, không phải checksum training dataset.** Chi tiết truy vết ở [rà soát nhập liệu](data-ingestion-review.md).
 
 `snapshot_id` phụ thuộc fingerprint nguồn để phân biệt snapshot của cùng sinh viên giữa các phiên bản dữ liệu. Cùng model + cùng CSV + cùng schema là một lần nhập duy nhất: retry với idempotency key khác trả `Already imported` thay vì tạo run trùng. `RiskPrediction` và top 3 feature có SHAP trị tuyệt đối lớn nhất dùng các dự báo đó; SHAP thể hiện đóng góp của model, không chứng minh nguyên nhân. Không chạy `train` trong ứng dụng.
 
-Đối chiếu trên test split theo dòng của notebook (4.133 mẫu) cho kết quả trùng notebook: LightGBM F1 `0.6928`, PR-AUC `0.7515`, tỷ lệ gắn cờ `56.42%`; LR F1 `0.6633`, PR-AUC `0.6983`, tỷ lệ gắn cờ `70.60%`. Đây là kết quả tái lập trên split của notebook, không phải xác nhận phù hợp pilot. Tỷ lệ gắn cờ tương ứng hơn một nửa cohort với LGB và khoảng 7/10 với LR; cần cố vấn chốt năng lực review và mục tiêu recall trước khi chọn threshold vận hành.
+Các `.pkl` cũ (`lgb`, `lr`, `rf`, `xgb`) và `pretrained_models.json` nằm tại `artifacts/models/legacy/` để kiểm tra/tái lập kết quả notebook bằng `pretrained.py` và `tests/test_pretrained.py`; **chúng không được CLI vận hành nạp**. Đối chiếu trên test split theo dòng notebook (4.133 mẫu) từng cho LightGBM F1 `0.6928`, PR-AUC `0.7515`; LR F1 `0.6633`, PR-AUC `0.6983`. Đây là kết quả nghiên cứu của artifact `.pkl`, không tự chứng minh chất lượng của `.joblib` đang phục vụ hoặc tính phù hợp cho pilot. Cần đánh giá artifact phục vụ trên đúng cohort và threshold trước khi sử dụng thật.
 
 ```powershell
 python -m learnguard.cli prepare
 python -m learnguard.cli batch-predict
-python -m learnguard.cli batch-predict --model lr
+python -m learnguard.cli inspect-model
+python -m learnguard.cli score-model --features-csv features.csv --output-csv scores.csv
 ```
 
-`score-pretrained` vẫn dùng để chấm một CSV 33 feature độc lập mà không nhập DB. Output chỉ là xác suất lớp 1. Vì format này không yêu cầu `cutoff_day`, `schema_version` hay snapshot manifest, người gọi phải tự xác minh dữ liệu là đúng snapshot ngày 27; không dùng standalone score như dự báo cutoff-validated.
+`score-model` chỉ xuất xác suất lớp 1, không nhập DB. CSV đầu vào không bắt buộc có `cutoff_day`, `schema_version` hoặc snapshot manifest, nên người gọi phải tự xác minh mốc ngày 27; không dùng output này như dự báo đã kiểm định cutoff.
 
 ## Giới hạn
 

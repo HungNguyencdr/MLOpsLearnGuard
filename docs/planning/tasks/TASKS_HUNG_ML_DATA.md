@@ -2,7 +2,7 @@
 
 **Mục tiêu:** Xác định mô hình chuẩn mực làm Baseline để so sánh đối chuẩn, khắc phục triệt để hạn chế của phương pháp phân chia dữ liệu ngẫu nhiên theo dòng (`row-wise split`), thực hiện đo lường mô hình theo `GroupKFold` và `Temporal Split`, và cập nhật đầy đủ tài liệu thông số kỹ thuật mô hình (Model Card).
 
-**Phạm vi chính:** `scripts/ouladdataminer.ipynb`, các thực nghiệm đánh giá mô hình, tài liệu `docs/model-card.md` và `docs/pretrained-models.md`.
+**Phạm vi chính:** `scripts/ouladdataminer.ipynb`, các thực nghiệm đánh giá mô hình, tài liệu `docs/data-ml/model-card.md` và `docs/data-ml/pretrained-models.md`.
 
 > [!IMPORTANT]
 > **Trọng tâm công việc của Hùng:** Tập trung hoàn toàn vào chất lượng mô hình học máy (Machine Learning), phương pháp luận phân chia tập dữ liệu tránh rò rỉ (Data Leakage), đo đạc chỉ số thực nghiệm khách quan và xây dựng luận cứ so sánh đối chuẩn giữa Baseline với Random Forest, XGBoost và LightGBM.
@@ -78,23 +78,23 @@ Việc chia ngẫu nhiên theo dòng (`row-wise split`) này gặp phải **2 r�
 
 ---
 
-## ML-03 — Cập nhật Tài liệu Kỹ thuật `docs/model-card.md` & `docs/pretrained-models.md`
+## ML-03 — Cập nhật Tài liệu Kỹ thuật `docs/data-ml/model-card.md` & `docs/data-ml/pretrained-models.md`
 
 **Ưu tiên: P1 | Hoàn thiện Tài liệu Đề tài**
 
 **Hiện trạng:** Hai file tài liệu trên trong repo vẫn ghi thông tin cũ từ prototype tháng 10/2026. Chưa phản ánh sự hiện diện của **Random Forest** và **XGBoost**, cũng như chưa cập nhật bảng chỉ số đối chuẩn với **Baseline (Logistic Regression)**.
 
 **Việc cần làm:**
-1. Cập nhật `docs/model-card.md` và `docs/pretrained-models.md` đồng bộ với tài liệu [`docs/ML_MODELS_BENCHMARK_AND_SPECIFICATIONS.md`](file:///d:/KieuQuy/Documents/LearnGuard/docs/ML_MODELS_BENCHMARK_AND_SPECIFICATIONS.md):
+1. Cập nhật `docs/data-ml/model-card.md` và `docs/data-ml/pretrained-models.md` đồng bộ với [thông số và benchmark](../../data-ml/ML_MODELS_BENCHMARK_AND_SPECIFICATIONS.md):
    - Bảng thông số Hyperparameters chi tiết của 4 mô hình: Baseline (Logistic Regression), Random Forest, XGBoost và Champion (LightGBM).
    - Ngưỡng threshold tối ưu F1: Baseline (`0.4030`), RF (`0.3650`), XGB (`0.3715`), LGB (`0.3811`).
    - Bảng so sánh đa chiều: PR-AUC, ROC-AUC, F1, Recall, Precision, Flagged Rate và Ma trận nhầm lẫn (Confusion Matrix).
-   - Mã băm SHA-256 chính thức của các file artifact `.pkl` trong `src/learnguard/`.
+   - Mã băm SHA-256 chính thức của các file artifact `.pkl` trong `artifacts/models/legacy/`.
 2. Trình bày rõ luận điểm giải thích SHAP:
    - SHAP giải thích đóng góp toán học của đặc trưng, **không suy diễn quan hệ nhân quả**.
    - Cố vấn học tập là người ra quyết định can thiệp cuối cùng (Human-in-the-Loop).
 
-**DONE khi:** File `docs/model-card.md` và `docs/pretrained-models.md` phản ánh trung thực 100% tình trạng của 4 mô hình hiện tại trong kho lưu trữ.
+**DONE khi:** File `docs/data-ml/model-card.md` và `docs/data-ml/pretrained-models.md` phản ánh trung thực 100% tình trạng của 4 mô hình hiện tại trong kho lưu trữ.
 
 ---
 
@@ -107,7 +107,7 @@ Việc chia ngẫu nhiên theo dòng (`row-wise split`) này gặp phải **2 r�
 
 [BƯỚC 2 - HOÀN THIỆN NGHIỆM THU]
 ├── 3. Đo lường lại toàn bộ metrics cho Baseline, RF, XGB, LGB trên các phương pháp split mới (ML-02).
-└── 4. Cập nhật đầy đủ thông số và kết quả đối chuẩn vào docs/model-card.md (ML-03).
+└── 4. Cập nhật đầy đủ thông số và kết quả đối chuẩn vào docs/data-ml/model-card.md (ML-03).
 ```
 
 ---
@@ -117,4 +117,4 @@ Việc chia ngẫu nhiên theo dòng (`row-wise split`) này gặp phải **2 r�
 - [ ] File notebook `scripts/ouladdataminer.ipynb` bổ sung 2 cell thực nghiệm: `GroupKFold` theo `id_student` và `Temporal Split` theo học kỳ.
 - [ ] Bảng so sánh hiệu năng giữa Mô hình Baseline (Logistic Regression) với Random Forest, XGBoost và LightGBM.
 - [ ] Báo cáo phân tích mức độ ảnh hưởng của hiện tượng Student Identity Leakage và Temporal Leakage.
-- [ ] File `docs/model-card.md` và `docs/pretrained-models.md` được cập nhật thông số hoàn chỉnh.
+- [ ] File `docs/data-ml/model-card.md` và `docs/data-ml/pretrained-models.md` được cập nhật thông số hoàn chỉnh.

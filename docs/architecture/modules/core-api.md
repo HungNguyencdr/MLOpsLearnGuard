@@ -13,7 +13,7 @@
 | Assistant | `/assistant/threads`, `/assistant/threads/{id}/messages`, `/assistant/messages/{id}/feedback` | `assistant_context.py`, `advisor.py`, `db.py`. |
 | Quản trị/quan sát | `/audit-events`, `/metrics`, `/auth/whoami`, `/admin/oidc-users/{subject}` | Role admin/advisor theo route. |
 
-`/live` kiểm tra process, còn `/ready` và `/health` kiểm tra DB/schema. Hợp đồng method, response và mã lỗi chi tiết nằm ở [API contracts](../../api-contracts.md); bảng trên chỉ dùng để tìm module. API ghi `X-Request-ID` và audit actor từ danh tính backend xác minh. Các thao tác ghi nghiệp vụ và audit đi cùng transaction; lỗi ghi giữa chừng phải rollback.
+`/live` kiểm tra process, còn `/ready` và `/health` kiểm tra DB/schema. Hợp đồng method, response và mã lỗi chi tiết nằm ở [API contracts](../../contracts/api-contracts.md); bảng trên chỉ dùng để tìm module. API ghi `X-Request-ID` và audit actor từ danh tính backend xác minh. Các thao tác ghi nghiệp vụ và audit đi cùng transaction; lỗi ghi giữa chừng phải rollback.
 
 ## Quy tắc điều phối
 

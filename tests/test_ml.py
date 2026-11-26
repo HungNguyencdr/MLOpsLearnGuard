@@ -1,5 +1,7 @@
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -9,6 +11,7 @@ from jsonschema import ValidationError
 
 from learnguard import ml_service
 from learnguard.api import create_app
+from learnguard.cli import main as cli_main
 from learnguard.contracts import (
     FEATURE_SCHEMA_VERSION,
     FEATURES,
@@ -23,6 +26,7 @@ from learnguard.ml_service import (
     model_manifest,
     predict_rows,
     score_frame,
+    serving_info,
     validate_snapshots,
 )
 
@@ -88,7 +92,7 @@ class MlTests(unittest.TestCase):
                     insert_predictions(
                         db,
                         predictions,
-                        model_manifest("lgb", "fixture-sha"),
+                        model_manifest("fixture-sha"),
                         "run-test",
                         "idempotent-test",
                         "request-test",
@@ -130,37 +134,27 @@ class MlTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate_prediction_schema(payload)
 
-    def test_mock_mode_when_artifact_is_missing(self):
+    def test_missing_artifact_never_produces_mock_scores(self):
         frame = self.fixture()
-        with tempfile.TemporaryDirectory() as temp:
-            missing = Path(temp) / "model_pipeline.joblib"
-            with patch("learnguard.ml_service.artifact_path", return_value=missing):
-                info = ml_service.serving_info()
-                self.assertEqual(info["mode"], "mock")
-                self.assertFalse(info["artifact_present"])
-                self.assertEqual(info["model_version"], "notebook-mock-fallback")
-                self.assertIsNone(ml_service.load_pipeline())
+        with patch("learnguard.ml_service.artifact_path", return_value=Path("missing.joblib")):
+            self.assertEqual(serving_info()["mode"], "unavailable")
+            with self.assertRaisesRegex(FileNotFoundError, "model artifact missing"):
+                predict_rows(frame)
+            with self.assertRaisesRegex(FileNotFoundError, "model artifact missing"):
+                score_frame(frame)
+            with self.assertRaisesRegex(FileNotFoundError, "model artifact missing"):
+                model_manifest("fixture-sha")
 
-                prediction = predict_rows(frame)[0]
-                self.assertTrue(prediction.is_demo)
-                self.assertEqual(prediction.status, "READY")
-                self.assertEqual(prediction.model_version, "notebook-mock-fallback")
-                self.assertEqual(prediction.threshold, 0.4004)
-                self.assertEqual(len(prediction.risk_factors), 3)
-                validate_prediction_schema(prediction.to_dict())
-
-                scores = score_frame(frame)
-                self.assertEqual(scores.model_version.iloc[0], "notebook-mock-fallback")
-                self.assertTrue(0.0 <= scores.class_1_probability.iloc[0] <= 1.0)
-
-    def test_model_aliases_share_one_pipeline(self):
-        frame = self.fixture()
-        versions = {
-            predict_rows(frame, model_name=name)[0].model_version for name in ("lgb", "xgb")
-        }
-        self.assertEqual(len(versions), 1)
-        with self.assertRaisesRegex(ValueError, "unknown model"):
-            predict_rows(frame, model_name="svm")
+    def test_cli_rejects_legacy_model_selector(self):
+        error = io.StringIO()
+        with (
+            patch("sys.argv", ["learnguard", "batch-predict", "--model", "lr"]),
+            redirect_stderr(error),
+            self.assertRaises(SystemExit) as exit_status,
+        ):
+            cli_main()
+        self.assertEqual(exit_status.exception.code, 2)
+        self.assertIn("unrecognized arguments: --model lr", error.getvalue())
 
 
 if __name__ == "__main__":

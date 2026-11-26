@@ -367,5 +367,128 @@ class TestAssistantLLM(unittest.TestCase):
         post.assert_called_once()
 
 
+class TestAssistantAI04Guardrails(unittest.TestCase):
+    """Kịch bản kiểm thử bắt buộc cho AI-04: Citation & Output Guardrails."""
+
+    def setUp(self) -> None:
+        self.context = build_student_assistant_context(
+            {
+                "prediction_id": "pred-ai04-001",
+                "student_id": "2065691",
+                "module": "AAA",
+                "presentation": "2014J",
+                "status": "READY",
+                "cutoff_day": 27,
+                "risk_score": 0.852,
+                "threshold": 0.4004,
+                "model_version": "lightgbm-v1",
+                "risk_factors": [
+                    {
+                        "evidence_id": "ev-clicks-1",
+                        "feature": "vle_total_clicks",
+                        "observed_value": 4,
+                        "shap_value": 0.85,
+                    },
+                    {
+                        "evidence_id": "ev-days-2",
+                        "feature": "vle_active_days_0_27",
+                        "observed_value": 1,
+                        "shap_value": 0.62,
+                    },
+                ],
+            }
+        )
+
+    def test_rejects_nonexistent_citation_and_falls_back(self) -> None:
+        def bad_provider(_sys: str, _usr: str) -> str:
+            return "Sinh viên có ít tương tác [evidence:ev-khong-ton-tai]."
+
+        res = execute_assistant_turn(self.context, "Vì sao rủi ro cao?", provider=bad_provider)
+        self.assertEqual(res["status"], "ASSISTANT_FALLBACK")
+        self.assertEqual(res["generation_method"], "rule_template")
+        self.assertNotIn("ev-khong-ton-tai", res["citations"])
+
+    def test_rejects_citation_belonging_to_another_student(self) -> None:
+        ctx_with_foreign_ev = dict(self.context)
+        ctx_with_foreign_ev["valid_evidence"] = {
+            "ev-other": {
+                "feature": "vle_total_clicks",
+                "observed_value": 4,
+                "shap_value": 0.85,
+                "student_id": "9999999",
+                "prediction_id": "pred-other",
+                "direction": "Tăng rủi ro",
+            }
+        }
+        valid, problems = validate_assistant_response(
+            "Sinh viên có 4 lượt tương tác [evidence:ev-other].",
+            ctx_with_foreign_ev["valid_evidence"],
+            context=ctx_with_foreign_ev,
+        )
+        self.assertFalse(valid)
+        self.assertTrue(any("another student" in p for p in problems))
+
+    def test_rejects_numerical_mismatch_4_vs_40_clicks(self) -> None:
+        def hallucinated_number_provider(_sys: str, _usr: str) -> str:
+            return "Dữ liệu ghi nhận sinh viên có 40 lượt tương tác trên hệ thống [evidence:ev-clicks-1]."
+
+        res = execute_assistant_turn(
+            self.context, "Tình hình tương tác thế nào?", provider=hallucinated_number_provider
+        )
+        self.assertEqual(res["status"], "ASSISTANT_FALLBACK")
+        self.assertEqual(res["generation_method"], "rule_template")
+        self.assertIn("4 lượt tương tác", res["content"])
+
+    def test_rejects_altered_risk_score_from_llm(self) -> None:
+        def altered_score_provider(_sys: str, _usr: str) -> str:
+            return "Sinh viên có điểm rủi ro là 52.0%, cao hơn ngưỡng cảnh báo 40.0%."
+
+        res = execute_assistant_turn(
+            self.context, "Điểm rủi ro bao nhiêu?", provider=altered_score_provider
+        )
+        self.assertEqual(res["status"], "ASSISTANT_FALLBACK")
+        self.assertIn("85.2%", res["content"])
+
+    def test_rejects_mismatched_topic_or_inverted_shap_direction(self) -> None:
+        def mismatched_topic_provider(_sys: str, _usr: str) -> str:
+            return "Điểm trung bình các bài tập đạt 4 [evidence:ev-clicks-1]."
+
+        res_topic = execute_assistant_turn(
+            self.context, "Điểm bài tập thế nào?", provider=mismatched_topic_provider
+        )
+        self.assertEqual(res_topic["status"], "ASSISTANT_FALLBACK")
+
+        def inverted_direction_provider(_sys: str, _usr: str) -> str:
+            return "Việc có 4 lượt tương tác làm giảm điểm rủi ro của sinh viên [evidence:ev-clicks-1]."
+
+        res_dir = execute_assistant_turn(
+            self.context, "Yếu tố này ảnh hưởng thế nào?", provider=inverted_direction_provider
+        )
+        self.assertEqual(res_dir["status"], "ASSISTANT_FALLBACK")
+
+    def test_valid_output_returns_structured_citation_metadata(self) -> None:
+        def valid_provider(_sys: str, _usr: str) -> str:
+            return (
+                "Sinh viên 2065691 có điểm rủi ro 85.2%, cao hơn ngưỡng cảnh báo 40.0%. "
+                "Đến ngày 27, hệ thống ghi nhận 4 lượt tương tác trên hệ thống học tập [evidence:ev-clicks-1] "
+                "và 1 ngày hoạt động trên LMS [evidence:ev-days-2]. "
+                "Từ tuần 5 trở đi, cố vấn nên chủ động liên hệ trao đổi với sinh viên."
+            )
+
+        res = execute_assistant_turn(
+            self.context, "Phân tích sinh viên này", provider=valid_provider
+        )
+        self.assertEqual(res["status"], "ASSISTANT_READY")
+        self.assertEqual(res["generation_method"], "llm")
+        self.assertEqual(res["citations"], ["ev-clicks-1", "ev-days-2"])
+        self.assertEqual(len(res["citation_metadata"]), 2)
+        first_meta = res["citation_metadata"][0]
+        self.assertEqual(first_meta["evidence_id"], "ev-clicks-1")
+        self.assertEqual(first_meta["feature"], "vle_total_clicks")
+        self.assertEqual(first_meta["observed_value"], 4)
+        self.assertEqual(first_meta["shap_value"], 0.85)
+        self.assertEqual(first_meta["direction"], "Tăng rủi ro")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,7 +17,7 @@ Ranh giới quan trọng của thiết kế gốc: score là ước lượng, kh
 | ML | OULAD → cutoff → feature → LightGBM → SHAP | `data.py` tạo snapshot; `ml_service.py` tải `model_pipeline.joblib`, suy luận batch, tạo evidence. Artifact hiện là LightGBM pipeline. |
 | LLM | Prompt, context, provider, API status, rule template | `advisor.py` và `assistant_context.py` cung cấp provider, kiểm tra nội dung và fallback. |
 | Lưu trữ | System DB chung | PostgreSQL trong Compose; SQLite được hỗ trợ cho local/dev. |
-| Model thiếu | Thiết kế gốc yêu cầu abstain/failed, không xuất score giả | `ml_service.py` hiện trả prediction mock có `is_demo=True` khi thiếu artifact. Không được coi mock là dự báo thật. |
+| Model thiếu | Thiết kế gốc yêu cầu abstain/failed, không xuất score giả | Lệnh suy luận dừng với `FileNotFoundError`; không ghi prediction mới. |
 
 ## 2. Các container và quan hệ chạy
 
@@ -37,7 +37,7 @@ flowchart LR
 
 Compose khởi động `postgres` → `migrate` → `backend` → `web`. `backend` và `web` là hai process/container riêng. Model inference **không** được gọi trong request xem hồ sơ: CLI chạy batch rồi ghi DB; Flask đọc prediction đã lưu. Tên “ML socket” trong nhánh refactor chỉ module adapter Python `ml_service.py`, không phải TCP/WebSocket service hay endpoint suy luận thời gian thực.
 
-Next.js có API routes riêng cho cohort, prediction, brief và intervention; `/api/v1/[...path]` proxy các đường backend còn lại, trong đó có assistant. Backend dùng `/api/v1` cho nghiệp vụ. `GET /live` kiểm tra process; `/ready` và `/health` kiểm tra khả năng phục vụ cùng DB. Chi tiết endpoint, role và lỗi nằm trong [API contracts](../api-contracts.md).
+Next.js có API routes riêng cho cohort, prediction, brief và intervention; `/api/v1/[...path]` proxy các đường backend còn lại, trong đó có assistant. Backend dùng `/api/v1` cho nghiệp vụ. `GET /live` kiểm tra process; `/ready` và `/health` kiểm tra khả năng phục vụ cùng DB. Chi tiết endpoint, role và lỗi nằm trong [API contracts](../contracts/api-contracts.md).
 
 ## 3. Ranh giới module
 
@@ -78,7 +78,7 @@ flowchart LR
     R --> Q["API cohort/detail/evidence"]
 ```
 
-Provenance hiện đi từ prediction tới run, snapshot, model manifest và dataset manifest. Import PostgreSQL giữ checksum/row count của OULAD trong `oulad.imports` và `oulad.source_rows`. Khóa dự báo và idempotency ngăn nạp lặp cùng model/dataset/schema. Xem [Data dictionary](../data-dictionary.md) và [rà soát nhập OULAD](../data-ingestion-review.md).
+Provenance hiện đi từ prediction tới run, snapshot, model manifest và dataset manifest. Import PostgreSQL giữ checksum/row count của OULAD trong `oulad.imports` và `oulad.source_rows`. Khóa dự báo và idempotency ngăn nạp lặp cùng model/dataset/schema. Xem [Data dictionary](../data-ml/data-dictionary.md) và [rà soát nhập OULAD](../data-ml/data-ingestion-review.md).
 
 **Giới hạn temporal:** `assess_avg_score` hiện nằm trong feature set. OULAD thiếu thời điểm công bố điểm nên `date_submitted ≤ 27` chưa chứng minh score đã khả dụng ở ngày 27. Code/manifest ghi limitation; chưa thể khẳng định pipeline loại trừ toàn bộ temporal leakage. Việc huấn luyện lại model bỏ feature này hoặc có timestamp công bố cần quyết định riêng.
 
@@ -88,7 +88,7 @@ Thiết kế DOCX yêu cầu baseline Logistic Regression, candidate LightGBM, c
 
 Notebook Kaggle hiện export các tên `lgb_model.pkl`, `lr_model.pkl`, `rf_model.pkl`, `xgb_model.pkl`, không export trực tiếp `model_pipeline.joblib`. Repo đã chứa một artifact `.joblib` hoạt động, nhưng chưa có pipeline tự động tải/promote model mới từ Kaggle. Thay artifact đòi hỏi kiểm tra 33 feature đúng tên/thứ tự, cấu trúc `preprocessor`/`classifier`, phiên bản thư viện, threshold và hiệu năng trên dữ liệu giữ lại. Việc thay file không cập nhật prediction cũ; phải chạy batch mới với model version tương ứng.
 
-`model_name` trong adapter hiện chấp nhận `lgb`, `lr`, `rf`, `xgb`, `pipeline`, nhưng tất cả cùng trỏ tới **một** artifact `.joblib`. Không diễn giải alias CLI là bốn model được phục vụ độc lập. Khi artifact vắng mặt, adapter xuất prediction mock để demo; bản thiết kế gốc muốn abstain/failed cho tình huống production. Xem [ADR về batch serving](adr/0003-batch-inference-and-model-artifact.md).
+CLI không có `--model`: `batch-predict`, `score-model` và `inspect-model` chỉ dùng hoặc mô tả `model_pipeline.joblib`. Khi artifact vắng mặt, suy luận dừng; dữ liệu demo được tạo bằng `seed-demo` riêng. Xem [ADR về batch serving](adr/0003-batch-inference-and-model-artifact.md).
 
 ## 6. Luồng cố vấn và trợ lý
 
@@ -120,7 +120,7 @@ sequenceDiagram
     F->>D: Transaction + audit
 ```
 
-Review brief (`approve`/`edit`/`reject`) và quyết định case (`intervene`/`monitor`/`dismiss`) là hai chuỗi bản ghi khác nhau. Review dùng `base_version` để từ chối bản cũ; can thiệp và follow-up do cố vấn ghi sau quyết định phù hợp. Assistant hội thoại dùng thread/message/feedback, context từ prediction và đường fallback quy tắc. LLM không được thay score hoặc tạo hành động can thiệp tự động. Xem [LLM contract](../assistant-llm-contract.md).
+Review brief (`approve`/`edit`/`reject`) và quyết định case (`intervene`/`monitor`/`dismiss`) là hai chuỗi bản ghi khác nhau. Review dùng `base_version` để từ chối bản cũ; can thiệp và follow-up do cố vấn ghi sau quyết định phù hợp. Assistant hội thoại dùng thread/message/feedback, context từ prediction và đường fallback quy tắc. LLM không được thay score hoặc tạo hành động can thiệp tự động. Xem [LLM contract](../contracts/assistant-llm-contract.md).
 
 ## 7. Persistence, xác thực và audit
 
@@ -135,7 +135,7 @@ Backend hỗ trợ `LEARNGUARD_AUTH_MODE=token` cho local/development và `oidc`
 | LLM không khả dụng | Có rule template fallback, brief gắn trạng thái. | Kiểm tra grounding, giới hạn retry/chi phí và guideline đã duyệt. |
 | DB không khả dụng | `/ready` phản ánh DB; API trả lỗi thay vì kết quả rỗng giả. | Diễn tập restore và đo recovery. |
 | Snapshot sai schema/cutoff | `validate_snapshots()` từ chối input không hợp lệ. | Bổ sung kiểm chứng `available_at`, đặc biệt score assessment. |
-| Artifact ML thiếu | Adapter tạo mock có `is_demo=True`. | Với dữ liệu thật, chặn/promote hoặc dùng trạng thái abstain/failed theo thiết kế; không đưa mock vào quyết định. |
+| Artifact ML thiếu | Batch và chấm CSV dừng trước khi sinh score. | Khôi phục/promote artifact hợp lệ rồi chạy lại; prediction cũ trong DB không tự thay đổi. |
 | LLM claim sai | Validator/fallback kiểm tra evidence và một số nội dung không an toàn. | Rubric đánh giá thủ công và test tình huống chưa thể thay bằng kiểm tra chuỗi đơn thuần. |
 | Model hoặc threshold mới | Chưa có tự động retrain/promote từ Kaggle. | Version artifact, đánh giá, approval, smoke test và rollback trước phát hành. |
 
@@ -145,6 +145,6 @@ CI chạy lint, format, backend tests và frontend lint/typecheck/unit/build/E2E
 
 1. Yêu cầu nghiệp vụ/cutoff trong Technical Design Revised và sơ đồ draw.io xác định **ý định thiết kế**. Bản Word dùng nhãn `[REQUIRED]`, `[ARCH]`, `[DESIGN]`, `[TBD]`; khi trích dẫn phải giữ sự phân biệt đó.
 2. Code trên `main`, migration, Compose và test xác định **hành vi hiện tại**. Khi code khác sơ đồ cũ, ghi cả hai và giải thích tại ADR thay vì âm thầm đổi nguồn.
-3. [API contracts](../api-contracts.md), [Data dictionary](../data-dictionary.md), [Runbook](../runbook.md), [LLM contract](../assistant-llm-contract.md) là tài liệu chi tiết theo miền. Nếu thay API/schema, cập nhật chúng cùng tài liệu module tương ứng.
+3. [API contracts](../contracts/api-contracts.md), [Data dictionary](../data-ml/data-dictionary.md), [Runbook](../operations/runbook.md), [LLM contract](../contracts/assistant-llm-contract.md) là tài liệu chi tiết theo miền. Nếu thay API/schema, cập nhật chúng cùng tài liệu module tương ứng.
 
 Sơ đồ draw.io vẫn có giá trị diễn giải bốn lớp, nhưng nhãn “Streamlit” là lịch sử. Các sơ đồ Mermaid ở đây thể hiện topology của bản đang triển khai; không bổ sung service chưa tồn tại.

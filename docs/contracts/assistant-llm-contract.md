@@ -222,7 +222,7 @@ JSONDecodeError), `provider_unavailable` (OSError). Các nhãn này **không** x
 | O2 | Chính sách cắt token cho 6 message | **OPEN** — backend cắt theo số message, chưa có trần ký tự/token | `api._chat_history()` dùng `history[-6:]` |
 | O3 | Docstring/type của provider mở rộng thành `str \| Iterator[str]` | **OPEN** — streaming đã chạy qua `configured_assistant_stream_provider()` với callable riêng; docstring provider vẫn `-> str` | `advisor.py` kiểu `Callable[[str, str], str]` |
 | O4 | Xác nhận role `"user"` cho cố vấn (không dùng `"advisor"`) | **RESOLVED trong implementation**, cần Đạt ack | `api._chat_history()` map 1:1 `sender_role`; test `test_second_turn_includes_first_turn_once` |
-| O5 | Cơ chế retry/recovery cho reply `pending` sau phase B thất bại | **OPEN** — hiện chỉ có thể retry bằng request mới; chưa có endpoint/job | `docs/api-contracts.md` §11; test `test_audit_failure_in_phase_b_keeps_the_turn_without_a_partial_reply` |
+| O5 | Cơ chế retry/recovery cho reply `pending` sau phase B thất bại | **OPEN** — hiện chỉ có thể retry bằng request mới; chưa có endpoint/job | `docs/contracts/api-contracts.md` §11; test `test_audit_failure_in_phase_b_keeps_the_turn_without_a_partial_reply` |
 | O6 | Guardrail cho streaming (chặn trước khi tới client) | **OPEN, giới hạn cố hữu** — đã thống nhất đánh dấu `failed_validation` + event `error` | `api._stream_validation_status()` |
 
 Không có item nào ở trên được đánh dấu hoàn thành khi code chưa có.
@@ -246,7 +246,7 @@ Không có item nào ở trên được đánh dấu hoàn thành khi code chưa
 - [ ] `tests.test_assistant_api` + `tests.test_assistant_streaming` +
       `tests.test_assistant_transactions` pass.
 - [ ] Chạy full suite với PostgreSQL tạm để bao gồm integration tests.
-- [ ] Mọi thay đổi `validation_status` mới được cập nhật §8 và `docs/api-contracts.md` §9.
+- [ ] Mọi thay đổi `validation_status` mới được cập nhật §8 và `docs/contracts/api-contracts.md` §9.
 - [ ] Mọi thay đổi kiểu dữ liệu `citations` được cập nhật §6.
 - [ ] Không có đoạn code nào sửa `SYSTEM_PROMPT`, `UNSAFE_TERMS`, `EVIDENCE_TAG_PATTERN`,
       `generate_assistant_fallback`, `validate_assistant_response`.

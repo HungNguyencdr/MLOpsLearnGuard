@@ -1,6 +1,6 @@
 # Cấu trúc dự án và kiến trúc LearnGuard
 
-> Tài liệu này ghi lại cấu trúc tại commit `6bf9bb3`. Bản kiến trúc được cập nhật theo `main` sau khi merge ML adapter nằm ở [docs/architecture/system-design.md](architecture/system-design.md), cùng [module](architecture/modules/README.md) và [ADR](architecture/adr/README.md).
+> Sơ đồ gốc được lập tại commit `6bf9bb3`. Đường ML đã được cập nhật theo [thiết kế hệ thống](system-design.md), [module ML](modules/ml-serving.md) và [ADR](adr/README.md).
 
 Tài liệu này ánh xạ các module, component và luồng xử lý vào mã nguồn trên nhánh `main` tại commit `6bf9bb3291d228c9d72d7a3cb0cb9bcbab562683`. Phạm vi là kiến trúc **đang được triển khai trong repository**, không phải toàn bộ tính năng được đề xuất trong tài liệu kế hoạch.
 
@@ -23,7 +23,7 @@ flowchart LR
     DBLayer --> Store[("PostgreSQL hoặc SQLite local")]
     Raw["OULAD CSV / nguồn PostgreSQL"] --> CLI["CLI<br/>src/learnguard/cli.py"]
     CLI --> Data["Chuẩn bị snapshot<br/>data.py, postgres_data.py"]
-    Data --> ML["Model và giải thích<br/>ml.py, pretrained.py"]
+    Data --> ML["Model và giải thích<br/>ml_service.py + model_pipeline.joblib"]
     ML --> DBLayer
 ```
 
@@ -47,7 +47,9 @@ LearnGuard/
 │       ├── cli.py                    Lệnh dữ liệu, dự báo, serve
 │       ├── data.py                   Đọc OULAD, tạo feature snapshot
 │       ├── postgres_data.py          Nhập dữ liệu OULAD vào PostgreSQL
-│       ├── ml.py, pretrained.py      Suy luận, SHAP, model đóng gói
+│       ├── ml_service.py             Suy luận, SHAP từ một pipeline
+│       ├── model_pipeline.joblib     Artifact đang phục vụ
+│       ├── pretrained.py            Công cụ đối chiếu notebook cũ
 │       ├── db.py                     Kết nối và truy vấn hệ thống
 │       ├── contracts.py              Hợp đồng dữ liệu nghiệp vụ
 │       ├── advisor.py                Sinh và kiểm tra advisor brief
@@ -58,14 +60,14 @@ LearnGuard/
 ├── scripts/                          Tải OULAD, bootstrap, backup, E2E
 ├── tests/                            Backend, dữ liệu, ML, OIDC, LLM
 ├── data/{raw,interim,processed}/     Dữ liệu và snapshot theo giai đoạn
-├── artifacts/models/                 Vị trí artifact tạo trong vận hành
+├── artifacts/models/legacy/          Artifact .pkl nghiên cứu và manifest
 ├── docs/                             Hợp đồng API, runbook, thiết kế
 ├── compose.yaml                      Topology triển khai local
 ├── Dockerfile, src/web/Dockerfile     Ảnh backend và web
 └── pyproject.toml                     Package và dependency Python
 ```
 
-Các tệp model `.pkl` và `pretrained_models.json` nằm ngay trong `src/learnguard/`; `artifacts/models/` là thư mục artifact riêng. `data/` trong Git chủ yếu giữ cấu trúc thư mục; dữ liệu thực tế được tải hoặc tạo khi vận hành.
+Các tệp model `.pkl` và `pretrained_models.json` nằm trong `artifacts/models/legacy/` để phục vụ đối chiếu notebook. `model_pipeline.joblib` nằm trong `src/learnguard/` và là artifact duy nhất của CLI suy luận. `data/` trong Git chủ yếu giữ cấu trúc thư mục; dữ liệu thực tế được tải hoặc tạo khi vận hành.
 
 ## 3. Ánh xạ module và component frontend
 
@@ -99,11 +101,11 @@ Workspace assistant hiện khởi tạo `INITIAL_THREADS`, `DEFAULT_CONTEXT` và
 | Tệp | Trách nhiệm | Được gọi từ / gọi tới |
 |---|---|---|
 | `api.py` | Tạo Flask app, route, auth/role, response, audit workflow | Được `cli.py serve` gọi; dùng `db.py`, `advisor.py`, `assistant_context.py`, `oidc.py`, `contracts.py`. |
-| `cli.py` | `prepare`, `batch-predict`, `seed-demo`, `serve`, migration và tác vụ quản trị | Điều phối `data.py`, `ml.py`, `pretrained.py`, `db.py`. |
+| `cli.py` | `prepare`, `batch-predict`, `score-model`, `inspect-model`, `seed-demo`, `serve`, migration và tác vụ quản trị | Điều phối `data.py`, `ml_service.py`, `db.py`. |
 | `data.py` | Đọc dữ liệu OULAD, kiểm tra nguồn, tạo snapshot đặc trưng | Được `cli.py prepare` gọi; dùng hằng số và schema trong `contracts.py`. |
 | `postgres_data.py` | Nhập và kiểm tra dữ liệu OULAD nguồn trong PostgreSQL | Được `cli.py import-oulad` gọi. |
-| `ml.py` | Kiểm tra snapshot, tải model, tính điểm và đóng góp SHAP | Được `cli.py batch-predict` gọi; dùng `pretrained.py`, `contracts.py`. |
-| `pretrained.py` | Manifest và tải các model `.pkl`; chấm điểm độc lập | Được `ml.py` và `cli.py` dùng. |
+| `ml_service.py` | Kiểm tra snapshot, tải một `.joblib`, tính điểm và đóng góp SHAP | Được `cli.py batch-predict` gọi; dùng `contracts.py`. |
+| `pretrained.py` | Đọc manifest và chấm các `.pkl` lịch sử để đối chiếu notebook | Chỉ còn test nghiên cứu dùng; CLI vận hành không gọi. |
 | `db.py` | Adapter SQLite/PostgreSQL; lưu prediction, brief, case, assistant và audit | Được `api.py`, `cli.py` dùng. |
 | `contracts.py` | `StudentKey`, `FeatureSnapshot`, `RiskPrediction`, `AdvisorBrief`, quyết định và schema | Được data, ML, CLI, API, advisor dùng. |
 | `advisor.py` | Sinh brief, kiểm tra nội dung, chọn LLM provider hoặc fallback | Được API gọi khi tạo brief và phản hồi assistant. |
@@ -123,12 +125,12 @@ flowchart LR
     A --> C["cli.py prepare<br/>data.py"]
     B --> C
     C --> D["features_day27.csv<br/>data_manifest.json"]
-    D --> E["cli.py batch-predict<br/>ml.py + pretrained.py"]
+    D --> E["cli.py batch-predict<br/>ml_service.py + model_pipeline.joblib"]
     E --> F["RiskPrediction + SHAP<br/>contracts.py"]
     F --> G["db.py: prediction_runs,<br/>feature_snapshots, risk_predictions, risk_factors"]
 ```
 
-`prepare` tạo snapshot đặc trưng tại mốc `CUTOFF_DAY` và manifest nguồn. `batch-predict` đọc CSV, kiểm tra checksum của manifest (trừ khi dùng cờ cho phép nguồn chưa xác minh), chọn model mặc định `lgb`, tạo dự báo và lưu theo idempotency key. `ml.py` tạo các yếu tố giải thích cho prediction đủ dữ liệu. API chỉ đọc kết quả đã lưu; request xem hồ sơ không chạy lại model.
+`prepare` tạo snapshot đặc trưng tại mốc `CUTOFF_DAY` và manifest nguồn. `batch-predict` đọc CSV, kiểm tra checksum của manifest (trừ khi dùng cờ cho phép nguồn chưa xác minh), tải một pipeline, tạo dự báo và lưu theo idempotency key. `ml_service.py` tạo các yếu tố giải thích cho prediction đủ dữ liệu. Thiếu artifact thì batch dừng, không tạo score mock. API chỉ đọc kết quả đã lưu; request xem hồ sơ không chạy lại model.
 
 ### 5.2 Xem hồ sơ và bằng chứng
 
@@ -160,8 +162,8 @@ flowchart LR
 |---|---|---|
 | Một màn hình hiển thị dữ liệu thế nào | `src/web/src/app/<route>/page.tsx` | Component được import, `lib/client.ts`, API route tương ứng. |
 | Một request được xử lý thế nào | `src/web/src/app/api/` | `lib/api.ts` → `src/learnguard/api.py` → `db.py`. |
-| Một điểm rủi ro được tạo thế nào | `src/learnguard/cli.py` (`prepare`, `batch-predict`) | `data.py` → `ml.py` → `pretrained.py` → `db.py`. |
+| Một điểm rủi ro được tạo thế nào | `src/learnguard/cli.py` (`prepare`, `batch-predict`) | `data.py` → `ml_service.py` → `model_pipeline.joblib` → `db.py`. |
 | Brief/assistant lấy ngữ cảnh ở đâu | `src/learnguard/api.py` | `advisor.py`, `assistant_context.py`, `db.py`. |
-| Bảng dữ liệu và truy vết dataset | `migrations/versions/` | `postgres_data.py`, `data.py`, `docs/data-dictionary.md`. |
+| Bảng dữ liệu và truy vết dataset | `migrations/versions/` | `postgres_data.py`, `data.py`, `docs/data-ml/data-dictionary.md`. |
 
-Tài liệu liên quan: [API contracts](api-contracts.md), [Data dictionary](data-dictionary.md), [Runbook](runbook.md), [Pretrained models](pretrained-models.md), [Rà soát nhập OULAD](data-ingestion-review.md).
+Tài liệu liên quan: [API contracts](../contracts/api-contracts.md), [Data dictionary](../data-ml/data-dictionary.md), [Runbook](../operations/runbook.md), [Pretrained models](../data-ml/pretrained-models.md), [Rà soát nhập OULAD](../data-ml/data-ingestion-review.md).

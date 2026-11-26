@@ -1,4 +1,4 @@
-"""Load and score the notebook's packaged 33-feature models."""
+"""Research-only scoring of legacy notebook models stored outside the serving package."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ import sklearn
 
 from .contracts import FEATURE_SCHEMA_VERSION, FEATURES
 
-PACKAGE_DIR = Path(__file__).resolve().parent
-MANIFEST_PATH = PACKAGE_DIR / "pretrained_models.json"
+LEGACY_MODEL_DIR = Path(__file__).resolve().parents[2] / "artifacts" / "models" / "legacy"
+MANIFEST_PATH = LEGACY_MODEL_DIR / "pretrained_models.json"
 IDENTITY_COLUMNS = ("id_student", "code_module", "code_presentation", "snapshot_id")
 FORBIDDEN_COLUMNS = {"target", "final_result", "date_unregistration"}
 
@@ -43,7 +43,7 @@ def load_pretrained_model(name: str):
             f"{name} requires scikit-learn {expected_version}; installed {sklearn.__version__}"
         )
     entry = manifest["models"][name]
-    path = PACKAGE_DIR / entry["file"]
+    path = LEGACY_MODEL_DIR / entry["file"]
     if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
         raise ValueError(f"{name} artifact checksum mismatch")
     model = joblib.load(path)
