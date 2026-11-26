@@ -63,7 +63,7 @@ class AssistantApiTests(unittest.TestCase):
             predicted_label=1,
             risk_factors=[
                 RiskFactor("vle_click_homepage", 4.0, 0.312, "ev-vle-homepage-01"),
-                RiskFactor("assess_avg_score", 42.5, 0.285, "ev-assess-avg-02"),
+                RiskFactor("assess_cma_avg_score", 42.5, 0.285, "ev-assess-avg-02"),
             ],
             limitations=["Day 27 only"],
         )
@@ -667,7 +667,7 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
     IDENTITIES = (
         ("777001", "AAA", "2014J", 0.93, "ev-aaa-2014j", "vle_total_clicks", "93.0%"),
         ("777001", "BBB", "2014J", 0.41, "ev-bbb-2014j", "vle_click_homepage", "41.0%"),
-        ("777001", "AAA", "2013J", 0.62, "ev-aaa-2013j", "assess_avg_score", "62.0%"),
+        ("777001", "AAA", "2013J", 0.62, "ev-aaa-2013j", "assess_cma_avg_score", "62.0%"),
         ("777002", "AAA", "2014J", 0.99, "ev-student-b", "vle_active_days", "99.0%"),
     )
 
