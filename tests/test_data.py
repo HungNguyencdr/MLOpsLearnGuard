@@ -55,7 +55,7 @@ class DataTests(unittest.TestCase):
                 ]
             ),
             "assessments": pd.DataFrame(
-                [{**key, "id_assessment": 5, "date": 15, "assessment_type": "TMA"}]
+                [{**key, "id_assessment": 5, "date": 15, "assessment_type": "CMA"}]
             ),
         }
 
@@ -69,7 +69,7 @@ class DataTests(unittest.TestCase):
         self.assertEqual(row.vle_click_forumng, 5)
         self.assertEqual(row.vle_distinct_resources, 1)
         self.assertEqual(row.assess_submitted_count, 1)
-        self.assertEqual(row.assess_avg_score, 80)
+        self.assertEqual(row.assess_cma_avg_score, 80)
         self.assertEqual(row.assess_avg_days_late, -1)
         self.assertEqual(output.set_index("id_student").loc[3].assess_avg_score, 0)
         self.assertEqual(quality["cohort_rows"], 2)
