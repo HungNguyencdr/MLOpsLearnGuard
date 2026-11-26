@@ -50,6 +50,26 @@ class MalformedJSON(ValueError):
     pass
 
 
+def _wait_for_database(path: str, timeout: float = 60.0, delay: float = 2.0) -> None:
+    """Retry the startup schema check while PostgreSQL is still coming up.
+
+    Docker restarts containers in arbitrary order, so the API can start before the
+    database host resolves. Without this the container crash-loops and Compose
+    reports it as unhealthy even though it recovers a minute later.
+    """
+    from sqlalchemy.exc import OperationalError
+
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            init_db(path)
+            return
+        except OperationalError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+
+
 def create_app(config: dict | None = None) -> Flask:
     load_dotenv()
     app = Flask(__name__)
@@ -94,7 +114,7 @@ def create_app(config: dict | None = None) -> Flask:
             )
         if hmac.compare_digest(admin_token, advisor_token):
             raise RuntimeError("Admin and advisor tokens must be different")
-    init_db(app.config["DB_PATH"])
+    _wait_for_database(app.config["DB_PATH"])
 
     @app.before_request
     def identify():

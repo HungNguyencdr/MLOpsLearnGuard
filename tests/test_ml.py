@@ -2,10 +2,12 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 from jsonschema import ValidationError
 
+from learnguard import ml_service
 from learnguard.api import create_app
 from learnguard.contracts import (
     FEATURE_SCHEMA_VERSION,
@@ -17,7 +19,12 @@ from learnguard.contracts import (
     validate_prediction_schema,
 )
 from learnguard.db import connect, insert_predictions, list_cohorts
-from learnguard.ml_service import model_manifest, predict_rows, validate_snapshots
+from learnguard.ml_service import (
+    model_manifest,
+    predict_rows,
+    score_frame,
+    validate_snapshots,
+)
 
 
 class MlTests(unittest.TestCase):
@@ -122,6 +129,29 @@ class MlTests(unittest.TestCase):
         payload["risk_score"] = "0.73"
         with self.assertRaises(ValidationError):
             validate_prediction_schema(payload)
+
+    def test_mock_mode_when_artifact_is_missing(self):
+        frame = self.fixture()
+        with tempfile.TemporaryDirectory() as temp:
+            missing = Path(temp) / "model_pipeline.joblib"
+            with patch("learnguard.ml_service.artifact_path", return_value=missing):
+                info = ml_service.serving_info()
+                self.assertEqual(info["mode"], "mock")
+                self.assertFalse(info["artifact_present"])
+                self.assertEqual(info["model_version"], "notebook-mock-fallback")
+                self.assertIsNone(ml_service.load_pipeline())
+
+                prediction = predict_rows(frame)[0]
+                self.assertTrue(prediction.is_demo)
+                self.assertEqual(prediction.status, "READY")
+                self.assertEqual(prediction.model_version, "notebook-mock-fallback")
+                self.assertEqual(prediction.threshold, 0.4004)
+                self.assertEqual(len(prediction.risk_factors), 3)
+                validate_prediction_schema(prediction.to_dict())
+
+                scores = score_frame(frame)
+                self.assertEqual(scores.model_version.iloc[0], "notebook-mock-fallback")
+                self.assertTrue(0.0 <= scores.class_1_probability.iloc[0] <= 1.0)
 
     def test_model_aliases_share_one_pipeline(self):
         frame = self.fixture()
