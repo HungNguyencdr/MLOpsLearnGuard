@@ -45,7 +45,7 @@ class TestAssistantLLM(unittest.TestCase):
                 },
                 {
                     "evidence_id": "ev-assess-avg-02",
-                    "feature": "assess_avg_score",
+                    "feature": "assess_cma_avg_score",
                     "observed_value": 42.5,
                     "shap_value": 0.285,
                 },

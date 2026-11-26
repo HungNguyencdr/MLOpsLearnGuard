@@ -5,7 +5,7 @@
 
 Tạo bản demo khởi chạy lại được, đi từ Dashboard → hồ sơ → bằng chứng → Advisor Brief → review/case decision. Đến cuối đợt phải có log test, kết quả CI và ba tình huống: bình thường, AI lỗi/fallback, Backend gián đoạn rồi phục hồi.
 
-**Nguy cơ temporal leakage hiện hữu:** engine LightGBM đã cung cấp nhận 33 feature, gồm assess_avg_score. Code lọc bài theo date_submitted từ ngày 0–27, nhưng OULAD không cho biết ngày công bố điểm. Không gọi dự báo này là hoàn toàn an toàn tại ngày 27. Giữ hai model .pkl hiện có; **không huấn luyện lại** trong 48 giờ. Việc bỏ điểm đòi hỏi model và đánh giá mới, phải có quyết định riêng sau demo.
+**Nguy cơ temporal leakage hiện hữu:** engine LightGBM đã cung cấp nhận 33 feature, gồm assess_cma_avg_score. Code lọc bài theo date_submitted từ ngày 0–27, nhưng OULAD không cho biết ngày công bố điểm. Không gọi dự báo này là hoàn toàn an toàn tại ngày 27. Giữ hai model .pkl hiện có; **không huấn luyện lại** trong 48 giờ. Việc bỏ điểm đòi hỏi model và đánh giá mới, phải có quyết định riêng sau demo.
 
 ### Đã có trong repository — không dựng lại
 
@@ -37,7 +37,7 @@ Không dùng các URL /api/v1/students, /api/v1/evidence/{evidence_id} hoặc ad
 | ID | Owner → người nhận | Công việc và tiêu chí nghiệm thu |
 |---|---|---|
 | **G1 · P0** | Công Anh → cả nhóm | Chốt một cohort OULAD và prediction_id demo; chạy lại prepare/batch-predict hoặc xác minh DB thật có manifest/checksum. Ghi model version, cutoff, số hồ sơ, is_demo và trạng thái LLM. Bàn giao lệnh chạy + API response. |
-| **ML1 · P0** | Hùng → Công Anh/Đạt | Kiểm artifact/schema/threshold, cutoff test, 1–3 prediction cùng risk_factors; làm rõ SHAP semantics và source_refs. Giao test log, checksum, payload thật, giới hạn assess_avg_score. Không train lại. |
+| **ML1 · P0** | Hùng → Công Anh/Đạt | Kiểm artifact/schema/threshold, cutoff test, 1–3 prediction cùng risk_factors; làm rõ SHAP semantics và source_refs. Giao test log, checksum, payload thật, giới hạn assess_cma_avg_score. Không train lại. |
 | **BE1 · P0** | Công Anh → Quý/Đạt | Chạy Flask/DB demo; kiểm list/detail/evidence, brief, review 409, case/audit và health. Kiểm citation đúng prediction/scope. Giao HTTP log và DB state trước/sau review, kể cả sau reload. |
 | **AI1 · P0** | Đạt → Công Anh/Quý | Test citation lạ, số liệu sai và provider timeout trên evidence thật. Nếu credential, guidelines và quyền gửi context được duyệt, thử một brief live và đánh giá thủ công; nếu chưa, giữ BRIEF_FALLBACK có nhãn. Giao brief JSON, validation status và test log. |
 | **FE1 · P0** | Quý → Công Anh | Xác nhận CI Linux chạy npm ci, lint, typecheck, 27 unit tests, build và 10 Mock E2E; sửa lỗi browser nếu có. Giao link CI/log và trace khi fail. |

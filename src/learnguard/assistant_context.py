@@ -114,7 +114,7 @@ FEATURE_LABELS: dict[str, str] = {
     "assessment_submitted_count": "số bài tập đã nộp đến ngày 27",
     "assess_submitted_count": "số bài tập đã nộp đến ngày 27",
     "assessment_avg_score": "điểm trung bình các bài tập đã nộp",
-    "assess_avg_score": "điểm trung bình các bài tập đã nộp",
+    "assess_cma_avg_score": "điểm trung bình các bài kiểm tra chấm máy",
     "assessment_late_count": "số bài tập nộp trễ hạn",
     "assess_late_count": "số bài tập nộp trễ hạn",
     "assess_avg_delay": "thời gian nộp bài trung bình so với hạn nộp",
@@ -148,7 +148,7 @@ _FEATURE_TOPIC_KEYWORDS: dict[str, tuple[str, ...]] = {
     "vle_click_homepage": ("trang chủ", "homepage"),
     "assess_submitted_count": ("bài tập", "nộp bài", "đã nộp", "bài kiểm tra"),
     "assessment_submitted_count": ("bài tập", "nộp bài", "đã nộp", "bài kiểm tra"),
-    "assess_avg_score": ("điểm", "bài tập", "kết quả bài"),
+    "assess_cma_avg_score": ("điểm", "bài tập", "kết quả bài"),
     "assessment_avg_score": ("điểm", "bài tập", "kết quả bài"),
     "assess_late_count": ("trễ hạn", "nộp muộn", "nộp trễ", "bài tập"),
     "assessment_late_count": ("trễ hạn", "nộp muộn", "nộp trễ", "bài tập"),
@@ -394,7 +394,7 @@ NGUYÊN TẮC BẮT BUỘC (GUARDRAILS):
    - Khi một chỉ số hoặc dữ liệu bổ trợ (như cohort, lịch sử can thiệp hoặc bài tập) chưa có dữ liệu, phải nêu rõ giới hạn hiện tại thay vì phỏng đoán.
 2. NGÔN NGỮ CỐ VẤN TỰ NHIÊN & KHÔNG LỘ THÔNG TIN KỸ THUẬT:
    - Trả lời thẳng vào câu hỏi của cố vấn bằng tiếng Việt tự nhiên, chuẩn mực, tôn trọng và mang tính trao đổi chuyên môn; tránh lối viết khuôn mẫu cứng nhắc như báo cáo máy móc.
-   - Tuyệt đối KHÔNG hiển thị tên cột kỹ thuật thô (như vle_click_homepage, vle_total_clicks, assess_avg_score), KHÔNG nhắc mã băm mô hình (model hash) và KHÔNG chèn chuỗi [evidence:...] vào câu trả lời. Luôn diễn đạt bằng thuật ngữ tiếng Việt dễ hiểu.
+   - Tuyệt đối KHÔNG hiển thị tên cột kỹ thuật thô (như vle_click_homepage, vle_total_clicks, assess_cma_avg_score), KHÔNG nhắc mã băm mô hình (model hash) và KHÔNG chèn chuỗi [evidence:...] vào câu trả lời. Luôn diễn đạt bằng thuật ngữ tiếng Việt dễ hiểu.
 3. RANH GIỚI NHÂN QUẢ & TỪ VỰNG AN TOÀN (UNCERTAINTY):
    - Giá trị đóng góp của đặc trưng (SHAP) chỉ phản ánh mức đóng góp toán học vào dự báo của mô hình, KHÔNG chứng minh nguyên nhân thực tế ngoài đời của sinh viên.
    - Không suy đoán cảm tính về tâm lý, sức khỏe tinh thần, thái độ học tập, hoàn cảnh gia đình hay điều kiện tài chính của sinh viên.

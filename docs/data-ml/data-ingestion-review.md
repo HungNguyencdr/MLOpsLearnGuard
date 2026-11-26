@@ -84,7 +84,7 @@ JSONB chuẩn hóa thứ tự key, nên DataFrame đọc lại giữ đúng tên
 không giữ thứ tự cột của file CSV gốc. Pipeline dùng tên cột và `FEATURES`, nên
 không ảnh hưởng feature; test so sánh theo tập cột và giá trị.
 
-### F-07 — `assess_avg_score` có nguy cơ temporal leakage (giữ nguyên, chưa chứng minh)
+### F-07 — `assess_cma_avg_score` có nguy cơ temporal leakage (giữ nguyên, chưa chứng minh)
 
 OULAD không có cột thời điểm công bố điểm. ETL chỉ lọc `date_submitted` trong
 0–27, không chứng minh được điểm đã có tại cutoff. Vì vậy:
@@ -95,7 +95,7 @@ OULAD không có cột thời điểm công bố điểm. ETL chỉ lọc `date_
 - evidence của feature `assess_*` trả cảnh báo qua API.
 
 Không có thay đổi feature/model/threshold trong phase này. Muốn loại bỏ rủi ro
-phải huấn luyện lại model không dùng `assess_avg_score` (hoặc có timestamp
+phải huấn luyện lại model không dùng `assess_cma_avg_score` (hoặc có timestamp
 công bố điểm) và đánh giá lại — xem Q-01.
 
 ### F-08 — Cohort, cutoff và target (giữ nguyên, cần xác nhận)
@@ -172,11 +172,11 @@ prediction key`, nên đổi dataset hoặc schema sẽ tạo snapshot ID mới 
 Các câu hỏi dưới đây **chưa được quyết định** trong phase này; cần trả lời trước
 khi dùng dự báo cho quyết định thực tế.
 
-- **Q-01 (leakage, ưu tiên cao):** `assess_avg_score` lấy từ bài nộp 0–27 nhưng
+- **Q-01 (leakage, ưu tiên cao):** `assess_cma_avg_score` lấy từ bài nộp 0–27 nhưng
   OULAD không có thời điểm công bố điểm, nên chưa chứng minh được điểm có sẵn tại
   cutoff. Chọn hướng nào: (a) giữ model hiện tại và chỉ dùng để tái lập
   prototype với cảnh báo leakage; (b) huấn luyện model mới loại
-  `assess_avg_score`, đánh giá lại bằng split theo sinh viên/kỳ; (c) yêu cầu
+  `assess_cma_avg_score`, đánh giá lại bằng split theo sinh viên/kỳ; (c) yêu cầu
   nguồn dữ liệu có timestamp công bố điểm? Trong lúc chờ, dự báo hiện tại không
   nên là căn cứ ra quyết định.
 - **Q-02 (abstain/missingness):** khi một feature số quan trọng là NaN, hoặc

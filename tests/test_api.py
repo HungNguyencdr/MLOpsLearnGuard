@@ -216,7 +216,7 @@ class ApiTests(unittest.TestCase):
             risk_score=0.7,
             threshold=0.5,
             predicted_label=1,
-            risk_factors=[RiskFactor("assess_avg_score", nan, 0.2, "ev-invalid")],
+            risk_factors=[RiskFactor("assess_cma_avg_score", nan, 0.2, "ev-invalid")],
         )
         with self.assertRaises(ValueError), connect(self.db_path) as db:
             insert_predictions(

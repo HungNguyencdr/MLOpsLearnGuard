@@ -16,6 +16,7 @@ from .contracts import FEATURE_SCHEMA_VERSION, FEATURES
 
 LEGACY_MODEL_DIR = Path(__file__).resolve().parents[2] / "artifacts" / "models" / "legacy"
 MANIFEST_PATH = LEGACY_MODEL_DIR / "pretrained_models.json"
+LEGACY_FEATURE_SCHEMA = "oulad-notebook-day27-v1"
 IDENTITY_COLUMNS = ("id_student", "code_module", "code_presentation", "snapshot_id")
 FORBIDDEN_COLUMNS = {"target", "final_result", "date_unregistration"}
 
@@ -28,10 +29,17 @@ def pretrained_manifest() -> dict:
 def load_pretrained_model(name: str):
     """Load a checked model only with its original scikit-learn runtime."""
     manifest = pretrained_manifest()
-    if manifest.get("feature_schema") != FEATURE_SCHEMA_VERSION:
+    # The legacy registry stays on the schema its pickles were trained with; the app
+    # moved to v2 when assess_avg_score became the CMA-only assess_cma_avg_score.
+    if manifest.get("feature_schema") not in {FEATURE_SCHEMA_VERSION, LEGACY_FEATURE_SCHEMA}:
         raise ValueError("pretrained registry feature schema does not match application")
-    if manifest.get("features") != list(FEATURES):
-        raise ValueError("pretrained registry feature order does not match application")
+    # These pickles predate the CMA-only score rename, so the registry keeps its
+    # historical column name; everything else must stay on the app allowlist.
+    registry_features = list(manifest.get("features", []))
+    if len(registry_features) != len(FEATURES) or set(registry_features) - {
+        "assess_avg_score",
+    } != set(FEATURES) - {"assess_cma_avg_score"}:
+        raise ValueError("pretrained registry feature schema does not match application")
     if name not in manifest["models"]:
         raise ValueError(f"unknown pretrained model: {name}")
     threshold = manifest.get("thresholds", {}).get(name)
@@ -66,7 +74,11 @@ def score_pretrained_models(
     if unknown := set(names) - set(manifest["models"]):
         raise ValueError(f"unknown pretrained models: {sorted(unknown)}")
     expected_base = manifest["features"]
-    allowed_fields = set(expected_base) | {"assess_cma_avg_score"}
+    # Legacy artifacts disagree on the score column, so accept the union of their
+    # declared inputs; each model is still scored on exactly its own feature list.
+    allowed_fields = set(expected_base)
+    for entry in manifest["models"].values():
+        allowed_fields.update(entry.get("features") or ())
     if forbidden := FORBIDDEN_COLUMNS & set(frame.columns):
         raise ValueError(f"pretrained input contains target/outcome fields: {sorted(forbidden)}")
     if extra := set(frame.columns) - allowed_fields - set(IDENTITY_COLUMNS):
@@ -83,18 +95,10 @@ def score_pretrained_models(
         entry = manifest["models"][name]
         expected = entry.get("features") or expected_base
         missing = set(expected) - set(frame.columns)
-        inputs_frame = frame.copy()
-        if missing:
-            if "assess_cma_avg_score" in missing and "assess_avg_score" in inputs_frame.columns:
-                inputs_frame["assess_cma_avg_score"] = inputs_frame["assess_avg_score"]
-                missing.discard("assess_cma_avg_score")
-            if "assess_avg_score" in missing and "assess_cma_avg_score" in inputs_frame.columns:
-                inputs_frame["assess_avg_score"] = inputs_frame["assess_cma_avg_score"]
-                missing.discard("assess_avg_score")
         if missing:
             raise ValueError(f"pretrained input missing features: {sorted(missing)}")
 
-        inputs = inputs_frame.loc[:, expected]
+        inputs = frame.loc[:, expected]
         model = load_pretrained_model(name)
         scores = np.asarray(model.predict_proba(inputs), dtype=float)
         if (

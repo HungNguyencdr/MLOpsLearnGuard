@@ -120,7 +120,7 @@ describe("Student Profile Enhancements", () => {
           evidence_id: "ev-0",
         },
         {
-          feature: "assess_avg_score",
+          feature: "assess_cma_avg_score",
           observed_value: null,
           shap_value: -0.08,
           evidence_id: "ev-null",

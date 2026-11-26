@@ -17,7 +17,11 @@ IN_CI = bool(os.environ.get("GITHUB_ACTIONS") or os.environ.get("CI"))
 
 class PretrainedModelTests(unittest.TestCase):
     def sample_input(self):
-        row = {name: 0 for name in pretrained_manifest()["features"]}
+        registry = pretrained_manifest()
+        features = set(registry["features"])
+        for entry in registry["models"].values():
+            features.update(entry.get("features") or ())
+        row = {name: 0 for name in features}
         row.update(
             {
                 "gender": "F",
@@ -36,7 +40,8 @@ class PretrainedModelTests(unittest.TestCase):
         self.assertTrue(registry["training_cutoff_verified"])
         self.assertTrue(registry["target_semantics_verified"])
         self.assertEqual(registry["thresholds"]["lgb"], 0.4004)
-        self.assertEqual(list(FEATURES), registry["features"])
+        # Legacy pickles keep assess_avg_score; the app now serves CMA-only scores.
+        self.assertEqual(set(registry["features"]) - set(FEATURES), {"assess_avg_score"})
         for name in ("lgb", "lr", "rf", "xgb"):
             self.assertEqual(len(registry["models"][name]["sha256"]), 64)
 

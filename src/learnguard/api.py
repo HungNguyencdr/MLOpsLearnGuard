@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import inspect
 import json
+import logging
 import math
 import os
 import re
@@ -97,6 +98,32 @@ def _get_shap_direction(shap_value: float | None, metadata_valid: bool) -> str:
     if shap_value < 0:
         return "decreases_risk"
     return "neutral"
+
+
+logger = logging.getLogger(__name__)
+
+
+def _wait_for_database(path: str, timeout: float = 120.0, delay: float = 2.0) -> None:
+    """Retry the startup schema check while PostgreSQL is still coming up.
+
+    Compose can restart this container before the database host resolves (the
+    restart policy ignores ``depends_on``), so a hard failure here makes the API
+    crash-loop until Compose gives up on it.
+    """
+    from sqlalchemy.exc import OperationalError
+
+    deadline = time.monotonic() + timeout
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            init_db(path)
+            return
+        except OperationalError as exc:
+            if time.monotonic() >= deadline:
+                raise
+            logger.warning("database not ready (attempt %s): %s", attempt, exc)
+            time.sleep(delay)
 
 
 def create_app(config: dict | None = None) -> Flask:

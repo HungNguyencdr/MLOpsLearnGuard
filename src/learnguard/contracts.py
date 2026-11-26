@@ -9,7 +9,7 @@ from typing import Any
 
 PREDICTION_SCHEMA_VERSION = "learnguard-ml-prediction-v1"
 CUTOFF_DAY = 27
-FEATURE_SCHEMA_VERSION = "oulad-notebook-day27-v1"
+FEATURE_SCHEMA_VERSION = "oulad-notebook-day27-v2"
 STATIC_FEATURES = (
     "gender",
     "region",
@@ -46,8 +46,8 @@ VLE_FEATURES = ("vle_total_clicks", "vle_active_days", "vle_distinct_resources")
 )
 ASSESSMENT_FEATURES = (
     "assess_submitted_count",
-    "assess_avg_score",
     "assess_avg_days_late",
+    "assess_cma_avg_score",
 )
 FEATURES = STATIC_FEATURES + VLE_FEATURES + ASSESSMENT_FEATURES
 PREDICTION_STATUSES = {"READY", "INSUFFICIENT_DATA", "PREDICTION_FAILED"}
