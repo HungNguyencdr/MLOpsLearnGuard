@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import requests
 
+from .assistant_context import humanize_feature_name
 from .contracts import CUTOFF_DAY, FEATURES, AdvisorBrief
 
 ADVISOR_BRIEF_PROMPT_VERSION = "advisor-v1"
@@ -91,12 +92,12 @@ def observation_for(item: dict) -> str:
         value_text = str(value)
     else:
         value_text = "giá trị số không hợp lệ"
-    return f"{feature} = {value_text} trong snapshot ngày {CUTOFF_DAY}."
+    return f"{humanize_feature_name(feature)} = {value_text} trong snapshot ngày {CUTOFF_DAY}."
 
 
 def summary_for(context: dict) -> str:
     return (
-        f"Mô hình {context['model_version']} ghi nhận điểm rủi ro "
+        f"Dự báo ghi nhận điểm rủi ro "
         f"{context['risk_score']:.3f} ở cuối ngày 27; cần cố vấn xem xét."
     )
 

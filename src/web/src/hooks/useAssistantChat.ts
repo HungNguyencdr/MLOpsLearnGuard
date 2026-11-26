@@ -222,6 +222,8 @@ export function useAssistantChat(
         let citationItems: CitationItem[] = [];
         let generationMethod: "llm" | "rule_template" | "mock" = "llm";
         let latencyMs: number | undefined;
+        let validationStatus: string | undefined;
+        let streamErrorCode: string | undefined;
 
         while (true) {
           const { done, value } = await reader.read();
@@ -261,12 +263,11 @@ export function useAssistantChat(
                 } else if (currentEvent === "done" || parsed.status === "completed") {
                   if (parsed.latency_ms) latencyMs = parsed.latency_ms;
                   if (parsed.generation_method) generationMethod = parsed.generation_method;
-                } else if (currentEvent === "metadata" || parsed.status === "generating") {
-                  if (parsed.model) {
-                    generationMethod = "llm";
-                  }
+                  validationStatus = parsed.validation_status || streamErrorCode || validationStatus;
                 } else if (currentEvent === "error") {
-                  throw new Error(parsed.message || "Lỗi xử lý phản hồi");
+                  streamErrorCode = parsed.code || "generation_failed";
+                  validationStatus = streamErrorCode;
+                  setError(parsed.message || "Lỗi xử lý phản hồi");
                 }
 
                 setMessages((prev) =>
@@ -279,6 +280,7 @@ export function useAssistantChat(
                           citation_items: citationItems.length > 0 ? citationItems : msg.citation_items,
                           generation_method: generationMethod,
                           latency_ms: latencyMs,
+                          validation_status: validationStatus,
                         }
                       : msg
                   )
@@ -301,26 +303,21 @@ export function useAssistantChat(
           return;
         }
 
-        // On network error, invalid test URL, or server unavailable: fallback to mock simulation
-        try {
-          await simulateMockStream(promptText, assistantMsgId, controller.signal);
-        } catch {
-          const msg = err instanceof Error ? err.message : "Đã có lỗi xảy ra khi tạo câu trả lời.";
-          setError(msg);
-          setIsStreaming(false);
-
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantMsgId
-                ? {
-                    ...m,
-                    content: `⚠️ ${msg}`,
-                    validation_status: "error",
-                  }
-                : m
-            )
-          );
-        }
+        const msg = err instanceof Error ? err.message : "Đã có lỗi xảy ra khi tạo câu trả lời.";
+        setError(msg);
+        setIsStreaming(false);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  content: `⚠️ ${msg}`,
+                  generation_method: "rule_template",
+                  validation_status: "generation_failed",
+                }
+              : m
+          )
+        );
       } finally {
         abortControllerRef.current = null;
       }
