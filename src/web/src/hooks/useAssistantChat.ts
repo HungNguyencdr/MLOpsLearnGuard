@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import {
   AssistantMessage,
   AssistantContext,
@@ -13,6 +13,17 @@ export interface UseAssistantChatOptions {
   initialContext?: AssistantContext;
   initialMessages?: AssistantMessage[];
   useMock?: boolean;
+}
+
+interface PersistedAssistantMessage {
+  message_id: string;
+  sender_role: "user" | "assistant";
+  content?: string;
+  citations?: string[];
+  generation_method?: "llm" | "rule_template" | null;
+  latency_ms?: number | null;
+  validation_status?: string | null;
+  created_at: string;
 }
 
 const DEFAULT_MOCK_RESPONSES: Record<string, { content: string; citations: string[]; citation_items: CitationItem[] }> = {
@@ -92,6 +103,43 @@ export function useAssistantChat(
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeThreadRef = useRef(threadId);
+  const seededMessagesRef = useRef(initialMessages.length > 0);
+
+  useEffect(() => {
+    const threadChanged = activeThreadRef.current !== threadId;
+    activeThreadRef.current = threadId;
+    if (threadChanged) {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      setIsStreaming(false);
+      setError(null);
+      setMessages([]);
+    }
+    if (threadId.startsWith("mock-")) return;
+    if (!threadChanged && seededMessagesRef.current) return;
+
+    const controller = new AbortController();
+    fetch(`/api/v1/assistant/threads/${threadId}/messages`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = await response.json();
+        const persisted: PersistedAssistantMessage[] = Array.isArray(body.items) ? body.items : [];
+        const hydrated = persisted.map((item) => ({
+            id: item.message_id,
+            sender: item.sender_role,
+            content: item.content || "",
+            citations: item.citations || [],
+            generation_method: item.generation_method || undefined,
+            latency_ms: item.latency_ms ?? undefined,
+            validation_status: item.validation_status ?? undefined,
+            created_at: item.created_at,
+          }));
+        setMessages((previous) => previous.length === 0 ? hydrated : previous);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [threadId]);
 
   const stopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
@@ -200,6 +248,7 @@ export function useAssistantChat(
             content: promptText,
             stream: true,
             context: initialContext,
+            idempotency_key: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
           }),
           signal: controller.signal,
         });

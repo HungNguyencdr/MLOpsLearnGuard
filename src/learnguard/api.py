@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import inspect
 import json
@@ -9,6 +10,7 @@ import os
 import re
 import sqlite3
 import statistics
+import threading
 import time
 from functools import wraps
 from uuid import uuid4
@@ -64,6 +66,66 @@ _IGNORED_HISTORY_STATUSES = frozenset(
         "interrupted",
     }
 )
+
+_ASSISTANT_LOCKS_GUARD = threading.Lock()
+_ASSISTANT_THREAD_LOCKS: dict[str, tuple[threading.Lock, int]] = {}
+
+
+def _serialize_assistant_thread(function):
+    """Serialize turns per thread within this API process; stream lifetime owns the lock."""
+
+    @wraps(function)
+    def wrapped(thread_id, *args, **kwargs):
+        with _ASSISTANT_LOCKS_GUARD:
+            lock, references = _ASSISTANT_THREAD_LOCKS.get(thread_id, (threading.Lock(), 0))
+            _ASSISTANT_THREAD_LOCKS[thread_id] = (lock, references + 1)
+        if not lock.acquire(blocking=False):
+            with _ASSISTANT_LOCKS_GUARD:
+                current_lock, references = _ASSISTANT_THREAD_LOCKS[thread_id]
+                if references <= 1:
+                    _ASSISTANT_THREAD_LOCKS.pop(thread_id, None)
+                else:
+                    _ASSISTANT_THREAD_LOCKS[thread_id] = (current_lock, references - 1)
+            return jsonify(error="request_in_progress", request_id=g.request_id), 409
+
+        released = False
+
+        def release():
+            nonlocal released
+            if released:
+                return
+            released = True
+            lock.release()
+            with _ASSISTANT_LOCKS_GUARD:
+                current_lock, references = _ASSISTANT_THREAD_LOCKS[thread_id]
+                if references <= 1:
+                    _ASSISTANT_THREAD_LOCKS.pop(thread_id, None)
+                else:
+                    _ASSISTANT_THREAD_LOCKS[thread_id] = (current_lock, references - 1)
+
+        try:
+            result = function(thread_id, *args, **kwargs)
+        except BaseException:
+            release()
+            raise
+
+        response = result[0] if isinstance(result, tuple) else result
+        if isinstance(response, Response) and response.mimetype == "text/event-stream":
+            original_iterable = response.response
+
+            def locked_stream():
+                try:
+                    yield from original_iterable
+                finally:
+                    release()
+
+            response.response = locked_stream()
+            return result
+
+        release()
+        return result
+
+    return wrapped
 
 
 class MalformedJSON(ValueError):
@@ -1287,6 +1349,8 @@ def create_app(config: dict | None = None) -> Flask:
             else:
                 stream_provider = _provider_with_history(raw_provider, chat_history or [])
                 user_prompt = assistant_context.build_assistant_user_prompt(context, user_content)
+            if not assistant_context.assistant_prompt_within_budget(system_prompt, user_prompt):
+                return None
             return _clean_tag_stream(stream_provider(system_prompt, user_prompt), raw_sink=raw_sink)
         except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
             return None
@@ -1666,6 +1730,7 @@ def create_app(config: dict | None = None) -> Flask:
             thread = get_assistant_thread(db, thread_id)
             if not thread:
                 return jsonify(error="not_found", request_id=g.request_id), 404
+
             denied = thread_access_denied(thread)
             if denied:
                 return denied
@@ -1674,12 +1739,25 @@ def create_app(config: dict | None = None) -> Flask:
 
     @app.post("/api/v1/assistant/threads/<thread_id>/messages")
     @roles("advisor", "admin")
+    @_serialize_assistant_thread
     def send_thread_message(thread_id):
         body = payload()
         required(body, "content")
         user_content = str(body["content"]).strip()
         if not user_content:
             raise ValueError("content required")
+        idempotency_key = body.get("idempotency_key")
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str)
+            or not 8 <= len(idempotency_key) <= 200
+            or not idempotency_key.strip()
+        ):
+            raise ValueError("idempotency_key must be a non-empty string of 8–200 characters")
+        wants_stream = (
+            body.get("stream") is True
+            or request.args.get("stream", "").lower() in ("true", "1")
+            or "text/event-stream" in request.headers.get("Accept", "")
+        )
 
         with connect(app.config["DB_PATH"]) as db:
             thread = get_assistant_thread(db, thread_id)
@@ -1718,14 +1796,117 @@ def create_app(config: dict | None = None) -> Flask:
             if not thread:
                 return jsonify(error="not_found", request_id=g.request_id), 404
 
-            user_msg_id = f"msg-{uuid4().hex[:12]}"
-            insert_assistant_message(
-                db,
-                message_id=user_msg_id,
-                thread_id=thread_id,
-                sender_role="user",
-                content=user_content,
+            # A conversation is permanently scoped to one student. Resolve the
+            # authoritative target before writing any message or audit event.
+            pred_data, target_student_id, ambiguous, _is_cross_student = _resolve_turn_target(
+                db, thread, user_content, ctx
             )
+            bound_student_id = _thread_student_id(thread)
+            if bound_student_id and target_student_id and bound_student_id != target_student_id:
+                return jsonify(error="student_scope_mismatch", request_id=g.request_id), 409
+            if not bound_student_id and target_student_id:
+                thread["student_id"] = target_student_id
+                if pred_data:
+                    student_key = pred_data.get("student_key") or {}
+                    thread["module_code"] = student_key.get("code_module")
+                    thread["presentation_code"] = student_key.get("code_presentation")
+                db.execute(
+                    "UPDATE assistant_threads SET student_id=?, module_code=?, presentation_code=? "
+                    "WHERE thread_id=?",
+                    (
+                        thread["student_id"],
+                        thread.get("module_code"),
+                        thread.get("presentation_code"),
+                        thread_id,
+                    ),
+                )
+
+            if idempotency_key:
+                request_digest = hashlib.sha256(
+                    f"{g.actor_id}\0{thread_id}\0{idempotency_key}".encode()
+                ).hexdigest()
+                user_msg_id = f"msg-idem-u-{request_digest}"
+                assistant_msg_id = f"msg-idem-a-{request_digest}"
+                inserted = db.execute(
+                    "INSERT INTO assistant_messages "
+                    "(message_id, thread_id, sender_role, content, citations_json, "
+                    "generation_method, provider_model, latency_ms, validation_status, created_at) "
+                    "VALUES (?, ?, 'user', ?, '[]', NULL, NULL, NULL, NULL, ?) "
+                    "ON CONFLICT(message_id) DO NOTHING",
+                    (user_msg_id, thread_id, user_content, utc_now()),
+                )
+                if not getattr(inserted, "rowcount", 0):
+                    prior_user = db.execute(
+                        "SELECT content FROM assistant_messages WHERE message_id=?", (user_msg_id,)
+                    ).fetchone()
+                    if prior_user is not None and prior_user["content"] != user_content:
+                        return jsonify(error="idempotency_key_reused", request_id=g.request_id), 409
+                    existing = db.execute(
+                        "SELECT * FROM assistant_messages WHERE message_id=?", (assistant_msg_id,)
+                    ).fetchone()
+                    if existing is None or existing["validation_status"] == "pending":
+                        return jsonify(error="request_in_progress", request_id=g.request_id), 409
+                    replay = dict(existing)
+                    try:
+                        replay["citations"] = json.loads(replay.get("citations_json") or "[]")
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        replay["citations"] = []
+                    replay["citation_metadata"] = []
+                    if wants_stream:
+                        events = [
+                            _sse(
+                                "metadata", {"message_id": assistant_msg_id, "status": "generating"}
+                            )
+                        ]
+                        if replay.get("validation_status") == "failed_validation":
+                            events.append(
+                                _sse(
+                                    "error",
+                                    {
+                                        "code": "validation_failed",
+                                        "message": "Phản hồi đã dùng nội dung an toàn dự phòng.",
+                                    },
+                                )
+                            )
+                        events.extend(
+                            [
+                                _sse("token", {"delta": replay.get("content") or ""}),
+                                _sse(
+                                    "citations",
+                                    {"citations": replay["citations"], "citation_metadata": []},
+                                ),
+                                _sse(
+                                    "done",
+                                    {
+                                        "message_id": assistant_msg_id,
+                                        "latency_ms": replay.get("latency_ms"),
+                                        "generation_method": replay.get("generation_method"),
+                                        "status": "completed",
+                                        "validation_status": replay.get("validation_status"),
+                                    },
+                                ),
+                            ]
+                        )
+                        return Response(
+                            "".join(events),
+                            mimetype="text/event-stream; charset=utf-8",
+                            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                        ), 200
+                    return jsonify(replay), 200
+                db.execute(
+                    "UPDATE assistant_threads SET updated_at=? WHERE thread_id=?",
+                    (utc_now(), thread_id),
+                )
+            else:
+                user_msg_id = f"msg-{uuid4().hex[:12]}"
+                assistant_msg_id = f"msg-{uuid4().hex[:12]}"
+                insert_assistant_message(
+                    db,
+                    message_id=user_msg_id,
+                    thread_id=thread_id,
+                    sender_role="user",
+                    content=user_content,
+                )
             audit(
                 db,
                 actor_id=g.actor_id,
@@ -1736,19 +1917,9 @@ def create_app(config: dict | None = None) -> Flask:
                 request_id=g.request_id,
             )
 
-            # Resolve target student for this turn (supports cross-student queries in an open thread).
-            pred_data, target_student_id, ambiguous, is_cross_student = _resolve_turn_target(
-                db, thread, user_content, ctx
-            )
-            # Do not replay prior conversation from another student into a cross-student query.
-            chat_history = (
-                []
-                if is_cross_student
-                else _chat_history(db, thread_id, exclude_message_id=user_msg_id)
-            )
+            chat_history = _chat_history(db, thread_id, exclude_message_id=user_msg_id)
 
             # Reserve the reply inside phase A so a turn is never half-written.
-            assistant_msg_id = f"msg-{uuid4().hex[:12]}"
             pending = insert_assistant_message(
                 db,
                 message_id=assistant_msg_id,
@@ -1762,12 +1933,7 @@ def create_app(config: dict | None = None) -> Flask:
             req_id = g.request_id
         # Phase A committed and its connection closed: no lock and no transaction
         # stay open while the provider is slow, unreachable or being streamed.
-        is_stream = (
-            body.get("stream") is True
-            or request.args.get("stream", "").lower() in ("true", "1")
-            or "text/event-stream" in request.headers.get("Accept", "")
-        )
-        if is_stream:
+        if wants_stream:
             return _stream_assistant_response(
                 thread=thread,
                 user_content=user_content,

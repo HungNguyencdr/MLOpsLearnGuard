@@ -4,7 +4,9 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import Mock, patch
@@ -1139,7 +1141,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
 
         prompt = self._last_prompt()
         self.assertIn("Câu hỏi một", prompt)
-        self.assertNotIn("LỊCH SỬ HỘI THOẠI", prompt)
+        self.assertNotIn("DỮ LIỆU LỊCH SỬ KHÔNG ĐÁNG TIN", prompt)
 
     def test_second_turn_includes_first_turn_once(self):
         thread_id = self._create_thread()
@@ -1151,7 +1153,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
         self.assertIn("Cố vấn: Câu hỏi một", prompt)
         self.assertIn("Trợ lý: Trả lời số 1", prompt)
         self.assertEqual(prompt.count("Câu hỏi hai"), 1)
-        self.assertEqual(prompt.count("LỊCH SỬ HỘI THOẠI"), 1)
+        self.assertEqual(prompt.count("DỮ LIỆU LỊCH SỬ KHÔNG ĐÁNG TIN"), 1)
 
     def test_history_is_capped_at_six_messages(self):
         thread_id = self._create_thread()
@@ -1182,7 +1184,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
         prompt = self._last_prompt()
         self.assertIn("Câu hỏi phiên B", prompt)
         self.assertNotIn("Nội dung chỉ thuộc phiên A", prompt)
-        self.assertNotIn("LỊCH SỬ HỘI THOẠI", prompt)
+        self.assertNotIn("DỮ LIỆU LỊCH SỬ KHÔNG ĐÁNG TIN", prompt)
 
     def test_messages_endpoint_contract_ordering_and_count(self):
         thread_id = self._create_thread()
@@ -1219,6 +1221,128 @@ class AssistantMultiTurnTests(unittest.TestCase):
         self.assertEqual(items[1]["content"], "Trả lời số 1")
         self.assertEqual(items[2]["content"], "Câu hỏi hai")
         self.assertEqual(items[3]["content"], "Trả lời số 2")
+
+    def test_student_scope_cannot_change_inside_a_thread(self):
+        thread_id = self._create_thread()
+        before = self._messages(thread_id)["count"]
+        response = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.headers,
+            json={"content": "Xem giúp sinh viên 999999"},
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["error"], "student_scope_mismatch")
+        self.assertEqual(self._messages(thread_id)["count"], before)
+
+    def test_historical_fake_citation_does_not_become_valid_for_current_turn(self):
+        thread_id = self._create_thread()
+        with connect(self.db_path) as db:
+            insert_assistant_message(
+                db,
+                thread_id=thread_id,
+                sender_role="assistant",
+                content="Câu trả lời cũ [evidence:ev-fake-old]",
+                generation_method="llm",
+                validation_status="passed",
+            )
+        provider = Mock(return_value="Dữ kiện cũ [evidence:ev-fake-old]")
+        provider.model = "test-llm"
+        with patch("learnguard.api.configured_assistant_provider", return_value=provider):
+            response = self.client.post(
+                f"/api/v1/assistant/threads/{thread_id}/messages",
+                headers=self.headers,
+                json={"content": "Hãy nhắc lại bằng chứng cũ"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("ev-fake-old", response.get_json()["citations"])
+        self.assertNotIn("ev-fake-old", response.get_json()["content"])
+        self.assertIn("ev-fake-old", provider.call_args.args[1])
+
+    def test_idempotency_key_replays_saved_assistant_response(self):
+        thread_id = self._create_thread()
+        payload = {"content": "Câu hỏi idempotent", "idempotency_key": "retry-key-0001"}
+        path = f"/api/v1/assistant/threads/{thread_id}/messages"
+        first = self.client.post(path, headers=self.headers, json=payload)
+        second = self.client.post(path, headers=self.headers, json=payload)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(first.get_json()["message_id"], second.get_json()["message_id"])
+        self.assertEqual(len(self._messages(thread_id)["items"]), 2)
+        self.assertEqual(len(self.prompts), 1)
+
+    def test_idempotency_key_cannot_be_reused_for_different_content(self):
+        thread_id = self._create_thread()
+        path = f"/api/v1/assistant/threads/{thread_id}/messages"
+        first = self.client.post(
+            path,
+            headers=self.headers,
+            json={"content": "Câu hỏi gốc", "idempotency_key": "retry-key-0002"},
+        )
+        second = self.client.post(
+            path,
+            headers=self.headers,
+            json={"content": "Câu hỏi khác", "idempotency_key": "retry-key-0002"},
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(second.get_json()["error"], "idempotency_key_reused")
+        self.assertEqual(len(self._messages(thread_id)["items"]), 2)
+
+    def test_idempotent_stream_replay_keeps_sse_contract(self):
+        thread_id = self._create_thread()
+        path = f"/api/v1/assistant/threads/{thread_id}/messages"
+        body = {
+            "content": "Câu hỏi stream retry",
+            "stream": True,
+            "idempotency_key": "retry-key-stream-1",
+        }
+        first = self.client.post(path, headers=self.headers, json=body)
+        first.get_data(as_text=True)
+        second = self.client.post(path, headers=self.headers, json=body)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertIn("text/event-stream", second.content_type)
+        replay = second.get_data(as_text=True)
+        for event_name in ("metadata", "token", "citations", "done"):
+            self.assertIn(f"event: {event_name}", replay)
+        self.assertEqual(len(self._messages(thread_id)["items"]), 2)
+
+    def test_concurrent_turn_on_same_thread_is_rejected_before_writes(self):
+        thread_id = self._create_thread()
+        provider_started = threading.Event()
+        release_provider = threading.Event()
+
+        def slow_provider(_system, _prompt):
+            provider_started.set()
+            release_provider.wait(timeout=5)
+            return "Phản hồi tuần tự hóa"
+
+        slow_provider.model = "test-llm"
+        path = f"/api/v1/assistant/threads/{thread_id}/messages"
+
+        def first_request():
+            with self.app.test_client() as client:
+                return client.post(path, headers=self.headers, json={"content": "Lượt thứ nhất"})
+
+        with (
+            patch("learnguard.api.configured_assistant_provider", return_value=slow_provider),
+            ThreadPoolExecutor(max_workers=2) as executor,
+        ):
+            pending = executor.submit(first_request)
+            self.assertTrue(provider_started.wait(timeout=2))
+            with self.app.test_client() as client:
+                concurrent = client.post(
+                    path,
+                    headers=self.headers,
+                    json={"content": "Lượt đồng thời"},
+                )
+            release_provider.set()
+            completed = pending.result(timeout=5)
+
+        self.assertEqual(completed.status_code, 200)
+        self.assertEqual(concurrent.status_code, 409)
+        self.assertEqual(concurrent.get_json()["error"], "request_in_progress")
+        self.assertEqual(len(self._messages(thread_id)["items"]), 2)
 
     def test_provider_failure_persists_a_safe_reply(self):
         thread_id = self._create_thread()

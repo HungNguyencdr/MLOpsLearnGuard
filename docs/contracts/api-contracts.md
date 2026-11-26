@@ -411,11 +411,17 @@ Trả **toàn bộ** message của thread, `created_at ASC` (không phân trang)
 ```json
 {"content": "Vì sao sinh viên này rủi ro cao?",
  "context": {"student_id": "555001", "module_code": "AAA", "presentation_code": "2014J"},
- "stream": false}
+ "stream": false,
+ "idempotency_key": "client-generated-key-..."}
 ```
 
 - `content` bắt buộc, không rỗng → nếu vi phạm `422 invalid_request`, **không** ghi gì.
 - `context` chỉ dùng khi thread chưa có identity (tạo ngầm thread hoặc điền identity).
+- `idempotency_key` tùy chọn, chuỗi 8–200 ký tự. Giữ nguyên khóa khi retry cùng một lượt;
+  khóa cùng nội dung trả lại cùng assistant message (JSON hoặc SSE), khóa đang chạy trả `409
+  request_in_progress`, khóa dùng lại với nội dung khác trả `409 idempotency_key_reused`.
+- Thread gắn cố định với một sinh viên. Lượt hỏi nhắm tới sinh viên khác trả `409
+  student_scope_mismatch` trước khi ghi message/audit hoặc gọi provider; hãy tạo thread mới.
 - Nếu thread chưa tồn tại, POST sẽ tự tạo thread với `actor_id` của caller.
 - `stream: true` hoặc `Accept: text/event-stream` → SSE (mục 10).
 
@@ -480,6 +486,15 @@ cần bỏ dependency. `token.delta` vẫn giữ schema cũ, nhưng chỉ đến
 - Backend tự lấy **tối đa 6 message gần nhất đã lưu** của đúng thread, ASC, loại message
   hiện tại và loại reply `pending`; dạng `[{"role": "user"|"assistant", "content": "..."}]`.
 - Không có history từ thread khác hoặc actor khác.
+- History được đánh dấu là dữ liệu không đáng tin trong user prompt; không thể thay thế
+  prediction/evidence của lượt hiện tại. Output citations luôn được kiểm lại với evidence hiện tại.
+- Prompt window dùng estimator dự phòng `UTF-8 bytes / 3`, không phải tokenizer provider chính xác:
+  tổng input tối đa 10,000 token ước lượng, dành tối đa 2,000 cho system, 5,000 cho lượt hiện
+  tại, 1,500 cho history, 1,000 cho output và 500 safety margin. History ưu tiên message gần nhất;
+  chỉ giữ nguyên message đầy đủ, bỏ message cũ nếu vượt ngân sách. Lượt hiện tại quá ngân sách
+  thì provider không được gọi và backend trả safe fallback.
+- Conversation được khóa theo advisor và student. Đổi sang student khác trong thread bị từ chối;
+  tạo thread mới để bắt đầu scope khác.
 - Mỗi lượt dùng hai transaction ngắn:
   1. **Phase A** — ghi user message + audit `assistant_query` + reserve reply `pending`.
   2. **Generation** — gọi provider khi không còn transaction/connection/row lock.
@@ -508,6 +523,9 @@ Mọi lỗi trả JSON:
 | `404` | `not_found` | Tài nguyên không tồn tại |
 | `405` | `method_not_allowed` | Sai method |
 | `409` | `stale_version` / `review_already_final` | Xung đột version hoặc review đã chốt |
+| `409` | `request_in_progress` | Request trùng đang chạy hoặc thread đang xử lý lượt khác trong API process |
+| `409` | `idempotency_key_reused` | Cùng khóa idempotency nhưng payload message khác |
+| `409` | `student_scope_mismatch` | Lượt hỏi đổi student trong conversation đã gắn identity |
 | `422` | `invalid_request` / `invalid_parameter` | Vi phạm schema, luật nghiệp vụ, hoặc query param sai |
 | `503` | `database_unavailable` | Lỗi DB (không lộ chi tiết SQL) |
 
