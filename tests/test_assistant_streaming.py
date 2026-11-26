@@ -18,6 +18,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from provenance_fixtures import with_verified_provenance
+
 from learnguard.api import create_app
 from learnguard.contracts import (
     CUTOFF_DAY,
@@ -91,6 +93,7 @@ class AssistantStreamingTests(unittest.TestCase):
             risk_factors=[RiskFactor("vle_total_clicks", 7, 0.25, "ev-sse-1")],
             limitations=["Day 27 only"],
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             set_oidc_subject_active(db, "advisor-sse", True)
             insert_predictions(
@@ -103,6 +106,7 @@ class AssistantStreamingTests(unittest.TestCase):
                 "run-sse-1",
                 "idem-sse-1",
                 "req-sse-1",
+                snapshots=snapshots,
             )
 
         self.verifier = patch(

@@ -3,9 +3,12 @@
 import os
 import sys
 import unittest
+from copy import deepcopy
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
+
+from provenance_fixtures import with_verified_provenance
 
 from learnguard.advisor import configured_assistant_provider
 from learnguard.assistant_context import (
@@ -32,6 +35,13 @@ class TestAssistantLLM(unittest.TestCase):
             "risk_score": 0.852,
             "threshold": 0.4004,
             "model_version": "lightgbm-v1",
+            "feature_snapshot_id": "snap-llm-001",
+            "shap": {
+                "explained_class": "at_risk",
+                "output_space": "raw",
+                "base_value": 0.35,
+                "contribution_scope": "all_features",
+            },
             "limitations": [
                 UNCERTAINTY_STATEMENT,
                 "Dữ liệu giới hạn trong 28 ngày đầu kỳ.",
@@ -39,7 +49,7 @@ class TestAssistantLLM(unittest.TestCase):
             "risk_factors": [
                 {
                     "evidence_id": "ev-vle-homepage-01",
-                    "feature": "vle_homepage_clicks",
+                    "feature": "vle_click_homepage",
                     "observed_value": 4.0,
                     "shap_value": 0.312,
                 },
@@ -51,18 +61,19 @@ class TestAssistantLLM(unittest.TestCase):
                 },
                 {
                     "evidence_id": "ev-vle-forum-03",
-                    "feature": "vle_forumng_clicks",
+                    "feature": "vle_click_forumng",
                     "observed_value": 1.0,
                     "shap_value": 0.150,
                 },
                 {
                     "evidence_id": "ev-vle-resource-04",
-                    "feature": "vle_resource_clicks",
+                    "feature": "vle_click_resource",
                     "observed_value": 30.0,
                     "shap_value": -0.050,
                 },
             ],
         }
+        self.valid_prediction, self.snapshots = with_verified_provenance(self.valid_prediction)
         self.context = build_student_assistant_context(self.valid_prediction)
 
     def test_context_builder_valid_prediction(self) -> None:
@@ -105,6 +116,75 @@ class TestAssistantLLM(unittest.TestCase):
         ctx = build_student_assistant_context(self.valid_prediction, cohort, history)
         self.assertEqual(ctx["cohort_stats"]["mean_risk_score"], 0.41)
         self.assertEqual(ctx["case_history"]["interventions_count"], 1)
+
+    def test_context_builder_rejects_missing_or_mismatched_provenance(self) -> None:
+        cases = []
+        missing_snapshot = deepcopy(self.valid_prediction)
+        missing_snapshot.pop("feature_snapshot_id")
+        cases.append(missing_snapshot)
+
+        wrong_enrollment = deepcopy(self.valid_prediction)
+        wrong_enrollment["snapshot_student_key"]["code_module"] = "BBB"
+        cases.append(wrong_enrollment)
+
+        wrong_schema = deepcopy(self.valid_prediction)
+        wrong_schema["snapshot_schema_version"] = "unknown"
+        cases.append(wrong_schema)
+
+        wrong_cutoff = deepcopy(self.valid_prediction)
+        wrong_cutoff["snapshot_cutoff_day"] = 28
+        cases.append(wrong_cutoff)
+
+        wrong_snapshot_id = deepcopy(self.valid_prediction)
+        wrong_snapshot_id["feature_snapshot_id"] = "another-snapshot"
+        cases.append(wrong_snapshot_id)
+
+        wrong_source = deepcopy(self.valid_prediction)
+        wrong_source["risk_factors"][0]["source_refs"] = ["another-snapshot"]
+        cases.append(wrong_source)
+
+        wrong_observed = deepcopy(self.valid_prediction)
+        wrong_observed["risk_factors"][0]["observed_value"] = 99
+        cases.append(wrong_observed)
+
+        missing_source_refs = deepcopy(self.valid_prediction)
+        missing_source_refs["risk_factors"][0].pop("source_refs")
+        cases.append(missing_source_refs)
+
+        wrong_feature_id = deepcopy(self.valid_prediction)
+        wrong_feature_id["risk_factors"][0]["feature"] = "untrusted_feature"
+        cases.append(wrong_feature_id)
+
+        missing_feature = deepcopy(self.valid_prediction)
+        missing_feature["features"].pop(next(iter(missing_feature["features"])))
+        cases.append(missing_feature)
+
+        null_feature = deepcopy(self.valid_prediction)
+        null_feature["features"]["vle_total_clicks"] = None
+        cases.append(null_feature)
+
+        for prediction in cases:
+            with self.subTest(prediction=prediction), self.assertRaises((TypeError, ValueError)):
+                build_student_assistant_context(prediction)
+
+    def test_context_builder_accepts_zero_and_does_not_infer_without_shap_metadata(self) -> None:
+        prediction = deepcopy(self.valid_prediction)
+        prediction["features"]["vle_total_clicks"] = 0
+        prediction["risk_factors"][0]["feature"] = "vle_total_clicks"
+        prediction["risk_factors"][0]["observed_value"] = 0
+        prediction["shap"] = {"explained_class": "at_risk", "output_space": "probability"}
+        prediction["temporal_provenance_limitation"] = (
+            "Raw source timestamps are unavailable for independent cutoff verification."
+        )
+
+        context = build_student_assistant_context(prediction)
+
+        self.assertEqual(context["features"]["vle_total_clicks"], 0)
+        self.assertEqual(
+            context["valid_evidence"]["ev-vle-homepage-01"]["direction"], "Chưa xác định"
+        )
+        self.assertTrue(any("SHAP" in item for item in context["limitations"]))
+        self.assertIn(prediction["temporal_provenance_limitation"], context["limitations"])
 
     def test_citation_validator_valid_ids(self) -> None:
         """Citation validator passes when all citations match valid evidence IDs."""
@@ -371,9 +451,10 @@ class TestAssistantAI04Guardrails(unittest.TestCase):
     """Kịch bản kiểm thử bắt buộc cho AI-04: Citation & Output Guardrails."""
 
     def setUp(self) -> None:
-        self.context = build_student_assistant_context(
+        prediction, self.snapshots = with_verified_provenance(
             {
                 "prediction_id": "pred-ai04-001",
+                "feature_snapshot_id": "snap-ai04-001",
                 "student_id": "2065691",
                 "module": "AAA",
                 "presentation": "2014J",
@@ -382,6 +463,12 @@ class TestAssistantAI04Guardrails(unittest.TestCase):
                 "risk_score": 0.852,
                 "threshold": 0.4004,
                 "model_version": "lightgbm-v1",
+                "shap": {
+                    "explained_class": "at_risk",
+                    "output_space": "raw",
+                    "base_value": 0.2,
+                    "contribution_scope": "all_features",
+                },
                 "risk_factors": [
                     {
                         "evidence_id": "ev-clicks-1",
@@ -391,13 +478,14 @@ class TestAssistantAI04Guardrails(unittest.TestCase):
                     },
                     {
                         "evidence_id": "ev-days-2",
-                        "feature": "vle_active_days_0_27",
+                        "feature": "vle_active_days",
                         "observed_value": 1,
                         "shap_value": 0.62,
                     },
                 ],
             }
         )
+        self.context = build_student_assistant_context(prediction)
 
     def test_rejects_nonexistent_citation_and_falls_back(self) -> None:
         def bad_provider(_sys: str, _usr: str) -> str:

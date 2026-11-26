@@ -173,6 +173,13 @@ Trả payload `RiskPrediction` (gồm `student_key`, `risk_score`, `threshold`,
 `risk_direction` là `increases_risk` / `decreases_risk`. Với feature `assess_*`,
 `temporal_leakage_warning` có thể khác `null`.
 
+Assistant và Advisor Brief chỉ dùng prediction có snapshot đã xác minh: đúng student/module/
+presentation, cutoff 27, feature schema hiện hành với đủ 33 feature khác null, evidence có
+`source_refs=[snapshot_id]` và `observed_value` khớp snapshot. Snapshot/evidence không hợp lệ
+thì Brief trả `422 insufficient_data`; Chat không gọi provider và trả `no_prediction` với
+citations rỗng. Kiểm tra này xác minh metadata snapshot, không chứng minh timestamp của từng
+bản ghi nguồn TMA/VLE; hiện backend không có timestamp/window cấp nguồn để xác minh độc lập.
+
 ---
 
 ## 6. Advisor brief và review

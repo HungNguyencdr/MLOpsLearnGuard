@@ -5,6 +5,8 @@ import unittest
 from math import nan
 from pathlib import Path
 
+from provenance_fixtures import with_verified_provenance
+
 from learnguard.api import create_app
 from learnguard.contracts import (
     CUTOFF_DAY,
@@ -54,6 +56,7 @@ class ApiTests(unittest.TestCase):
                 "contribution_scope": "all_features",
             },
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -62,6 +65,7 @@ class ApiTests(unittest.TestCase):
                 "run-1",
                 "run-key-1",
                 "request-1",
+                snapshots=snapshots,
             )
 
     def tearDown(self):

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from numbers import Real
 from typing import Any
 
-from .contracts import CUTOFF_DAY, FEATURES
+from .contracts import CUTOFF_DAY, FEATURE_SCHEMA_VERSION, FEATURES
 
 ASSISTANT_PROMPT_VERSION: str = "assistant-chat-v2"
 PROMPT_VERSION: str = ASSISTANT_PROMPT_VERSION
@@ -451,72 +451,6 @@ def build_student_assistant_context(
     ):
         raise ValueError("prediction_id is required")
 
-    if "features" not in prediction:
-        student_key = prediction.get("student_key")
-        if isinstance(student_key, dict):
-            student_id = (
-                prediction.get("student_id")
-                or prediction.get("id_student")
-                or student_key.get("id_student")
-            )
-            module = (
-                prediction.get("module")
-                or prediction.get("code_module")
-                or student_key.get("code_module")
-            )
-            presentation = (
-                prediction.get("presentation")
-                or prediction.get("code_presentation")
-                or student_key.get("code_presentation")
-            )
-        else:
-            student_id = prediction.get("student_id") or prediction.get("id_student")
-            module = prediction.get("module") or prediction.get("code_module")
-            presentation = prediction.get("presentation") or prediction.get("code_presentation")
-
-        risk_factors = prediction.get("risk_factors", [])
-        valid_evidence = {}
-        for item in risk_factors:
-            if not isinstance(item, dict) or not item.get("evidence_id"):
-                continue
-            shap_value = item.get("shap_value")
-            shap_valid = (
-                isinstance(shap_value, Real)
-                and not isinstance(shap_value, bool)
-                and math.isfinite(float(shap_value))
-            )
-            valid_evidence[item["evidence_id"]] = {
-                "feature": item.get("feature"),
-                "observed_value": item.get("observed_value"),
-                "shap_value": shap_value,
-                "student_id": item.get("student_id") or student_id,
-                "prediction_id": item.get("prediction_id") or prediction["prediction_id"],
-                "direction": (
-                    "Tăng rủi ro"
-                    if shap_valid and shap_value > 0
-                    else "Giảm rủi ro"
-                    if shap_valid and shap_value < 0
-                    else "Chưa xác định"
-                ),
-            }
-        return {
-            "prediction_id": prediction["prediction_id"],
-            "student_id": student_id,
-            "module": module,
-            "presentation": presentation,
-            "cutoff_day": prediction.get("cutoff_day", CUTOFF_DAY),
-            "risk_score": prediction.get("risk_score"),
-            "threshold": prediction.get("threshold", 0.4004),
-            "model_version": prediction.get("model_version", "lightgbm-v1"),
-            "prompt_version": ASSISTANT_PROMPT_VERSION,
-            "guidelines_version": GUIDELINES_VERSION,
-            "valid_evidence": valid_evidence,
-            "cohort_stats": cohort_stats or {},
-            "case_history": case_history or {},
-            "allowed_support_options": list(ALLOWED_SUPPORT_OPTIONS),
-            "limitations": prediction.get("limitations", [UNCERTAINTY_STATEMENT]),
-        }
-
     student_key = prediction.get("student_key")
     if isinstance(student_key, dict):
         key_student = student_key.get("id_student")
@@ -558,6 +492,21 @@ def build_student_assistant_context(
     snapshot_id = prediction.get("feature_snapshot_id")
     if not isinstance(snapshot_id, str) or not snapshot_id.strip():
         raise ValueError("verified feature_snapshot_id is required")
+
+    snapshot_key = prediction.get("snapshot_student_key")
+    expected_key = {
+        "id_student": student_id,
+        "code_module": module,
+        "code_presentation": presentation,
+    }
+    if not isinstance(snapshot_key, dict) or any(
+        str(snapshot_key.get(field)) != value for field, value in expected_key.items()
+    ):
+        raise ValueError("feature snapshot enrollment does not match the prediction")
+    if prediction.get("snapshot_cutoff_day") != CUTOFF_DAY:
+        raise ValueError(f"feature snapshot cutoff_day must be {CUTOFF_DAY}")
+    if prediction.get("snapshot_schema_version") != FEATURE_SCHEMA_VERSION:
+        raise ValueError("feature snapshot schema version is missing or unsupported")
 
     features = prediction.get("features")
     if not isinstance(features, dict) or set(features) != set(FEATURES):
@@ -623,6 +572,13 @@ def build_student_assistant_context(
     limitations = list(limitations)
     if not shap_valid:
         limitations.append("Metadata SHAP không đủ điều kiện; không diễn giải chiều đóng góp.")
+    temporal_limitation = prediction.get("temporal_provenance_limitation")
+    if (
+        isinstance(temporal_limitation, str)
+        and temporal_limitation.strip()
+        and temporal_limitation not in limitations
+    ):
+        limitations.append(temporal_limitation)
 
     return {
         "prediction_id": prediction["prediction_id"],
@@ -636,6 +592,8 @@ def build_student_assistant_context(
         "prompt_version": ASSISTANT_PROMPT_VERSION,
         "guidelines_version": GUIDELINES_VERSION,
         "feature_snapshot_id": snapshot_id,
+        "snapshot_student_key": dict(snapshot_key),
+        "snapshot_schema_version": FEATURE_SCHEMA_VERSION,
         "features": dict(features),
         "valid_evidence": valid_evidence,
         "shap_metadata_valid": shap_valid,

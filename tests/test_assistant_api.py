@@ -12,6 +12,8 @@ from unittest.mock import Mock, patch
 # Ensure worktree's src is used even if an editable install exists in site-packages
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from provenance_fixtures import with_verified_provenance
+
 from learnguard.api import create_app
 from learnguard.contracts import (
     CUTOFF_DAY,
@@ -67,6 +69,7 @@ class AssistantApiTests(unittest.TestCase):
             ],
             limitations=["Day 27 only"],
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -78,6 +81,7 @@ class AssistantApiTests(unittest.TestCase):
                 "run-assistant-1",
                 "idemp-key-1",
                 "req-seed-1",
+                snapshots=snapshots,
             )
 
     def tearDown(self):
@@ -731,6 +735,7 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
                 feature_snapshot_id="snap-identity-insufficient",
             )
         )
+        predictions, snapshots = with_verified_provenance(predictions)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -742,6 +747,7 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
                 "run-identity-1",
                 "idempotency-identity-1",
                 "request-identity-1",
+                snapshots=snapshots,
             )
 
     def tearDown(self):
@@ -860,6 +866,82 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
         responder.assert_not_called()
         self.assertEqual(message["content"], self._no_prediction_message("888888"))
 
+    def test_invalid_snapshot_is_rejected_before_provider_brief_or_audit(self):
+        with connect(self.db_path) as db:
+            row = db.execute(
+                "SELECT features_json FROM feature_snapshots WHERE snapshot_id='snap-identity-0'"
+            ).fetchone()
+            features = json.loads(row[0])
+            features.pop("vle_click_homepage")
+            db.execute(
+                "UPDATE feature_snapshots SET features_json=? WHERE snapshot_id='snap-identity-0'",
+                (json.dumps(features),),
+            )
+
+        brief_provider = Mock()
+        chat_provider = Mock(return_value="should never be called")
+        thread_id = self._create_thread("777001", "AAA", "2014J")
+        with (
+            patch("learnguard.api.configured_provider", return_value=brief_provider),
+            patch("learnguard.api.configured_assistant_provider", return_value=chat_provider),
+        ):
+            brief_response = self.client.post(
+                "/api/v1/risk-predictions/pred-identity-0/advisor-briefs",
+                headers=self.headers,
+            )
+            message = self._ask(thread_id)
+
+        self.assertEqual(brief_response.status_code, 422)
+        brief_provider.assert_not_called()
+        chat_provider.assert_not_called()
+        self.assertEqual(message["validation_status"], "no_prediction")
+        with connect(self.db_path) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM advisor_briefs WHERE prediction_id='pred-identity-0'"
+                ).fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM audit_events "
+                    "WHERE entity_type='advisor_brief' AND action='brief.created'"
+                ).fetchone()[0],
+                0,
+            )
+
+    def test_requested_prediction_id_mismatch_never_uses_another_prediction(self):
+        with connect(self.db_path) as db:
+            row = db.execute(
+                "SELECT payload_json FROM risk_predictions WHERE prediction_id='pred-identity-0'"
+            ).fetchone()
+            payload = json.loads(row[0])
+            payload["prediction_id"] = "pred-someone-else"
+            db.execute(
+                "UPDATE risk_predictions SET payload_json=? WHERE prediction_id='pred-identity-0'",
+                (json.dumps(payload),),
+            )
+
+        provider = Mock()
+        with patch("learnguard.api.configured_provider", return_value=provider):
+            response = self.client.post(
+                "/api/v1/risk-predictions/pred-identity-0/advisor-briefs",
+                headers=self.headers,
+            )
+
+        self.assertEqual(response.status_code, 422)
+        provider.assert_not_called()
+        self.assertEqual(
+            self._scalar(
+                "SELECT COUNT(*) FROM advisor_briefs WHERE prediction_id='pred-identity-0'"
+            ),
+            0,
+        )
+
+    def _scalar(self, sql):
+        with connect(self.db_path) as db:
+            return db.execute(sql).fetchone()[0]
+
     def test_stored_prediction_identity_is_not_rewritten(self):
         self._ask(self._create_thread("888889", "AAA", "2014J"))
         self._ask(self._create_thread("777001", "AAA", "2014J"))
@@ -947,6 +1029,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
             risk_factors=[RiskFactor("vle_total_clicks", 5, 0.2, "ev-mt-1")],
             limitations=["Day 27 only"],
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -958,6 +1041,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
                 "run-mt-1",
                 "idem-mt-1",
                 "req-mt-1",
+                snapshots=snapshots,
             )
 
         self.prompts: list[tuple[str, str]] = []

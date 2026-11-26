@@ -25,6 +25,7 @@ from .advisor import (
 from .contracts import (
     CUTOFF_DAY,
     FEATURE_SCHEMA_VERSION,
+    FEATURES,
     AdvisorReview,
     CaseDecision,
 )
@@ -877,9 +878,6 @@ def create_app(config: dict | None = None) -> Flask:
             (str(student_id),),
         ).fetchall()
 
-        strict_snapshot = app.config.get("ENVIRONMENT") == "production" and not app.config.get(
-            "TESTING"
-        )
         matches = []
         for row in rows:
             try:
@@ -924,30 +922,30 @@ def create_app(config: dict | None = None) -> Flask:
                     "snapshot_features_json",
                 )
             )
-            has_populated_snapshot = False
-            snapshot_key = None
-            features = None
-            if has_snapshot_row:
-                try:
-                    snapshot_key = json.loads(row["snapshot_student_key_json"])
-                    features = json.loads(row["snapshot_features_json"])
-                except (json.JSONDecodeError, TypeError):
-                    continue
-                if not isinstance(snapshot_key, dict) or not isinstance(features, dict):
-                    continue
-                if any(
-                    str(snapshot_key.get(field)) != value for field, value in expected_key.items()
-                ):
-                    continue
-                if row["snapshot_cutoff_day"] != CUTOFF_DAY:
-                    continue
-                if row["snapshot_schema_version"] != FEATURE_SCHEMA_VERSION:
-                    continue
-                # insert_predictions() writes "{}" into feature_snapshots when no
-                # snapshot map is provided by legacy test fixtures.
-                has_populated_snapshot = bool(features)
-
-            if not has_populated_snapshot and strict_snapshot:
+            # Provenance is required in every environment: no test-only bypass.
+            if not has_snapshot_row:
+                continue
+            try:
+                snapshot_key = json.loads(row["snapshot_student_key_json"])
+                features = json.loads(row["snapshot_features_json"])
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(snapshot_key, dict) or not isinstance(features, dict):
+                continue
+            if set(features) != set(FEATURES) or any(value is None for value in features.values()):
+                continue
+            if any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float, str))
+                or (isinstance(value, (int, float)) and not math.isfinite(value))
+                for value in features.values()
+            ):
+                continue
+            if any(str(snapshot_key.get(field)) != value for field, value in expected_key.items()):
+                continue
+            if row["snapshot_cutoff_day"] != CUTOFF_DAY:
+                continue
+            if row["snapshot_schema_version"] != FEATURE_SCHEMA_VERSION:
                 continue
 
             # Compare persisted evidence with the prediction payload.
@@ -966,46 +964,46 @@ def create_app(config: dict | None = None) -> Flask:
                 "SELECT evidence_id, payload_json FROM risk_factors WHERE prediction_id = ?",
                 (db_prediction_id,),
             ).fetchall()
-            if db_evidence_rows:
-                verified = {}
-                evidence_valid = True
-                for evidence_row in db_evidence_rows:
-                    try:
-                        factor = json.loads(evidence_row["payload_json"])
-                    except (json.JSONDecodeError, TypeError):
-                        evidence_valid = False
-                        break
-                    evidence_id = evidence_row["evidence_id"]
-                    refs = factor.get("source_refs") if isinstance(factor, dict) else None
-                    bad_refs = (strict_snapshot and refs != [row["db_snapshot_id"]]) or (
-                        has_populated_snapshot and bool(refs) and refs != [row["db_snapshot_id"]]
-                    )
-                    if (
-                        not isinstance(factor, dict)
-                        or factor.get("evidence_id") != evidence_id
-                        or embedded_by_id.get(evidence_id) != factor
-                        or bad_refs
-                    ):
-                        evidence_valid = False
-                        break
-                    verified[evidence_id] = factor
+            verified = {}
+            evidence_valid = True
+            for evidence_row in db_evidence_rows:
+                try:
+                    factor = json.loads(evidence_row["payload_json"])
+                except (json.JSONDecodeError, TypeError):
+                    evidence_valid = False
+                    break
+                evidence_id = evidence_row["evidence_id"]
+                refs = factor.get("source_refs") if isinstance(factor, dict) else None
+                if (
+                    not isinstance(factor, dict)
+                    or factor.get("evidence_id") != evidence_id
+                    or embedded_by_id.get(evidence_id) != factor
+                    or refs != [row["db_snapshot_id"]]
+                ):
+                    evidence_valid = False
+                    break
+                verified[evidence_id] = factor
 
-                if not evidence_valid or set(verified) != set(embedded_by_id):
-                    continue
-            else:
-                verified = embedded_by_id
+            if not evidence_valid or set(verified) != set(embedded_by_id):
+                continue
 
-            if has_populated_snapshot and features is not None:
-                # Evidence values must be the values stored in this exact snapshot.
-                evidence_valid = True
-                for factor in verified.values():
-                    feature = factor.get("feature")
-                    if feature not in features or features[feature] != factor.get("observed_value"):
-                        evidence_valid = False
-                        break
-                if not evidence_valid:
-                    continue
-                payload["features"] = features
+            # Evidence values must be the values stored in this exact snapshot.
+            evidence_valid = True
+            for factor in verified.values():
+                feature = factor.get("feature")
+                if feature not in features or features[feature] != factor.get("observed_value"):
+                    evidence_valid = False
+                    break
+            if not evidence_valid:
+                continue
+            payload["features"] = features
+            payload["snapshot_student_key"] = snapshot_key
+            payload["snapshot_cutoff_day"] = row["snapshot_cutoff_day"]
+            payload["snapshot_schema_version"] = row["snapshot_schema_version"]
+            payload["temporal_provenance_limitation"] = (
+                "Snapshot được gắn cutoff ngày 27; backend hiện không có timestamp/window "
+                "của từng bản ghi nguồn TMA/VLE để xác minh độc lập dữ liệu thô."
+            )
 
             payload["risk_factors"] = list(verified.values())
             payload["feature_snapshot_id"] = row["db_snapshot_id"]
