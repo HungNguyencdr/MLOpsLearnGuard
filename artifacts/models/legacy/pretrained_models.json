@@ -60,7 +60,7 @@
     "vle_click_subpage",
     "vle_click_url",
     "assess_submitted_count",
-    "assess_avg_score",
+    "assess_cma_avg_score",
     "assess_avg_days_late"
   ],
   "models": {

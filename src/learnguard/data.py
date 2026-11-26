@@ -295,14 +295,12 @@ def build_snapshots(
     )
     submitted = submitted[submitted.date_submitted.between(0, CUTOFF_DAY)].copy()
     submitted["days_late"] = submitted.date_submitted - submitted.date
-    # Notebook only averages computer-marked (CMA) scores; hand-marked (TMA) scores
-    # stay out of the feature vector so the snapshot matches the trained pipelines.
-    submitted["cma_score"] = submitted.score.where(submitted.assessment_type == "CMA")
+    submitted["safe_score_cma"] = submitted["score"].where(submitted["assessment_type"] == "CMA")
     assessment_features = (
         submitted.groupby(KEY)
         .agg(
             assess_submitted_count=("id_assessment", "count"),
-            assess_cma_avg_score=("cma_score", "mean"),
+            assess_cma_avg_score=("safe_score_cma", "mean"),
             assess_avg_days_late=("days_late", "mean"),
         )
         .reset_index()
