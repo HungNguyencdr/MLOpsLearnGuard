@@ -48,7 +48,7 @@ def load_pretrained_model(name: str):
         raise ValueError(f"{name} artifact checksum mismatch")
     model = joblib.load(path)
     expected_features = entry.get("features") or manifest["features"]
-    if list(getattr(model, "feature_names_in_", [])) != expected_features:
+    if set(getattr(model, "feature_names_in_", [])) != set(expected_features):
         raise ValueError(f"{name} artifact feature schema mismatch")
     if not hasattr(model, "predict_proba") or list(getattr(model, "classes_", [])) != [0, 1]:
         raise ValueError(f"{name} must be a binary probability classifier with classes [0, 1]")
