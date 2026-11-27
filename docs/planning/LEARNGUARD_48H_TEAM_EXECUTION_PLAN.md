@@ -11,7 +11,7 @@ Tạo bản demo khởi chạy lại được, đi từ Dashboard → hồ sơ �
 
 | Thành phần | Bằng chứng | Giới hạn cần xác minh |
 |---|---|---|
-| Data/ML | src/learnguard/data.py tạo cohort và 33 feature; pretrained.py kiểm checksum/schema; ml.py chạy .pkl và SHAP; CLI có prepare/batch-predict. | Thời điểm điểm được công bố, SHAP output space/class/base value, nguồn chi tiết của evidence, chất lượng trên cohort mới. |
+| Data/ML | src/learnguard/data.py tạo cohort và 33 feature; ml_service.py kiểm schema và chấm `model_pipeline.joblib` kèm SHAP; CLI có prepare/batch-predict. | Thời điểm điểm được công bố, SHAP output space/class/base value, nguồn chi tiết của evidence, chất lượng trên cohort mới. |
 | Backend | Flask, SQLite, token advisor/admin, prediction/evidence/brief/review/case/intervention/follow-up/audit/health API trong src/learnguard/api.py. | Phân quyền theo từng sinh viên, staging, review trên DB thật và incident runtime. |
 | AI | src/learnguard/advisor.py có context, validator, provider adapter và fallback. LLM mặc định tắt. | Chưa có bằng chứng brief live được đánh giá; chưa có chat API. |
 | Frontend | Next.js ở src/web có Dashboard, Students, Profile, Evidence Drawer, Brief/Review và Case Workflow. AI Chat là placeholder disabled. | Drawer dùng risk_factors từ prediction, chưa tải raw source qua Evidence API. |

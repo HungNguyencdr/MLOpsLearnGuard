@@ -1,7 +1,7 @@
 # Rà soát nhập OULAD → PostgreSQL và truy vết dự báo
 
 Ngày rà soát: 2026-11-05. Phạm vi thời điểm đó: `src/learnguard/data.py`, `postgres_data.py`,
-`ml.py`, `pretrained.py`, `cli.py`, migration PostgreSQL và tài liệu data/model. Đường ML hiện tại nằm ở `ml_service.py`; `ml.py` đã được gỡ sau khi xác nhận không còn người gọi.
+`ml.py`, `pretrained.py`, `cli.py`, migration PostgreSQL và tài liệu data/model. Đường ML hiện tại nằm ở `ml_service.py`; `ml.py` và `pretrained.py` (cùng `tests/test_pretrained.py`) đã được gỡ sau khi xác nhận không còn người gọi, nên các `.pkl` trong `artifacts/models/legacy/` chỉ còn là hồ sơ lưu trữ.
 Phase này **không đổi feature, model, threshold hay target**. Các quyết định cần
 chủ sản phẩm/model owner chốt được ghi ở [cuối tài liệu](#câu-hỏi-cho-người-phụ-trách-sản-phẩm).
 
