@@ -9,7 +9,6 @@ from unittest.mock import patch
 import pandas as pd
 from jsonschema import ValidationError
 
-from learnguard import ml_service
 from learnguard.api import create_app
 from learnguard.cli import main as cli_main
 from learnguard.contracts import (
