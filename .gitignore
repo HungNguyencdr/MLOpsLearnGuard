@@ -21,3 +21,4 @@ dist/
 !artifacts/models/.gitkeep
 docs/frontend/
 /.freebuff
+.venv312/

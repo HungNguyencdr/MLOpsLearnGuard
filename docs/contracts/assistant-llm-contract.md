@@ -27,6 +27,53 @@ Backend **không** sửa `SYSTEM_PROMPT`, `UNSAFE_TERMS`, `EVIDENCE_TAG_PATTERN`
 
 ## 2. `execute_assistant_turn` — signature hiện tại
 
+### 2.1 Prompt version và provider adapter
+
+- AI Chat dùng `CHAT_PROMPT_VERSION` (giá trị hiện tại `assistant-chat-v2`); tên cũ
+  `ASSISTANT_PROMPT_VERSION` vẫn được giữ làm alias tương thích.
+- Advisor Brief dùng `ADVISOR_BRIEF_PROMPT_VERSION` (giá trị `advisor-v1`); `PROMPT_VERSION`
+  tiếp tục là alias được ghi vào `AdvisorBrief.prompt_version` và `brief.created` audit.
+- Chat JSON response giữ schema hiện tại. SSE metadata không còn trả trường `model` để tránh
+  lộ cấu hình provider; event audit `assistant_response` ghi `prompt_version=CHAT_PROMPT_VERSION`
+  trong cột audit hiện hữu, không thêm cột database.
+- Timeout provider là 30 giây cho từng request. HTTP error/timeout/response rỗng được truyền
+  về orchestration để chạy fallback; không retry tự động.
+
+### 2.2 Citation, claim validation và streaming
+
+- Mỗi nhận định thực tế về sinh viên phải gắn `[evidence:<id>]` ngay sau mệnh đề được hỗ trợ.
+  Backend xác minh evidence thuộc đúng student/enrollment, prediction và feature snapshot; kiểm
+  `source_refs`, feature, observed value, ngữ cảnh topic, số liệu và cutoff trước khi trả
+  `validation_status=passed`.
+- Risk score được đối chiếu trực tiếp với prediction metadata. Các claim dạng khuyến nghị chỉ
+  được duyệt nếu nằm trong những hình thức hỗ trợ an toàn đã được contract cho phép. Claim
+  không citation nhưng không phải dữ kiện cụ thể về sinh viên (ví dụ hướng dẫn hội thoại chung)
+  vẫn có thể qua; backend không tự gắn citation để chữa thiếu nguồn.
+- Claim nội bộ có cấu trúc gồm text, evidence refs, feature liên quan, numeric values và
+  verification status. Đây là representation nội bộ; không đổi JSON/SSE response hiện tại.
+- Streaming Chat buffer toàn bộ output, validate, ghi message/audit rồi mới phát event `token`.
+  Nếu validator/provider lỗi hoặc output không hợp lệ, nội dung sinh không được gửi; dùng phản
+  hồi rule fallback với trạng thái lỗi/validation tương ứng. `metadata` không tiết lộ model
+  metadata. Client có thể thấy độ trễ đến khi generation hoàn tất; payload `token` không đổi,
+  còn việc loại field `model` khỏi `metadata` và thời điểm phát token được mô tả trong API contract.
+- Validator kiểm tra scope và một tập claim/ngữ nghĩa/số liệu bằng quy tắc backend; hệ thống không
+  thể chứng minh đầy đủ mọi suy luận tự nhiên bằng máy. Nội dung không được phân loại/mechanically
+  verified cần tiếp tục ở dạng limitation hoặc được đưa về fallback. Raw TMA/VLE temporal
+  provenance vẫn thiếu timestamp/window theo Phase 1.
+
+Adapter endpoint/authentication:
+
+| Provider | Non-stream endpoint | Streaming endpoint | Authentication |
+|---|---|---|---|
+| OpenAI chat | `https://api.openai.com/v1/chat/completions` | Cùng endpoint, `stream=true` | `Authorization: Bearer …` |
+| OpenAI Advisor Brief | `https://api.openai.com/v1/responses` | Không dùng cho Brief | `Authorization: Bearer …` |
+| Gemini | `.../v1beta/models/{model}:generateContent` | `.../{model}:streamGenerateContent?alt=sse` | `x-goog-api-key`; không đặt key trong URL |
+| Claude | `https://api.anthropic.com/v1/messages` | Cùng endpoint, `stream=true` | `x-api-key` và `anthropic-version` |
+| OpenAI-compatible | `{base_url}/chat/completions` | Cùng endpoint, `stream=true` | `Authorization: Bearer …` (hoặc cấu hình provider local) |
+
+Các adapter dùng JSON request body, timeout hữu hạn và kiểm tra response text trước khi trả.
+SSE generator đóng response khi hoàn thành, khi lỗi HTTP hoặc khi consumer đóng generator.
+
 ```python
 def execute_assistant_turn(
     context: dict[str, Any],
@@ -109,23 +156,32 @@ def build_student_assistant_context(
 ) -> dict[str, Any]:
 ```
 
-`prediction` là payload `RiskPrediction` backend đọc từ DB. Hàm raise `ValueError` nếu
-`status != "READY"` hoặc `risk_score is None` — backend không gọi LLM khi đó.
+`prediction` là payload `RiskPrediction` đã được API xác minh cùng snapshot. Context Builder
+không còn chấp nhận legacy payload chỉ có risk factors. Hàm từ chối nếu thiếu prediction ID,
+student/enrollment identity, snapshot ID, snapshot student key, cutoff/schema metadata, đủ đúng
+33 feature hoặc evidence không trỏ chính xác snapshot/feature/observed value đã xác minh.
+Prediction `READY` phải có risk score và threshold hữu hạn. Các giá trị feature `0` hợp lệ;
+`null`/missing bị từ chối.
 
 Đầu ra:
 
 | Khóa | Nội dung |
 |---|---|
 | `student_id`, `module`, `presentation` | Lấy từ `student_key` (dict hoặc object) hoặc các khóa phẳng |
-| `cutoff_day` | Mặc định `27` |
-| `risk_score`, `threshold` | `threshold` mặc định `0.4004` nếu thiếu |
-| `model_version` | Mặc định `lightgbm-v1` nếu thiếu |
-| `valid_evidence` | `{evidence_id: {feature, observed_value, shap_value, direction}}`, `direction` = `Tăng rủi ro`/`Giảm rủi ro` theo dấu SHAP |
+| `cutoff_day` | Phải bằng `27` trên prediction và verified snapshot |
+| `risk_score`, `threshold` | Giá trị hữu hạn từ prediction; thiếu/không hợp lệ thì từ chối context |
+| `model_version` | Lấy từ prediction |
+| `feature_snapshot_id`, `features` | Snapshot đã kiểm tra đúng enrollment/schema, đủ 33 feature không null |
+| `valid_evidence` | `{evidence_id: {feature, observed_value, shap_value, direction}}`; direction chỉ suy ra khi SHAP metadata hợp lệ (`explained_class=at_risk`, `output_space=raw`, `base_value` hữu hạn và contribution scope hợp lệ) |
 | `cohort_stats`, `case_history` | Do caller truyền; backend hiện truyền `{}` |
 | `allowed_support_options` | `ALLOWED_SUPPORT_OPTIONS` của Prompt Engine |
 | `limitations` | Từ prediction, mặc định `UNCERTAINTY_STATEMENT` |
 
-Backend chỉ truyền `prediction`; `cohort_stats`/`case_history` chưa được dùng trong luồng hiện tại.
+Backend chỉ truyền prediction đã xác minh; `cohort_stats`/`case_history` chưa được dùng trong
+luồng hiện tại. Khi thiếu SHAP metadata hợp lệ, evidence vẫn có thể được giữ nhưng hướng là
+`Chưa xác định` và context thêm limitation thay vì suy hướng từ dấu SHAP. Backend hiện kiểm tra
+snapshot cutoff/schema, nhưng không lưu timestamp/window cho từng bản ghi nguồn TMA/VLE; context
+đưa limitation này ra prompt và không tuyên bố đã xác minh thời điểm dữ liệu thô.
 
 ## 5. Prediction identity requirements
 
@@ -137,7 +193,10 @@ Backend chọn prediction bằng `_student_prediction()` trước khi gọi bấ
    `code_presentation` phải khớp.
 4. Nhiều bản ghi khớp → chọn run mới nhất (`prediction_runs.created_at`, tie-break
    `prediction_id`).
-5. Không khớp đủ → trả `None`; backend **không** gọi LLM và trả template
+5. Snapshot phải có đúng allowlist 33 feature, không có null, giá trị scalar hợp lệ; evidence
+   phải tồn tại trong cả DB và prediction payload, có `source_refs=[snapshot_id]`, feature và
+   observed value khớp snapshot.
+6. Không khớp đủ → trả `None`; backend **không** gọi LLM và trả template
    `no_prediction`, `citations=[]`. Không bao giờ dùng prediction của sinh viên khác.
 
 ## 6. Citation format

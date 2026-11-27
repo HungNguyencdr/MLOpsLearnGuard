@@ -4,13 +4,17 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
 # Ensure worktree's src is used even if an editable install exists in site-packages
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from provenance_fixtures import with_verified_provenance
 
 from learnguard.api import create_app
 from learnguard.contracts import (
@@ -63,10 +67,11 @@ class AssistantApiTests(unittest.TestCase):
             predicted_label=1,
             risk_factors=[
                 RiskFactor("vle_click_homepage", 4.0, 0.312, "ev-vle-homepage-01"),
-                RiskFactor("assess_avg_score", 42.5, 0.285, "ev-assess-avg-02"),
+                RiskFactor("assess_cma_avg_score", 42.5, 0.285, "ev-assess-avg-02"),
             ],
             limitations=["Day 27 only"],
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -78,6 +83,7 @@ class AssistantApiTests(unittest.TestCase):
                 "run-assistant-1",
                 "idemp-key-1",
                 "req-seed-1",
+                snapshots=snapshots,
             )
 
     def tearDown(self):
@@ -180,7 +186,7 @@ class AssistantApiTests(unittest.TestCase):
         """A chat request with a prediction calls Gemini and persists its validated result."""
         answer = (
             "Tương tác trang chủ ghi nhận 4 lượt "
-            "[evidence:ev-vle-homepage-01]. Cố vấn có thể trao đổi để xác minh thêm."
+            "[evidence:ev-vle-homepage-01]. Từ tuần 5 trở đi, cố vấn có thể liên hệ trao đổi để xác minh thêm."
         )
         response = Mock()
         response.json.return_value = {"candidates": [{"content": {"parts": [{"text": answer}]}}]}
@@ -206,9 +212,7 @@ class AssistantApiTests(unittest.TestCase):
 
         self.assertEqual(result.status_code, 200)
         message = result.get_json()
-        expected_content = (
-            "Tương tác trang chủ ghi nhận 4 lượt. Cố vấn có thể trao đổi để xác minh thêm."
-        )
+        expected_content = "Tương tác trang chủ ghi nhận 4 lượt. Từ tuần 5 trở đi, cố vấn có thể liên hệ trao đổi để xác minh thêm."
         self.assertEqual(message["content"], expected_content)
         self.assertEqual(message["generation_method"], "llm")
         self.assertEqual(message["provider_model"], "unit-test-gemini")
@@ -267,6 +271,7 @@ class AssistantApiTests(unittest.TestCase):
 
         self.assertIn("metadata", events)
         self.assertIn("message_id", events["metadata"])
+        self.assertNotIn("model", events["metadata"])
         self.assertIn("citations", events)
         self.assertIsInstance(events["citations"]["citations"], list)
         self.assertIn("done", events)
@@ -356,12 +361,17 @@ class AssistantApiTests(unittest.TestCase):
         )
 
         with connect(self.db_path) as db:
-            rows = db.execute("SELECT action, entity_type FROM audit_events").fetchall()
+            rows = db.execute(
+                "SELECT action, entity_type, prompt_version FROM audit_events"
+            ).fetchall()
             actions = [r["action"] for r in rows]
             self.assertIn("assistant_thread.created", actions)
             self.assertIn("assistant_query", actions)
             self.assertIn("assistant_response", actions)
             self.assertIn("assistant_feedback", actions)
+            response_events = [r for r in rows if r["action"] == "assistant_response"]
+            self.assertEqual(len(response_events), 1)
+            self.assertEqual(response_events[0]["prompt_version"], "assistant-chat-v2")
 
     def test_db_dao_crud_and_cascade(self):
         """Verify direct db.py DAO functions and cascade deletion."""
@@ -511,6 +521,18 @@ class AssistantThreadAuthorizationTests(unittest.TestCase):
         self.assertEqual(body["count"], 2)
         self.assertEqual(body["items"][0]["sender_role"], "user")
         self.assertEqual(body["items"][1]["message_id"], message["message_id"])
+
+    def test_chat_without_selected_student_never_calls_provider(self):
+        thread_id = self._create_thread()
+        provider = Mock(return_value="Sinh viên có dữ liệu rủi ro.")
+        with patch("learnguard.api.configured_assistant_provider", return_value=provider):
+            response = self._post_message(thread_id)
+
+        self.assertEqual(response.status_code, 200)
+        provider.assert_not_called()
+        message = response.get_json()
+        self.assertEqual(message["generation_method"], "rule_template")
+        self.assertNotEqual(message["validation_status"], "passed")
 
     def test_non_owner_get_is_forbidden(self):
         thread_id, _ = self._owner_with_message()
@@ -667,7 +689,7 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
     IDENTITIES = (
         ("777001", "AAA", "2014J", 0.93, "ev-aaa-2014j", "vle_total_clicks", "93.0%"),
         ("777001", "BBB", "2014J", 0.41, "ev-bbb-2014j", "vle_click_homepage", "41.0%"),
-        ("777001", "AAA", "2013J", 0.62, "ev-aaa-2013j", "assess_avg_score", "62.0%"),
+        ("777001", "AAA", "2013J", 0.62, "ev-aaa-2013j", "assess_cma_avg_score", "62.0%"),
         ("777002", "AAA", "2014J", 0.99, "ev-student-b", "vle_active_days", "99.0%"),
     )
 
@@ -731,6 +753,7 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
                 feature_snapshot_id="snap-identity-insufficient",
             )
         )
+        predictions, snapshots = with_verified_provenance(predictions)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -742,6 +765,7 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
                 "run-identity-1",
                 "idempotency-identity-1",
                 "request-identity-1",
+                snapshots=snapshots,
             )
 
     def tearDown(self):
@@ -860,6 +884,82 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
         responder.assert_not_called()
         self.assertEqual(message["content"], self._no_prediction_message("888888"))
 
+    def test_invalid_snapshot_is_rejected_before_provider_brief_or_audit(self):
+        with connect(self.db_path) as db:
+            row = db.execute(
+                "SELECT features_json FROM feature_snapshots WHERE snapshot_id='snap-identity-0'"
+            ).fetchone()
+            features = json.loads(row[0])
+            features.pop("vle_click_homepage")
+            db.execute(
+                "UPDATE feature_snapshots SET features_json=? WHERE snapshot_id='snap-identity-0'",
+                (json.dumps(features),),
+            )
+
+        brief_provider = Mock()
+        chat_provider = Mock(return_value="should never be called")
+        thread_id = self._create_thread("777001", "AAA", "2014J")
+        with (
+            patch("learnguard.api.configured_provider", return_value=brief_provider),
+            patch("learnguard.api.configured_assistant_provider", return_value=chat_provider),
+        ):
+            brief_response = self.client.post(
+                "/api/v1/risk-predictions/pred-identity-0/advisor-briefs",
+                headers=self.headers,
+            )
+            message = self._ask(thread_id)
+
+        self.assertEqual(brief_response.status_code, 422)
+        brief_provider.assert_not_called()
+        chat_provider.assert_not_called()
+        self.assertEqual(message["validation_status"], "no_prediction")
+        with connect(self.db_path) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM advisor_briefs WHERE prediction_id='pred-identity-0'"
+                ).fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM audit_events "
+                    "WHERE entity_type='advisor_brief' AND action='brief.created'"
+                ).fetchone()[0],
+                0,
+            )
+
+    def test_requested_prediction_id_mismatch_never_uses_another_prediction(self):
+        with connect(self.db_path) as db:
+            row = db.execute(
+                "SELECT payload_json FROM risk_predictions WHERE prediction_id='pred-identity-0'"
+            ).fetchone()
+            payload = json.loads(row[0])
+            payload["prediction_id"] = "pred-someone-else"
+            db.execute(
+                "UPDATE risk_predictions SET payload_json=? WHERE prediction_id='pred-identity-0'",
+                (json.dumps(payload),),
+            )
+
+        provider = Mock()
+        with patch("learnguard.api.configured_provider", return_value=provider):
+            response = self.client.post(
+                "/api/v1/risk-predictions/pred-identity-0/advisor-briefs",
+                headers=self.headers,
+            )
+
+        self.assertEqual(response.status_code, 422)
+        provider.assert_not_called()
+        self.assertEqual(
+            self._scalar(
+                "SELECT COUNT(*) FROM advisor_briefs WHERE prediction_id='pred-identity-0'"
+            ),
+            0,
+        )
+
+    def _scalar(self, sql):
+        with connect(self.db_path) as db:
+            return db.execute(sql).fetchone()[0]
+
     def test_stored_prediction_identity_is_not_rewritten(self):
         self._ask(self._create_thread("888889", "AAA", "2014J"))
         self._ask(self._create_thread("777001", "AAA", "2014J"))
@@ -947,6 +1047,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
             risk_factors=[RiskFactor("vle_total_clicks", 5, 0.2, "ev-mt-1")],
             limitations=["Day 27 only"],
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -958,6 +1059,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
                 "run-mt-1",
                 "idem-mt-1",
                 "req-mt-1",
+                snapshots=snapshots,
             )
 
         self.prompts: list[tuple[str, str]] = []
@@ -1039,7 +1141,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
 
         prompt = self._last_prompt()
         self.assertIn("Câu hỏi một", prompt)
-        self.assertNotIn("LỊCH SỬ HỘI THOẠI", prompt)
+        self.assertNotIn("DỮ LIỆU LỊCH SỬ KHÔNG ĐÁNG TIN", prompt)
 
     def test_second_turn_includes_first_turn_once(self):
         thread_id = self._create_thread()
@@ -1051,7 +1153,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
         self.assertIn("Cố vấn: Câu hỏi một", prompt)
         self.assertIn("Trợ lý: Trả lời số 1", prompt)
         self.assertEqual(prompt.count("Câu hỏi hai"), 1)
-        self.assertEqual(prompt.count("LỊCH SỬ HỘI THOẠI"), 1)
+        self.assertEqual(prompt.count("DỮ LIỆU LỊCH SỬ KHÔNG ĐÁNG TIN"), 1)
 
     def test_history_is_capped_at_six_messages(self):
         thread_id = self._create_thread()
@@ -1082,7 +1184,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
         prompt = self._last_prompt()
         self.assertIn("Câu hỏi phiên B", prompt)
         self.assertNotIn("Nội dung chỉ thuộc phiên A", prompt)
-        self.assertNotIn("LỊCH SỬ HỘI THOẠI", prompt)
+        self.assertNotIn("DỮ LIỆU LỊCH SỬ KHÔNG ĐÁNG TIN", prompt)
 
     def test_messages_endpoint_contract_ordering_and_count(self):
         thread_id = self._create_thread()
@@ -1105,7 +1207,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
                 continue
             self.assertEqual(item["generation_method"], "llm")
             self.assertEqual(item["validation_status"], "passed")
-            self.assertEqual(item["citations"], ["ev-mt-1"])
+            self.assertEqual(item["citations"], [])
 
     def test_turn_persistence_keeps_both_sides_in_order(self):
         thread_id = self._create_thread()
@@ -1119,6 +1221,128 @@ class AssistantMultiTurnTests(unittest.TestCase):
         self.assertEqual(items[1]["content"], "Trả lời số 1")
         self.assertEqual(items[2]["content"], "Câu hỏi hai")
         self.assertEqual(items[3]["content"], "Trả lời số 2")
+
+    def test_student_scope_cannot_change_inside_a_thread(self):
+        thread_id = self._create_thread()
+        before = self._messages(thread_id)["count"]
+        response = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            headers=self.headers,
+            json={"content": "Xem giúp sinh viên 999999"},
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["error"], "student_scope_mismatch")
+        self.assertEqual(self._messages(thread_id)["count"], before)
+
+    def test_historical_fake_citation_does_not_become_valid_for_current_turn(self):
+        thread_id = self._create_thread()
+        with connect(self.db_path) as db:
+            insert_assistant_message(
+                db,
+                thread_id=thread_id,
+                sender_role="assistant",
+                content="Câu trả lời cũ [evidence:ev-fake-old]",
+                generation_method="llm",
+                validation_status="passed",
+            )
+        provider = Mock(return_value="Dữ kiện cũ [evidence:ev-fake-old]")
+        provider.model = "test-llm"
+        with patch("learnguard.api.configured_assistant_provider", return_value=provider):
+            response = self.client.post(
+                f"/api/v1/assistant/threads/{thread_id}/messages",
+                headers=self.headers,
+                json={"content": "Hãy nhắc lại bằng chứng cũ"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("ev-fake-old", response.get_json()["citations"])
+        self.assertNotIn("ev-fake-old", response.get_json()["content"])
+        self.assertIn("ev-fake-old", provider.call_args.args[1])
+
+    def test_idempotency_key_replays_saved_assistant_response(self):
+        thread_id = self._create_thread()
+        payload = {"content": "Câu hỏi idempotent", "idempotency_key": "retry-key-0001"}
+        path = f"/api/v1/assistant/threads/{thread_id}/messages"
+        first = self.client.post(path, headers=self.headers, json=payload)
+        second = self.client.post(path, headers=self.headers, json=payload)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(first.get_json()["message_id"], second.get_json()["message_id"])
+        self.assertEqual(len(self._messages(thread_id)["items"]), 2)
+        self.assertEqual(len(self.prompts), 1)
+
+    def test_idempotency_key_cannot_be_reused_for_different_content(self):
+        thread_id = self._create_thread()
+        path = f"/api/v1/assistant/threads/{thread_id}/messages"
+        first = self.client.post(
+            path,
+            headers=self.headers,
+            json={"content": "Câu hỏi gốc", "idempotency_key": "retry-key-0002"},
+        )
+        second = self.client.post(
+            path,
+            headers=self.headers,
+            json={"content": "Câu hỏi khác", "idempotency_key": "retry-key-0002"},
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(second.get_json()["error"], "idempotency_key_reused")
+        self.assertEqual(len(self._messages(thread_id)["items"]), 2)
+
+    def test_idempotent_stream_replay_keeps_sse_contract(self):
+        thread_id = self._create_thread()
+        path = f"/api/v1/assistant/threads/{thread_id}/messages"
+        body = {
+            "content": "Câu hỏi stream retry",
+            "stream": True,
+            "idempotency_key": "retry-key-stream-1",
+        }
+        first = self.client.post(path, headers=self.headers, json=body)
+        first.get_data(as_text=True)
+        second = self.client.post(path, headers=self.headers, json=body)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertIn("text/event-stream", second.content_type)
+        replay = second.get_data(as_text=True)
+        for event_name in ("metadata", "token", "citations", "done"):
+            self.assertIn(f"event: {event_name}", replay)
+        self.assertEqual(len(self._messages(thread_id)["items"]), 2)
+
+    def test_concurrent_turn_on_same_thread_is_rejected_before_writes(self):
+        thread_id = self._create_thread()
+        provider_started = threading.Event()
+        release_provider = threading.Event()
+
+        def slow_provider(_system, _prompt):
+            provider_started.set()
+            release_provider.wait(timeout=5)
+            return "Phản hồi tuần tự hóa"
+
+        slow_provider.model = "test-llm"
+        path = f"/api/v1/assistant/threads/{thread_id}/messages"
+
+        def first_request():
+            with self.app.test_client() as client:
+                return client.post(path, headers=self.headers, json={"content": "Lượt thứ nhất"})
+
+        with (
+            patch("learnguard.api.configured_assistant_provider", return_value=slow_provider),
+            ThreadPoolExecutor(max_workers=2) as executor,
+        ):
+            pending = executor.submit(first_request)
+            self.assertTrue(provider_started.wait(timeout=2))
+            with self.app.test_client() as client:
+                concurrent = client.post(
+                    path,
+                    headers=self.headers,
+                    json={"content": "Lượt đồng thời"},
+                )
+            release_provider.set()
+            completed = pending.result(timeout=5)
+
+        self.assertEqual(completed.status_code, 200)
+        self.assertEqual(concurrent.status_code, 409)
+        self.assertEqual(concurrent.get_json()["error"], "request_in_progress")
+        self.assertEqual(len(self._messages(thread_id)["items"]), 2)
 
     def test_provider_failure_persists_a_safe_reply(self):
         thread_id = self._create_thread()

@@ -51,11 +51,12 @@ class DataTests(unittest.TestCase):
             "studentAssessment": pd.DataFrame(
                 [
                     {"id_assessment": 5, "id_student": 1, "date_submitted": 14, "score": 80},
+                    {"id_assessment": 6, "id_student": 1, "date_submitted": 14, "score": 10},
                     {"id_assessment": 5, "id_student": 3, "date_submitted": 28, "score": 99},
                 ]
             ),
             "assessments": pd.DataFrame(
-                [{**key, "id_assessment": 5, "date": 15, "assessment_type": "TMA"}]
+                [{**key, "id_assessment": 5, "date": 15, "assessment_type": "CMA"}]
             ),
         }
 
@@ -69,9 +70,9 @@ class DataTests(unittest.TestCase):
         self.assertEqual(row.vle_click_forumng, 5)
         self.assertEqual(row.vle_distinct_resources, 1)
         self.assertEqual(row.assess_submitted_count, 1)
-        self.assertEqual(row.assess_avg_score, 80)
+        self.assertEqual(row.assess_cma_avg_score, 80)
         self.assertEqual(row.assess_avg_days_late, -1)
-        self.assertEqual(output.set_index("id_student").loc[3].assess_avg_score, 0)
+        self.assertEqual(output.set_index("id_student").loc[3].assess_cma_avg_score, 0)
         self.assertEqual(quality["cohort_rows"], 2)
         self.assertNotIn("final_result", output)
         self.assertNotIn("date_unregistration", output)

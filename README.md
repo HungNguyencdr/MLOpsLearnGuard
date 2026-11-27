@@ -268,7 +268,6 @@ LearnGuard/
 │   │   ├── cli.py              # CLI dữ liệu, batch inference và serve
 │   │   ├── ml_service.py       # Adapter suy luận một pipeline
 │   │   ├── model_pipeline.joblib # Artifact đang phục vụ
-│   │   ├── pretrained.py       # Đối chiếu các model notebook cũ
 │   │   ├── api.py, db.py       # API và lưu trữ hệ thống
 │   │   └── contracts.py        # Schema và hợp đồng nghiệp vụ
 │   └── web/                    # Frontend Next.js 16 (App Router, React 19)

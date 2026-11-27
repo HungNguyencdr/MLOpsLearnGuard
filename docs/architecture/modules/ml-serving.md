@@ -12,6 +12,6 @@ Output là `RiskPrediction`: status, score/label/threshold khi sẵn sàng, mode
 
 Notebook Kaggle trong repo export các `.pkl` riêng, còn adapter mong `model_pipeline.joblib`. Artifact mới phải có 33 feature đúng schema/thứ tự, `predict_proba`, các bước tiền xử lý và classifier tương thích, thư viện runtime phù hợp; threshold cần được chọn/đánh giá cùng model. Chỉ đổi tên file không chứng minh các điều kiện này. Repo chưa có job tự tải, đánh giá, phê duyệt và promote artifact mới từ Kaggle. CLI không có tùy chọn chọn LR/RF/XGB cho batch.
 
-Nếu artifact thiếu, `predict_rows()` và `score_frame()` ném `FileNotFoundError`, không xuất score hoặc ghi prediction. `seed-demo` tạo bản demo theo đường riêng. `pretrained.py` và các `.pkl` cũ còn phục vụ test/đối chiếu notebook, không nằm trên đường CLI hiện tại; `ml.py` cũ không còn người gọi và đã được gỡ.
+Nếu artifact thiếu, `predict_rows()` và `score_frame()` ném `FileNotFoundError`, không xuất score hoặc ghi prediction. `seed-demo` tạo bản demo theo đường riêng. `pretrained.py`, `tests/test_pretrained.py` và `ml.py` cũ đã được gỡ khỏi repo; các `.pkl` trong `artifacts/models/legacy/` cùng `pretrained_models.json` chỉ còn là hồ sơ lưu trữ, không nằm trên đường CLI hiện tại.
 
-`tests/test_ml.py` kiểm tra schema, artifact, trường hợp artifact thiếu và response API; `tests/test_pretrained.py` kiểm tra đường nghiên cứu cũ. Các test này không thay thế báo cáo Precision/Recall/PR-AUC, calibration, threshold workload và đánh giá theo cohort như Technical Design yêu cầu.
+`tests/test_ml.py` kiểm tra schema, artifact, trường hợp artifact thiếu và response API. Các test này không thay thế báo cáo Precision/Recall/PR-AUC, calibration, threshold workload và đánh giá theo cohort như Technical Design yêu cầu.

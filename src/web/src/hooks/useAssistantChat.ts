@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import {
   AssistantMessage,
   AssistantContext,
@@ -13,6 +13,17 @@ export interface UseAssistantChatOptions {
   initialContext?: AssistantContext;
   initialMessages?: AssistantMessage[];
   useMock?: boolean;
+}
+
+interface PersistedAssistantMessage {
+  message_id: string;
+  sender_role: "user" | "assistant";
+  content?: string;
+  citations?: string[];
+  generation_method?: "llm" | "rule_template" | null;
+  latency_ms?: number | null;
+  validation_status?: string | null;
+  created_at: string;
 }
 
 const DEFAULT_MOCK_RESPONSES: Record<string, { content: string; citations: string[]; citation_items: CitationItem[] }> = {
@@ -29,7 +40,7 @@ const DEFAULT_MOCK_RESPONSES: Record<string, { content: string; citations: strin
       },
       {
         evidence_id: "ev-assess-avg-02",
-        feature: "assess_avg_score",
+        feature: "assess_cma_avg_score",
         observed_value: 42.5,
         shap_value: 0.285,
         direction: "Tăng rủi ro",
@@ -49,7 +60,7 @@ const DEFAULT_MOCK_RESPONSES: Record<string, { content: string; citations: strin
       },
       {
         evidence_id: "ev-assess-avg-02",
-        feature: "assess_avg_score",
+        feature: "assess_cma_avg_score",
         observed_value: 42.5,
         shap_value: 0.285,
         direction: "Tăng rủi ro",
@@ -92,6 +103,43 @@ export function useAssistantChat(
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeThreadRef = useRef(threadId);
+  const seededMessagesRef = useRef(initialMessages.length > 0);
+
+  useEffect(() => {
+    const threadChanged = activeThreadRef.current !== threadId;
+    activeThreadRef.current = threadId;
+    if (threadChanged) {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      setIsStreaming(false);
+      setError(null);
+      setMessages([]);
+    }
+    if (threadId.startsWith("mock-")) return;
+    if (!threadChanged && seededMessagesRef.current) return;
+
+    const controller = new AbortController();
+    fetch(`/api/v1/assistant/threads/${threadId}/messages`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = await response.json();
+        const persisted: PersistedAssistantMessage[] = Array.isArray(body.items) ? body.items : [];
+        const hydrated = persisted.map((item) => ({
+            id: item.message_id,
+            sender: item.sender_role,
+            content: item.content || "",
+            citations: item.citations || [],
+            generation_method: item.generation_method || undefined,
+            latency_ms: item.latency_ms ?? undefined,
+            validation_status: item.validation_status ?? undefined,
+            created_at: item.created_at,
+          }));
+        setMessages((previous) => previous.length === 0 ? hydrated : previous);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [threadId]);
 
   const stopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
@@ -200,6 +248,7 @@ export function useAssistantChat(
             content: promptText,
             stream: true,
             context: initialContext,
+            idempotency_key: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
           }),
           signal: controller.signal,
         });
@@ -222,6 +271,8 @@ export function useAssistantChat(
         let citationItems: CitationItem[] = [];
         let generationMethod: "llm" | "rule_template" | "mock" = "llm";
         let latencyMs: number | undefined;
+        let validationStatus: string | undefined;
+        let streamErrorCode: string | undefined;
 
         while (true) {
           const { done, value } = await reader.read();
@@ -261,12 +312,11 @@ export function useAssistantChat(
                 } else if (currentEvent === "done" || parsed.status === "completed") {
                   if (parsed.latency_ms) latencyMs = parsed.latency_ms;
                   if (parsed.generation_method) generationMethod = parsed.generation_method;
-                } else if (currentEvent === "metadata" || parsed.status === "generating") {
-                  if (parsed.model) {
-                    generationMethod = "llm";
-                  }
+                  validationStatus = parsed.validation_status || streamErrorCode || validationStatus;
                 } else if (currentEvent === "error") {
-                  throw new Error(parsed.message || "Lỗi xử lý phản hồi");
+                  streamErrorCode = parsed.code || "generation_failed";
+                  validationStatus = streamErrorCode;
+                  setError(parsed.message || "Lỗi xử lý phản hồi");
                 }
 
                 setMessages((prev) =>
@@ -279,6 +329,7 @@ export function useAssistantChat(
                           citation_items: citationItems.length > 0 ? citationItems : msg.citation_items,
                           generation_method: generationMethod,
                           latency_ms: latencyMs,
+                          validation_status: validationStatus,
                         }
                       : msg
                   )
@@ -301,26 +352,21 @@ export function useAssistantChat(
           return;
         }
 
-        // On network error, invalid test URL, or server unavailable: fallback to mock simulation
-        try {
-          await simulateMockStream(promptText, assistantMsgId, controller.signal);
-        } catch {
-          const msg = err instanceof Error ? err.message : "Đã có lỗi xảy ra khi tạo câu trả lời.";
-          setError(msg);
-          setIsStreaming(false);
-
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantMsgId
-                ? {
-                    ...m,
-                    content: `⚠️ ${msg}`,
-                    validation_status: "error",
-                  }
-                : m
-            )
-          );
-        }
+        const msg = err instanceof Error ? err.message : "Đã có lỗi xảy ra khi tạo câu trả lời.";
+        setError(msg);
+        setIsStreaming(false);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  content: `⚠️ ${msg}`,
+                  generation_method: "rule_template",
+                  validation_status: "generation_failed",
+                }
+              : m
+          )
+        );
       } finally {
         abortControllerRef.current = null;
       }

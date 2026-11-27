@@ -17,10 +17,13 @@ from uuid import uuid4
 
 import requests
 
+from .assistant_context import humanize_feature_name
 from .contracts import CUTOFF_DAY, FEATURES, AdvisorBrief
 
-PROMPT_VERSION = "advisor-v1"
+ADVISOR_BRIEF_PROMPT_VERSION = "advisor-v1"
+PROMPT_VERSION = ADVISOR_BRIEF_PROMPT_VERSION
 GUIDELINES_VERSION = "local-provisional-v1"
+PROVIDER_TIMEOUT_SECONDS = 30
 ALLOWED_OPTIONS = (
     "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
     "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp.",
@@ -69,7 +72,7 @@ DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
     "gemini": "gemini-2.5-flash-lite",
     "claude": "claude-3-5-haiku-20241022",
-    "opensource": "llama-3.1-8b-instruct",
+    "opensource": "qwen2.5:3b",
 }
 
 
@@ -89,17 +92,39 @@ def observation_for(item: dict) -> str:
         value_text = str(value)
     else:
         value_text = "giá trị số không hợp lệ"
-    return f"{feature} = {value_text} trong snapshot ngày {CUTOFF_DAY}."
+    return f"{humanize_feature_name(feature)} = {value_text} trong snapshot ngày {CUTOFF_DAY}."
 
 
 def summary_for(context: dict) -> str:
     return (
-        f"Mô hình {context['model_version']} ghi nhận điểm rủi ro "
+        f"Dự báo ghi nhận điểm rủi ro "
         f"{context['risk_score']:.3f} ở cuối ngày 27; cần cố vấn xem xét."
     )
 
 
 def context_from_prediction(prediction: dict) -> dict:
+    # API requests attach these fields only after joining and verifying the exact
+    # enrollment, feature snapshot and persisted evidence. Keep the pure helper
+    # usable for isolated legacy/unit fixtures that do not model database provenance.
+    provenance_present = "features" in prediction
+    if provenance_present:
+        key = prediction.get("student_key")
+        snapshot_id = prediction.get("feature_snapshot_id")
+        features = prediction.get("features")
+        if (
+            not isinstance(key, dict)
+            or not all(
+                isinstance(key.get(name), str) and key[name].strip()
+                for name in ("id_student", "code_module", "code_presentation")
+            )
+            or not isinstance(snapshot_id, str)
+            or not snapshot_id.strip()
+            or not isinstance(features, dict)
+            or set(features) != set(FEATURES)
+            or any(value is None for value in features.values())
+        ):
+            raise ValueError("brief requires a verified enrollment and 33-feature snapshot")
+
     if (
         prediction.get("status") != "READY"
         or not isinstance(prediction.get("risk_score"), (int, float))
@@ -126,8 +151,19 @@ def context_from_prediction(prediction: dict) -> dict:
             or not math.isfinite(item["shap_value"])
             or not isinstance(item.get("observed_value"), (str, int, float))
             or isinstance(item.get("observed_value"), bool)
+            or (
+                provenance_present
+                and item.get("source_refs") != [prediction["feature_snapshot_id"]]
+            )
+            or (
+                provenance_present
+                and (
+                    item["feature"] not in prediction["features"]
+                    or item["observed_value"] != prediction["features"][item["feature"]]
+                )
+            )
         ):
-            raise ValueError("prediction evidence is invalid")
+            raise ValueError("prediction evidence is invalid or outside verified snapshot")
         evidence.append(
             {
                 "evidence_id": item["evidence_id"],
@@ -136,18 +172,35 @@ def context_from_prediction(prediction: dict) -> dict:
                 "shap_value": item["shap_value"],
             }
         )
+    shap = prediction.get("shap")
+    shap_metadata_valid = (
+        isinstance(shap, dict)
+        and shap.get("explained_class") == "at_risk"
+        and shap.get("output_space") == "raw"
+        and isinstance(shap.get("base_value"), (int, float))
+        and not isinstance(shap.get("base_value"), bool)
+        and math.isfinite(shap["base_value"])
+        and shap.get("contribution_scope") in {"top_k", "all_features"}
+    )
     limitations = prediction.get("limitations", [])
     if not isinstance(limitations, list) or not all(
         isinstance(value, str) for value in limitations
     ):
         raise ValueError("prediction limitations are invalid")
     limitations = [value for value in limitations if value in SAFE_LIMITATIONS]
+    if not shap_metadata_valid and provenance_present:
+        limitations.append("Metadata SHAP không hợp lệ; không diễn giải chiều đóng góp.")
     return {
         "prediction_id": prediction["prediction_id"],
         "cutoff_day": prediction["cutoff_day"],
         "risk_score": prediction["risk_score"],
+        "threshold": prediction.get("threshold"),
+        "student_key": dict(prediction["student_key"]) if provenance_present else None,
+        "feature_snapshot_id": prediction.get("feature_snapshot_id"),
+        "features": dict(prediction["features"]) if provenance_present else None,
         "model_version": prediction["model_version"],
         "evidence": evidence,
+        "shap_metadata_valid": shap_metadata_valid,
         "limitations": limitations,
         "allowed_support_options": list(ALLOWED_OPTIONS),
     }
@@ -368,7 +421,7 @@ def _chat_openai_compatible(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> str:
     response = requests.post(
         f"{base_url.rstrip('/')}/chat/completions",
@@ -387,8 +440,16 @@ def _chat_openai_compatible(
         timeout=timeout,
     )
     response.raise_for_status()
+    response.encoding = "utf-8"
     data = response.json()
-    return str(data["choices"][0]["message"]["content"])
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise ValueError("empty OpenAI-compatible response")
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("empty OpenAI-compatible text")
+    return content
 
 
 def _chat_gemini(
@@ -398,15 +459,12 @@ def _chat_gemini(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> str:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     response = requests.post(
         url,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         json={
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -415,6 +473,7 @@ def _chat_gemini(
         timeout=timeout,
     )
     response.raise_for_status()
+    response.encoding = "utf-8"
     body = response.json()
     candidates = body.get("candidates", [])
     if not candidates:
@@ -433,7 +492,7 @@ def _chat_claude(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> str:
     response = requests.post(
         "https://api.anthropic.com/v1/messages",
@@ -452,13 +511,17 @@ def _chat_claude(
         timeout=timeout,
     )
     response.raise_for_status()
+    response.encoding = "utf-8"
     body = response.json()
     texts = [
         block.get("text", "") for block in body.get("content", []) if block.get("type") == "text"
     ]
     if not texts:
         raise ValueError("empty Claude response")
-    return "".join(texts)
+    content = "".join(texts)
+    if not content.strip():
+        raise ValueError("empty Claude text")
+    return content
 
 
 def _chat_openai_responses_json(
@@ -467,7 +530,7 @@ def _chat_openai_responses_json(
     model: str,
     instruction: str,
     payload: dict,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> dict:
     """Prefer OpenAI Responses API with json_schema when available."""
     format_schema = {
@@ -494,7 +557,10 @@ def _chat_openai_responses_json(
     }
     response = requests.post(
         "https://api.openai.com/v1/responses",
-        headers={"Authorization": f"Bearer {api_key}"},
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
         json={
             "model": model,
             "store": False,
@@ -512,6 +578,7 @@ def _chat_openai_responses_json(
         timeout=timeout,
     )
     response.raise_for_status()
+    response.encoding = "utf-8"
     body = response.json()
     if body.get("status") != "completed":
         raise ValueError("incomplete provider response")
@@ -614,8 +681,10 @@ def configured_provider() -> Callable[[dict], dict] | None:
                     instruction=instruction,
                     payload=payload,
                 )
-            except (requests.RequestException, ValueError, KeyError, json.JSONDecodeError):
-                # Fallback to chat completions + JSON parse
+            except (ValueError, KeyError, json.JSONDecodeError):
+                # A malformed/unsupported structured response may use the compatible
+                # chat endpoint. Transport/authentication errors must not trigger a
+                # second request with the same credentials.
                 raw = _invoke_chat(
                     provider,
                     api_key or "",
@@ -682,11 +751,16 @@ def configured_assistant_provider() -> Callable[[str, str], str] | None:
 
 
 def _iter_stream_payloads(response) -> Iterator[dict]:
-    """Decode JSON payloads from a provider's SSE stream."""
-    for raw_line in response.iter_lines(decode_unicode=True):
+    """Decode JSON payloads from a provider's SSE stream strictly as UTF-8."""
+    if hasattr(response, "encoding"):
+        response.encoding = "utf-8"
+    for raw_line in response.iter_lines(decode_unicode=False):
         if not raw_line:
             continue
-        line = raw_line.strip()
+        if isinstance(raw_line, bytes):
+            line = raw_line.decode("utf-8").strip()
+        else:
+            line = str(raw_line).strip()
         if not line.startswith("data:"):
             continue
         payload = line[len("data:") :].strip()
@@ -703,7 +777,7 @@ def _stream_openai_compatible(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> Iterator[str]:
     response = requests.post(
         f"{base_url.rstrip('/')}/chat/completions",
@@ -723,13 +797,17 @@ def _stream_openai_compatible(
         timeout=timeout,
         stream=True,
     )
-    response.raise_for_status()
     try:
+        response.raise_for_status()
+        emitted = False
         for payload in _iter_stream_payloads(response):
             for choice in payload.get("choices") or []:
                 text = (choice.get("delta") or {}).get("content")
                 if text:
+                    emitted = True
                     yield str(text)
+        if not emitted:
+            raise ValueError("empty OpenAI-compatible stream")
     finally:
         response.close()
 
@@ -741,15 +819,15 @@ def _stream_gemini(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> Iterator[str]:
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:streamGenerateContent?alt=sse&key={api_key}"
+        f"{model}:streamGenerateContent?alt=sse"
     )
     response = requests.post(
         url,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         json={
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -758,15 +836,19 @@ def _stream_gemini(
         timeout=timeout,
         stream=True,
     )
-    response.raise_for_status()
     try:
+        response.raise_for_status()
+        emitted = False
         for payload in _iter_stream_payloads(response):
             for candidate in payload.get("candidates") or []:
                 parts = (candidate.get("content") or {}).get("parts") or []
                 for part in parts:
                     text = part.get("text")
                     if text:
+                        emitted = True
                         yield str(text)
+        if not emitted:
+            raise ValueError("empty Gemini stream")
     finally:
         response.close()
 
@@ -778,7 +860,7 @@ def _stream_claude(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> Iterator[str]:
     response = requests.post(
         "https://api.anthropic.com/v1/messages",
@@ -798,13 +880,17 @@ def _stream_claude(
         timeout=timeout,
         stream=True,
     )
-    response.raise_for_status()
     try:
+        response.raise_for_status()
+        emitted = False
         for payload in _iter_stream_payloads(response):
             if payload.get("type") == "content_block_delta":
                 text = (payload.get("delta") or {}).get("text")
                 if text:
+                    emitted = True
                     yield str(text)
+        if not emitted:
+            raise ValueError("empty Claude stream")
     finally:
         response.close()
 

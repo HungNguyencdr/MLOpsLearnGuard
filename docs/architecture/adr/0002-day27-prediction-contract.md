@@ -13,4 +13,4 @@ Khóa dự báo là `(id_student, code_module, code_presentation)`. `CUTOFF_DAY=
 
 ## Hệ quả và giới hạn
 
-Prediction phải truy được về snapshot, model/run và dataset; dữ liệu sau cutoff không được đi vào inference. Tuy nhiên `assess_avg_score` chưa có timestamp công bố trong OULAD, nên `date_submitted≤27` không bảo đảm giá trị score đã khả dụng ở cutoff. Manifest/response ghi limitation; quyết định huấn luyện lại hoặc tìm nguồn availability cần được chốt trước khi tuyên bố không leakage. Xem [module dữ liệu](../modules/data-pipeline.md) và [rà soát nhập OULAD](../../data-ml/data-ingestion-review.md).
+Prediction phải truy được về snapshot, model/run và dataset; dữ liệu sau cutoff không được đi vào inference. Tuy nhiên `assess_cma_avg_score` chưa có timestamp công bố trong OULAD, nên `date_submitted≤27` không bảo đảm giá trị score đã khả dụng ở cutoff. Manifest/response ghi limitation; quyết định huấn luyện lại hoặc tìm nguồn availability cần được chốt trước khi tuyên bố không leakage. Xem [module dữ liệu](../modules/data-pipeline.md) và [rà soát nhập OULAD](../../data-ml/data-ingestion-review.md).

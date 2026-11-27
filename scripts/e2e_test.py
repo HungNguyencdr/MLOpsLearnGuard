@@ -154,7 +154,7 @@ def test_clean_db_lifecycle() -> None:
         )
 
 
-def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -> None:
+def run_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -> None:
     log_step("2. Live Backend API End-to-End Workflow")
     base = base_url.rstrip("/")
     headers_advisor = {
@@ -420,7 +420,7 @@ def test_live_backend_api(base_url: str, advisor_token: str, admin_token: str) -
     print(f"  Summary metrics fields verified: {sorted(metrics)}")
 
 
-def test_nextjs_frontend_routes(web_url: str) -> None:
+def run_nextjs_frontend_routes(web_url: str) -> None:
     log_step("3. Next.js Frontend Web & Proxy API Verification")
     base = web_url.rstrip("/")
 
@@ -493,10 +493,10 @@ def main() -> None:
     test_clean_db_lifecycle()
 
     # Step 2: Live Backend API workflow
-    test_live_backend_api(api_url, advisor_token, admin_token)
+    run_live_backend_api(api_url, advisor_token, admin_token)
 
     # Step 3: Next.js Frontend Web & Proxy API
-    test_nextjs_frontend_routes(web_url)
+    run_nextjs_frontend_routes(web_url)
 
     elapsed = time.time() - t0
     print("\n==================================================")

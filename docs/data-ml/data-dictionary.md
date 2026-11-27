@@ -8,13 +8,13 @@
 | Đăng ký | `date_registration` | `studentRegistration` |
 | VLE | `vle_total_clicks`, `vle_active_days`, `vle_distinct_resources` | Tổng click, số ngày, số `id_site` khác nhau trong ngày 0–27 |
 | VLE theo hoạt động | 18 cột `vle_click_<activity_type>` | Tổng `sum_click` từ `studentVle` nối `vle`, ngày 0–27 |
-| Bài nộp | `assess_submitted_count`, `assess_avg_score`, `assess_avg_days_late` | `studentAssessment` nối `assessments`, lọc `date_submitted` ngày 0–27 |
+| Bài nộp | `assess_submitted_count`, `assess_cma_avg_score`, `assess_avg_days_late` | `studentAssessment` nối `assessments`, lọc `date_submitted` ngày 0–27 |
 
 Sinh viên không có log VLE hoặc không có bài nộp trong cửa sổ được điền các feature đếm/tổng hợp tương ứng bằng `0`, khớp notebook. Các trường profile còn thiếu không được điền tại bước ETL; pipeline tiền xử lý trong pickle có thể xử lý missing value. Nếu một bài có `score` missing, phép tính mean có thể thành missing rồi bị `fillna(0)` gộp với score bằng 0; manifest hiện ghi số missing theo feature nhưng không giữ riêng trạng thái “điểm không có/chưa khả dụng”. Danh sách 18 loại hoạt động và thứ tự 33 cột nằm trong `src/learnguard/contracts.py` và được loader đối chiếu với `feature_names_in_` của hai pickle.
 
 Hành vi missingness hiện tại chỉ abstain (`INSUFFICIENT_DATA`) khi feature số chứa vô cực; NaN số và categorical thiếu vẫn có thể trả `READY`. Đây là hành vi triển khai, **chưa phải policy đã duyệt**; câu hỏi Q-02 trong [rà soát nhập liệu](data-ingestion-review.md#câu-hỏi-cho-người-phụ-trách-sản-phẩm) cần được chốt trước khi dùng dự báo vận hành.
 
-**Giới hạn thời gian:** OULAD không có thời điểm điểm bài tập được công bố. `assess_avg_score` lọc theo `date_submitted` 0–27 nhưng score có thể chỉ được ghi/công bố sau cutoff; availability **chưa được chứng minh** và nguy cơ temporal leakage còn nguyên. Feature được giữ để tương thích pickle hiện tại, không phải kết luận rằng model phù hợp cho pilot. `data_manifest.json` và model manifest ghi `assessment_score_availability_verified=false`; evidence của feature `assess_*` trả cảnh báo qua API. Phase rà soát 2026-11-05 không đổi feature/model/threshold; quyết định xử lý leakage thuộc câu hỏi Q-01 trong [rà soát nhập liệu](data-ingestion-review.md#câu-hỏi-cho-người-phụ-trách-sản-phẩm).
+**Giới hạn thời gian:** OULAD không có thời điểm điểm bài tập được công bố. `assess_cma_avg_score` lọc theo `date_submitted` 0–27 nhưng score có thể chỉ được ghi/công bố sau cutoff; availability **chưa được chứng minh** và nguy cơ temporal leakage còn nguyên. Feature được giữ để tương thích pickle hiện tại, không phải kết luận rằng model phù hợp cho pilot. `data_manifest.json` và model manifest ghi `assessment_score_availability_verified=false`; evidence của feature `assess_*` trả cảnh báo qua API. Phase rà soát 2026-11-05 không đổi feature/model/threshold; quyết định xử lý leakage thuộc câu hỏi Q-01 trong [rà soát nhập liệu](data-ingestion-review.md#câu-hỏi-cho-người-phụ-trách-sản-phẩm).
 
 ## Định danh, nhập và đọc lại dataset
 

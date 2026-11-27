@@ -20,7 +20,7 @@ export const featureLabels: Record<string, string> = {
   vle_clicks_week_4: "Lượt tương tác LMS tuần 4",
   vle_distinct_resources: "Số tài nguyên đã truy cập",
   assess_submitted_count: "Số bài đã nộp",
-  assess_avg_score: "Điểm bài tập trung bình",
+  assess_cma_avg_score: "Điểm CMA trung bình",
   assess_avg_days_late: "Số ngày nộp trễ trung bình",
 };
 
@@ -35,7 +35,7 @@ for (const activity of [
 const featureUnits: Record<string, string> = {
   vle_active_days: "ngày",
   vle_active_days_0_27: "ngày",
-  assess_avg_score: "điểm",
+  assess_cma_avg_score: "điểm",
   studied_credits: "tín chỉ",
   vle_total_clicks: "lượt",
   vle_clicks_days_0_27: "lượt",

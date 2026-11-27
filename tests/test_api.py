@@ -5,6 +5,8 @@ import unittest
 from math import nan
 from pathlib import Path
 
+from provenance_fixtures import with_verified_provenance
+
 from learnguard.api import create_app
 from learnguard.contracts import (
     CUTOFF_DAY,
@@ -47,7 +49,14 @@ class ApiTests(unittest.TestCase):
             predicted_label=1,
             risk_factors=[RiskFactor("vle_total_clicks", 12, 0.2, "ev-1")],
             limitations=["Day 27 only"],
+            shap={
+                "explained_class": "at_risk",
+                "output_space": "raw",
+                "base_value": 0.35,
+                "contribution_scope": "all_features",
+            },
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -56,6 +65,7 @@ class ApiTests(unittest.TestCase):
                 "run-1",
                 "run-key-1",
                 "request-1",
+                snapshots=snapshots,
             )
 
     def tearDown(self):
@@ -210,7 +220,7 @@ class ApiTests(unittest.TestCase):
             risk_score=0.7,
             threshold=0.5,
             predicted_label=1,
-            risk_factors=[RiskFactor("assess_avg_score", nan, 0.2, "ev-invalid")],
+            risk_factors=[RiskFactor("assess_cma_avg_score", nan, 0.2, "ev-invalid")],
         )
         with self.assertRaises(ValueError), connect(self.db_path) as db:
             insert_predictions(

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
@@ -11,6 +11,10 @@ import { ContextBanner } from "../components/assistant/ContextBanner";
 import { AssistantSidebar } from "../components/assistant/AssistantSidebar";
 import AssistantPage from "../app/assistant/page";
 import { AssistantContext, AssistantMessage, AssistantThread } from "../types/assistant";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("CitationPill", () => {
   it("renders evidence ID with icon and handles click", async () => {
@@ -258,6 +262,26 @@ describe("AssistantSidebar", () => {
 describe("AssistantContainer & AssistantPage", () => {
   it("renders full workspace on AssistantPage and allows sending prompt", async () => {
     const user = userEvent.setup();
+    const tokenText = "**Tương tác VLE rất thấp:** dữ liệu đã được kiểm định.";
+    const payload = [
+      'event: metadata\ndata: {"message_id":"m1","status":"generating"}\n\n',
+      `event: token\ndata: ${JSON.stringify({ delta: tokenText })}\n\n`,
+      'event: citations\ndata: {"citations":[]}\n\n',
+      'event: done\ndata: {"message_id":"m1","generation_method":"llm","status":"completed","validation_status":"passed"}\n\n',
+    ].join("");
+    const reader = {
+      read: vi
+        .fn()
+        .mockResolvedValueOnce({ done: false, value: new TextEncoder().encode(payload) })
+        .mockResolvedValueOnce({ done: true }),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        body: { getReader: () => reader },
+      }),
+    );
 
     render(<AssistantPage />);
 
