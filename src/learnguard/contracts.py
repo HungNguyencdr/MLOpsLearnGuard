@@ -9,7 +9,7 @@ from typing import Any
 
 PREDICTION_SCHEMA_VERSION = "learnguard-ml-prediction-v1"
 CUTOFF_DAY = 27
-FEATURE_SCHEMA_VERSION = "oulad-notebook-day27-v1"
+FEATURE_SCHEMA_VERSION = "oulad-notebook-day27-v2"
 STATIC_FEATURES = (
     "gender",
     "region",
@@ -99,6 +99,27 @@ class RiskFactor:
             raise ValueError("invalid risk factor")
         if not math.isfinite(self.shap_value):
             raise ValueError("SHAP value must be finite")
+
+
+@dataclass(frozen=True)
+class AssistantClaim:
+    """Internal claim representation used by output guardrails (not an API model)."""
+
+    claim_text: str
+    evidence_refs: tuple[str, ...] = ()
+    related_feature: str | None = None
+    numeric_values: tuple[float, ...] = ()
+    verification_status: str = "unverified"
+
+    def __post_init__(self) -> None:
+        if not self.claim_text.strip():
+            raise ValueError("claim_text is required")
+        if self.related_feature is not None and self.related_feature not in FEATURES:
+            raise ValueError("unsupported claim feature")
+        if self.verification_status not in {"verified", "unverified", "rejected"}:
+            raise ValueError("unsupported claim verification status")
+        if any(not math.isfinite(value) for value in self.numeric_values):
+            raise ValueError("claim numeric values must be finite")
 
 
 @dataclass(frozen=True)

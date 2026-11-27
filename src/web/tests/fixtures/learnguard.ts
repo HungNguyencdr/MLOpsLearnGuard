@@ -39,7 +39,7 @@ export const prediction: RiskPrediction = {
       unit: "lượt click",
     },
     {
-      feature: "assess_avg_score",
+      feature: "assess_cma_avg_score",
       observed_value: 40,
       shap_value: 0.12,
       evidence_id: "ev-assess-2",

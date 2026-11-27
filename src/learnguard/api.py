@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import inspect
 import json
+import logging
 import math
 import os
 import re
 import sqlite3
 import statistics
+import threading
 import time
 from functools import wraps
 from uuid import uuid4
@@ -24,6 +27,7 @@ from .advisor import (
 from .contracts import (
     CUTOFF_DAY,
     FEATURE_SCHEMA_VERSION,
+    FEATURES,
     AdvisorReview,
     CaseDecision,
 )
@@ -63,6 +67,66 @@ _IGNORED_HISTORY_STATUSES = frozenset(
     }
 )
 
+_ASSISTANT_LOCKS_GUARD = threading.Lock()
+_ASSISTANT_THREAD_LOCKS: dict[str, tuple[threading.Lock, int]] = {}
+
+
+def _serialize_assistant_thread(function):
+    """Serialize turns per thread within this API process; stream lifetime owns the lock."""
+
+    @wraps(function)
+    def wrapped(thread_id, *args, **kwargs):
+        with _ASSISTANT_LOCKS_GUARD:
+            lock, references = _ASSISTANT_THREAD_LOCKS.get(thread_id, (threading.Lock(), 0))
+            _ASSISTANT_THREAD_LOCKS[thread_id] = (lock, references + 1)
+        if not lock.acquire(blocking=False):
+            with _ASSISTANT_LOCKS_GUARD:
+                current_lock, references = _ASSISTANT_THREAD_LOCKS[thread_id]
+                if references <= 1:
+                    _ASSISTANT_THREAD_LOCKS.pop(thread_id, None)
+                else:
+                    _ASSISTANT_THREAD_LOCKS[thread_id] = (current_lock, references - 1)
+            return jsonify(error="request_in_progress", request_id=g.request_id), 409
+
+        released = False
+
+        def release():
+            nonlocal released
+            if released:
+                return
+            released = True
+            lock.release()
+            with _ASSISTANT_LOCKS_GUARD:
+                current_lock, references = _ASSISTANT_THREAD_LOCKS[thread_id]
+                if references <= 1:
+                    _ASSISTANT_THREAD_LOCKS.pop(thread_id, None)
+                else:
+                    _ASSISTANT_THREAD_LOCKS[thread_id] = (current_lock, references - 1)
+
+        try:
+            result = function(thread_id, *args, **kwargs)
+        except BaseException:
+            release()
+            raise
+
+        response = result[0] if isinstance(result, tuple) else result
+        if isinstance(response, Response) and response.mimetype == "text/event-stream":
+            original_iterable = response.response
+
+            def locked_stream():
+                try:
+                    yield from original_iterable
+                finally:
+                    release()
+
+            response.response = locked_stream()
+            return result
+
+        release()
+        return result
+
+    return wrapped
+
 
 class MalformedJSON(ValueError):
     pass
@@ -97,6 +161,32 @@ def _get_shap_direction(shap_value: float | None, metadata_valid: bool) -> str:
     if shap_value < 0:
         return "decreases_risk"
     return "neutral"
+
+
+logger = logging.getLogger(__name__)
+
+
+def _wait_for_database(path: str, timeout: float = 120.0, delay: float = 2.0) -> None:
+    """Retry the startup schema check while PostgreSQL is still coming up.
+
+    Compose can restart this container before the database host resolves (the
+    restart policy ignores ``depends_on``), so a hard failure here makes the API
+    crash-loop until Compose gives up on it.
+    """
+    from sqlalchemy.exc import OperationalError
+
+    deadline = time.monotonic() + timeout
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            init_db(path)
+            return
+        except OperationalError as exc:
+            if time.monotonic() >= deadline:
+                raise
+            logger.warning("database not ready (attempt %s): %s", attempt, exc)
+            time.sleep(delay)
 
 
 def create_app(config: dict | None = None) -> Flask:
@@ -143,7 +233,7 @@ def create_app(config: dict | None = None) -> Flask:
             )
         if hmac.compare_digest(admin_token, advisor_token):
             raise RuntimeError("Admin and advisor tokens must be different")
-    init_db(app.config["DB_PATH"])
+    _wait_for_database(app.config["DB_PATH"])
 
     @app.before_request
     def identify():
@@ -850,9 +940,6 @@ def create_app(config: dict | None = None) -> Flask:
             (str(student_id),),
         ).fetchall()
 
-        strict_snapshot = app.config.get("ENVIRONMENT") == "production" and not app.config.get(
-            "TESTING"
-        )
         matches = []
         for row in rows:
             try:
@@ -897,30 +984,30 @@ def create_app(config: dict | None = None) -> Flask:
                     "snapshot_features_json",
                 )
             )
-            has_populated_snapshot = False
-            snapshot_key = None
-            features = None
-            if has_snapshot_row:
-                try:
-                    snapshot_key = json.loads(row["snapshot_student_key_json"])
-                    features = json.loads(row["snapshot_features_json"])
-                except (json.JSONDecodeError, TypeError):
-                    continue
-                if not isinstance(snapshot_key, dict) or not isinstance(features, dict):
-                    continue
-                if any(
-                    str(snapshot_key.get(field)) != value for field, value in expected_key.items()
-                ):
-                    continue
-                if row["snapshot_cutoff_day"] != CUTOFF_DAY:
-                    continue
-                if row["snapshot_schema_version"] != FEATURE_SCHEMA_VERSION:
-                    continue
-                # insert_predictions() writes "{}" into feature_snapshots when no
-                # snapshot map is provided by legacy test fixtures.
-                has_populated_snapshot = bool(features)
-
-            if not has_populated_snapshot and strict_snapshot:
+            # Provenance is required in every environment: no test-only bypass.
+            if not has_snapshot_row:
+                continue
+            try:
+                snapshot_key = json.loads(row["snapshot_student_key_json"])
+                features = json.loads(row["snapshot_features_json"])
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(snapshot_key, dict) or not isinstance(features, dict):
+                continue
+            if set(features) != set(FEATURES) or any(value is None for value in features.values()):
+                continue
+            if any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float, str))
+                or (isinstance(value, (int, float)) and not math.isfinite(value))
+                for value in features.values()
+            ):
+                continue
+            if any(str(snapshot_key.get(field)) != value for field, value in expected_key.items()):
+                continue
+            if row["snapshot_cutoff_day"] != CUTOFF_DAY:
+                continue
+            if row["snapshot_schema_version"] != FEATURE_SCHEMA_VERSION:
                 continue
 
             # Compare persisted evidence with the prediction payload.
@@ -939,46 +1026,46 @@ def create_app(config: dict | None = None) -> Flask:
                 "SELECT evidence_id, payload_json FROM risk_factors WHERE prediction_id = ?",
                 (db_prediction_id,),
             ).fetchall()
-            if db_evidence_rows:
-                verified = {}
-                evidence_valid = True
-                for evidence_row in db_evidence_rows:
-                    try:
-                        factor = json.loads(evidence_row["payload_json"])
-                    except (json.JSONDecodeError, TypeError):
-                        evidence_valid = False
-                        break
-                    evidence_id = evidence_row["evidence_id"]
-                    refs = factor.get("source_refs") if isinstance(factor, dict) else None
-                    bad_refs = (strict_snapshot and refs != [row["db_snapshot_id"]]) or (
-                        has_populated_snapshot and bool(refs) and refs != [row["db_snapshot_id"]]
-                    )
-                    if (
-                        not isinstance(factor, dict)
-                        or factor.get("evidence_id") != evidence_id
-                        or embedded_by_id.get(evidence_id) != factor
-                        or bad_refs
-                    ):
-                        evidence_valid = False
-                        break
-                    verified[evidence_id] = factor
+            verified = {}
+            evidence_valid = True
+            for evidence_row in db_evidence_rows:
+                try:
+                    factor = json.loads(evidence_row["payload_json"])
+                except (json.JSONDecodeError, TypeError):
+                    evidence_valid = False
+                    break
+                evidence_id = evidence_row["evidence_id"]
+                refs = factor.get("source_refs") if isinstance(factor, dict) else None
+                if (
+                    not isinstance(factor, dict)
+                    or factor.get("evidence_id") != evidence_id
+                    or embedded_by_id.get(evidence_id) != factor
+                    or refs != [row["db_snapshot_id"]]
+                ):
+                    evidence_valid = False
+                    break
+                verified[evidence_id] = factor
 
-                if not evidence_valid or set(verified) != set(embedded_by_id):
-                    continue
-            else:
-                verified = embedded_by_id
+            if not evidence_valid or set(verified) != set(embedded_by_id):
+                continue
 
-            if has_populated_snapshot and features is not None:
-                # Evidence values must be the values stored in this exact snapshot.
-                evidence_valid = True
-                for factor in verified.values():
-                    feature = factor.get("feature")
-                    if feature not in features or features[feature] != factor.get("observed_value"):
-                        evidence_valid = False
-                        break
-                if not evidence_valid:
-                    continue
-                payload["features"] = features
+            # Evidence values must be the values stored in this exact snapshot.
+            evidence_valid = True
+            for factor in verified.values():
+                feature = factor.get("feature")
+                if feature not in features or features[feature] != factor.get("observed_value"):
+                    evidence_valid = False
+                    break
+            if not evidence_valid:
+                continue
+            payload["features"] = features
+            payload["snapshot_student_key"] = snapshot_key
+            payload["snapshot_cutoff_day"] = row["snapshot_cutoff_day"]
+            payload["snapshot_schema_version"] = row["snapshot_schema_version"]
+            payload["temporal_provenance_limitation"] = (
+                "Snapshot được gắn cutoff ngày 27; backend hiện không có timestamp/window "
+                "của từng bản ghi nguồn TMA/VLE để xác minh độc lập dữ liệu thô."
+            )
 
             payload["risk_factors"] = list(verified.values())
             payload["feature_snapshot_id"] = row["db_snapshot_id"]
@@ -1184,6 +1271,8 @@ def create_app(config: dict | None = None) -> Flask:
             )
             if updated.rowcount != 1:
                 raise sqlite3.DatabaseError("assistant reply placeholder is missing")
+            from .assistant_context import CHAT_PROMPT_VERSION
+
             audit(
                 db,
                 actor_id=actor_id,
@@ -1193,14 +1282,11 @@ def create_app(config: dict | None = None) -> Flask:
                 entity_id=message_id,
                 request_id=request_id,
                 model_version=provider_model,
+                prompt_version=CHAT_PROMPT_VERSION,
             )
 
     def _clean_tag_stream(chunks, raw_sink: list[str] | None = None):
-        """Forward chunks immediately while stripping [evidence:...] tags.
-
-        Only a trailing partial tag is held back (a few characters), so tokens are
-        still sent as they arrive instead of waiting for the full response.
-        """
+        """Collect raw provider chunks and strip citation tags for internal use."""
         from . import assistant_context
 
         pattern = assistant_context.EVIDENCE_TAG_PATTERN
@@ -1263,27 +1349,24 @@ def create_app(config: dict | None = None) -> Flask:
             else:
                 stream_provider = _provider_with_history(raw_provider, chat_history or [])
                 user_prompt = assistant_context.build_assistant_user_prompt(context, user_content)
+            if not assistant_context.assistant_prompt_within_budget(system_prompt, user_prompt):
+                return None
             return _clean_tag_stream(stream_provider(system_prompt, user_prompt), raw_sink=raw_sink)
         except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
             return None
 
     def _stream_validation_status(context, text: str) -> str:
         if context is None:
-            return "passed"
+            return "failed_validation"
         try:
             from . import assistant_context
 
-            params = inspect.signature(assistant_context.validate_assistant_response).parameters
-            if "context" in params:
-                valid, _problems = assistant_context.validate_assistant_response(
-                    text, context.get("valid_evidence", {}), context=context
-                )
-            else:
-                valid, _problems = assistant_context.validate_assistant_response(
-                    text, context.get("valid_evidence", {})
-                )
-        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
-            return "passed"
+            valid, _problems = assistant_context.validate_assistant_response(
+                text, context.get("valid_evidence", {}), context=context
+            )
+        except Exception:
+            app.logger.exception("assistant stream validator failed closed")
+            return "failed_validation"
         return "passed" if valid else "failed_validation"
 
     def _stream_assistant_response(
@@ -1300,7 +1383,7 @@ def create_app(config: dict | None = None) -> Flask:
         target_student_id: str | None = None,
         ambiguous: bool = False,
     ):
-        """True SSE: forward each provider chunk as it arrives, persist once at the end."""
+        """Buffer provider output, validate and persist it before sending any text to SSE."""
         model = getattr(configured_assistant_stream_provider(), "model", None)
         raw_parts: list[str] = []
         chunks = _assistant_stream(
@@ -1334,13 +1417,12 @@ def create_app(config: dict | None = None) -> Flask:
                     request_id=request_id,
                 )
 
-            yield _sse(
-                "metadata",
-                {"message_id": message_id, "model": provider_model, "status": "generating"},
-            )
-
             stream = chunks
             try:
+                yield _sse(
+                    "metadata",
+                    {"message_id": message_id, "status": "generating"},
+                )
                 if stream is None:
                     # Adapter has no real stream: one honest chunk, never a fake split.
                     (
@@ -1358,37 +1440,54 @@ def create_app(config: dict | None = None) -> Flask:
                         ambiguous=ambiguous,
                     )
                     text_parts.append(content)
-                    yield _sse("token", {"delta": content})
                 else:
-                    for delta in stream:
-                        text_parts.append(delta)
-                        yield _sse("token", {"delta": delta})
+                    for _delta in stream:
+                        pass
                     raw_text = "".join(raw_parts) or "".join(text_parts)
                     validation_status = _stream_validation_status(context, raw_text)
-                    if validation_status != "passed":
-                        yield _sse(
-                            "error",
-                            {
-                                "code": "validation_failed",
-                                "message": "Phản hồi bị guardrails đánh dấu để cố vấn xem xét.",
-                            },
-                        )
-                    valid_ids = set((context or {}).get("valid_evidence", {}))
-                    from . import assistant_context
+                    if validation_status == "passed":
+                        from . import assistant_context
 
-                    cited = [
-                        cid
-                        for cid in assistant_context.EVIDENCE_TAG_PATTERN.findall(raw_text)
-                        if cid in valid_ids
-                    ]
-                    citations = list(dict.fromkeys(cited)) or sorted(valid_ids)[:3]
+                        cited = list(
+                            dict.fromkeys(assistant_context.EVIDENCE_TAG_PATTERN.findall(raw_text))
+                        )
+                        citations = cited
+                        text_parts.append(assistant_context._sanitize_advisor_output(raw_text))
+                    else:
+                        from . import assistant_context
+
+                        fallback = assistant_context.generate_assistant_fallback(
+                            context or {}, user_content
+                        )
+                        text_parts.append(fallback["content"])
+                        citations = fallback.get("citations", [])
+                        generation_method = "rule_template"
+                        provider_model = "learnguard-assistant-rules"
 
                 persist(validation_status)
+                if validation_status == "failed_validation":
+                    yield _sse(
+                        "error",
+                        {
+                            "code": "validation_failed",
+                            "message": "Phản hồi không vượt qua kiểm định; đã dùng nội dung an toàn dự phòng.",
+                        },
+                    )
+                if text_parts:
+                    yield _sse("token", {"delta": "".join(text_parts)})
             except GeneratorExit:
                 close = getattr(stream, "close", None)
                 if callable(close):
                     close()
-                if text_parts and not saved:
+                if not saved:
+                    text_parts.clear()
+                    citations.clear()
+                    text_parts.append(
+                        "Phản hồi bị gián đoạn trước khi hoàn tất kiểm định. "
+                        "Cố vấn vui lòng gửi lại câu hỏi để nhận phân tích an toàn."
+                    )
+                    generation_method = "rule_template"
+                    provider_model = "learnguard-assistant-rules"
                     try:
                         persist("interrupted")
                     except sqlite3.Error:
@@ -1398,12 +1497,13 @@ def create_app(config: dict | None = None) -> Flask:
                 raise
             except Exception:
                 app.logger.exception("assistant stream failed request_id=%s", request_id)
-                if not text_parts:
-                    text_parts.append(
-                        "Hệ thống chưa tạo được phân tích cho lượt hỏi này. "
-                        "Cố vấn vui lòng thử lại, hoặc xem trực tiếp hồ sơ sinh viên "
-                        "ở màn hình rủi ro."
-                    )
+                text_parts.clear()
+                citations.clear()
+                text_parts.append(
+                    "Hệ thống chưa tạo được phân tích cho lượt hỏi này. "
+                    "Cố vấn vui lòng thử lại, hoặc xem trực tiếp hồ sơ sinh viên "
+                    "ở màn hình rủi ro."
+                )
                 generation_method = "rule_template"
                 provider_model = "learnguard-assistant-rules"
                 validation_status = "generation_failed"
@@ -1411,6 +1511,7 @@ def create_app(config: dict | None = None) -> Flask:
                     persist("generation_failed")
                 except sqlite3.Error:
                     app.logger.exception("failed to persist failed reply request_id=%s", request_id)
+                yield _sse("token", {"delta": "".join(text_parts)})
                 yield _sse(
                     "error",
                     {
@@ -1517,22 +1618,6 @@ def create_app(config: dict | None = None) -> Flask:
             except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
                 pass
 
-        # No prediction context: still try LLM with a minimal system prompt if configured.
-        provider = _provider_with_history(configured_assistant_provider(), chat_history or [])
-        if provider is not None and not pred_data and not student_id:
-            try:
-                system = (
-                    "Bạn là LearnGuard AI Copilot hỗ trợ cố vấn học tập. "
-                    "Không bịa số liệu. Nếu thiếu hồ sơ sinh viên, yêu cầu chọn sinh viên cụ thể."
-                )
-                content = provider(system, user_prompt)
-                model_name = getattr(provider, "model", None) or "llm"
-                return content, [], "llm", model_name, "passed"
-            except (OSError, TimeoutError, ValueError, KeyError, TypeError) as exc:
-                app.logger.warning(
-                    "assistant fallback triggered without prediction context: %s", exc
-                )
-
         if pred_data:
             try:
                 from . import assistant_context
@@ -1549,6 +1634,7 @@ def create_app(config: dict | None = None) -> Flask:
             except (ImportError, AttributeError, KeyError, TypeError, ValueError):
                 pass
 
+        # Without a verified prediction, do not ask an LLM to produce student claims.
         if student_id:
             if ambiguous:
                 content = (
@@ -1644,6 +1730,7 @@ def create_app(config: dict | None = None) -> Flask:
             thread = get_assistant_thread(db, thread_id)
             if not thread:
                 return jsonify(error="not_found", request_id=g.request_id), 404
+
             denied = thread_access_denied(thread)
             if denied:
                 return denied
@@ -1652,12 +1739,25 @@ def create_app(config: dict | None = None) -> Flask:
 
     @app.post("/api/v1/assistant/threads/<thread_id>/messages")
     @roles("advisor", "admin")
+    @_serialize_assistant_thread
     def send_thread_message(thread_id):
         body = payload()
         required(body, "content")
         user_content = str(body["content"]).strip()
         if not user_content:
             raise ValueError("content required")
+        idempotency_key = body.get("idempotency_key")
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str)
+            or not 8 <= len(idempotency_key) <= 200
+            or not idempotency_key.strip()
+        ):
+            raise ValueError("idempotency_key must be a non-empty string of 8–200 characters")
+        wants_stream = (
+            body.get("stream") is True
+            or request.args.get("stream", "").lower() in ("true", "1")
+            or "text/event-stream" in request.headers.get("Accept", "")
+        )
 
         with connect(app.config["DB_PATH"]) as db:
             thread = get_assistant_thread(db, thread_id)
@@ -1696,14 +1796,117 @@ def create_app(config: dict | None = None) -> Flask:
             if not thread:
                 return jsonify(error="not_found", request_id=g.request_id), 404
 
-            user_msg_id = f"msg-{uuid4().hex[:12]}"
-            insert_assistant_message(
-                db,
-                message_id=user_msg_id,
-                thread_id=thread_id,
-                sender_role="user",
-                content=user_content,
+            # A conversation is permanently scoped to one student. Resolve the
+            # authoritative target before writing any message or audit event.
+            pred_data, target_student_id, ambiguous, _is_cross_student = _resolve_turn_target(
+                db, thread, user_content, ctx
             )
+            bound_student_id = _thread_student_id(thread)
+            if bound_student_id and target_student_id and bound_student_id != target_student_id:
+                return jsonify(error="student_scope_mismatch", request_id=g.request_id), 409
+            if not bound_student_id and target_student_id:
+                thread["student_id"] = target_student_id
+                if pred_data:
+                    student_key = pred_data.get("student_key") or {}
+                    thread["module_code"] = student_key.get("code_module")
+                    thread["presentation_code"] = student_key.get("code_presentation")
+                db.execute(
+                    "UPDATE assistant_threads SET student_id=?, module_code=?, presentation_code=? "
+                    "WHERE thread_id=?",
+                    (
+                        thread["student_id"],
+                        thread.get("module_code"),
+                        thread.get("presentation_code"),
+                        thread_id,
+                    ),
+                )
+
+            if idempotency_key:
+                request_digest = hashlib.sha256(
+                    f"{g.actor_id}\0{thread_id}\0{idempotency_key}".encode()
+                ).hexdigest()
+                user_msg_id = f"msg-idem-u-{request_digest}"
+                assistant_msg_id = f"msg-idem-a-{request_digest}"
+                inserted = db.execute(
+                    "INSERT INTO assistant_messages "
+                    "(message_id, thread_id, sender_role, content, citations_json, "
+                    "generation_method, provider_model, latency_ms, validation_status, created_at) "
+                    "VALUES (?, ?, 'user', ?, '[]', NULL, NULL, NULL, NULL, ?) "
+                    "ON CONFLICT(message_id) DO NOTHING",
+                    (user_msg_id, thread_id, user_content, utc_now()),
+                )
+                if not getattr(inserted, "rowcount", 0):
+                    prior_user = db.execute(
+                        "SELECT content FROM assistant_messages WHERE message_id=?", (user_msg_id,)
+                    ).fetchone()
+                    if prior_user is not None and prior_user["content"] != user_content:
+                        return jsonify(error="idempotency_key_reused", request_id=g.request_id), 409
+                    existing = db.execute(
+                        "SELECT * FROM assistant_messages WHERE message_id=?", (assistant_msg_id,)
+                    ).fetchone()
+                    if existing is None or existing["validation_status"] == "pending":
+                        return jsonify(error="request_in_progress", request_id=g.request_id), 409
+                    replay = dict(existing)
+                    try:
+                        replay["citations"] = json.loads(replay.get("citations_json") or "[]")
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        replay["citations"] = []
+                    replay["citation_metadata"] = []
+                    if wants_stream:
+                        events = [
+                            _sse(
+                                "metadata", {"message_id": assistant_msg_id, "status": "generating"}
+                            )
+                        ]
+                        if replay.get("validation_status") == "failed_validation":
+                            events.append(
+                                _sse(
+                                    "error",
+                                    {
+                                        "code": "validation_failed",
+                                        "message": "Phản hồi đã dùng nội dung an toàn dự phòng.",
+                                    },
+                                )
+                            )
+                        events.extend(
+                            [
+                                _sse("token", {"delta": replay.get("content") or ""}),
+                                _sse(
+                                    "citations",
+                                    {"citations": replay["citations"], "citation_metadata": []},
+                                ),
+                                _sse(
+                                    "done",
+                                    {
+                                        "message_id": assistant_msg_id,
+                                        "latency_ms": replay.get("latency_ms"),
+                                        "generation_method": replay.get("generation_method"),
+                                        "status": "completed",
+                                        "validation_status": replay.get("validation_status"),
+                                    },
+                                ),
+                            ]
+                        )
+                        return Response(
+                            "".join(events),
+                            mimetype="text/event-stream; charset=utf-8",
+                            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                        ), 200
+                    return jsonify(replay), 200
+                db.execute(
+                    "UPDATE assistant_threads SET updated_at=? WHERE thread_id=?",
+                    (utc_now(), thread_id),
+                )
+            else:
+                user_msg_id = f"msg-{uuid4().hex[:12]}"
+                assistant_msg_id = f"msg-{uuid4().hex[:12]}"
+                insert_assistant_message(
+                    db,
+                    message_id=user_msg_id,
+                    thread_id=thread_id,
+                    sender_role="user",
+                    content=user_content,
+                )
             audit(
                 db,
                 actor_id=g.actor_id,
@@ -1714,19 +1917,9 @@ def create_app(config: dict | None = None) -> Flask:
                 request_id=g.request_id,
             )
 
-            # Resolve target student for this turn (supports cross-student queries in an open thread).
-            pred_data, target_student_id, ambiguous, is_cross_student = _resolve_turn_target(
-                db, thread, user_content, ctx
-            )
-            # Do not replay prior conversation from another student into a cross-student query.
-            chat_history = (
-                []
-                if is_cross_student
-                else _chat_history(db, thread_id, exclude_message_id=user_msg_id)
-            )
+            chat_history = _chat_history(db, thread_id, exclude_message_id=user_msg_id)
 
             # Reserve the reply inside phase A so a turn is never half-written.
-            assistant_msg_id = f"msg-{uuid4().hex[:12]}"
             pending = insert_assistant_message(
                 db,
                 message_id=assistant_msg_id,
@@ -1740,12 +1933,7 @@ def create_app(config: dict | None = None) -> Flask:
             req_id = g.request_id
         # Phase A committed and its connection closed: no lock and no transaction
         # stay open while the provider is slow, unreachable or being streamed.
-        is_stream = (
-            body.get("stream") is True
-            or request.args.get("stream", "").lower() in ("true", "1")
-            or "text/event-stream" in request.headers.get("Accept", "")
-        )
-        if is_stream:
+        if wants_stream:
             return _stream_assistant_response(
                 thread=thread,
                 user_content=user_content,

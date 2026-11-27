@@ -20,6 +20,8 @@ from unittest.mock import patch
 # Ensure worktree's src is used even if an editable install exists in site-packages
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from provenance_fixtures import with_verified_provenance
+
 from learnguard import api as api_module
 from learnguard import db as db_module
 from learnguard.api import create_app
@@ -80,6 +82,7 @@ class AssistantTransactionTests(unittest.TestCase):
             risk_factors=[RiskFactor("vle_total_clicks", 6, 0.3, "ev-tx-1")],
             limitations=["Day 27 only"],
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             set_oidc_subject_active(db, "advisor-tx", True)
             insert_predictions(
@@ -92,6 +95,7 @@ class AssistantTransactionTests(unittest.TestCase):
                 "run-tx-1",
                 "idem-tx-1",
                 "req-tx-1",
+                snapshots=snapshots,
             )
 
         self.verifier = patch(
@@ -330,6 +334,7 @@ class AdvisorWriteTransactionTests(unittest.TestCase):
             risk_factors=[RiskFactor("vle_total_clicks", 3, 0.1, "ev-rv-1")],
             limitations=["Day 27 only"],
         )
+        prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             insert_predictions(
                 db,
@@ -341,6 +346,7 @@ class AdvisorWriteTransactionTests(unittest.TestCase):
                 "run-rv-1",
                 "idem-rv-1",
                 "req-rv-1",
+                snapshots=snapshots,
             )
 
         response = self.client.post(

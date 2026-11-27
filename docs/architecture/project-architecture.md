@@ -49,7 +49,6 @@ LearnGuard/
 │       ├── postgres_data.py          Nhập dữ liệu OULAD vào PostgreSQL
 │       ├── ml_service.py             Suy luận, SHAP từ một pipeline
 │       ├── model_pipeline.joblib     Artifact đang phục vụ
-│       ├── pretrained.py            Công cụ đối chiếu notebook cũ
 │       ├── db.py                     Kết nối và truy vấn hệ thống
 │       ├── contracts.py              Hợp đồng dữ liệu nghiệp vụ
 │       ├── advisor.py                Sinh và kiểm tra advisor brief
@@ -67,7 +66,7 @@ LearnGuard/
 └── pyproject.toml                     Package và dependency Python
 ```
 
-Các tệp model `.pkl` và `pretrained_models.json` nằm trong `artifacts/models/legacy/` để phục vụ đối chiếu notebook. `model_pipeline.joblib` nằm trong `src/learnguard/` và là artifact duy nhất của CLI suy luận. `data/` trong Git chủ yếu giữ cấu trúc thư mục; dữ liệu thực tế được tải hoặc tạo khi vận hành.
+Các tệp model `.pkl` và `pretrained_models.json` nằm trong `artifacts/models/legacy/` chỉ còn là hồ sơ lưu trữ của notebook: loader `pretrained.py` và `tests/test_pretrained.py` đã được gỡ nên không còn đường nào nạp các `.pkl` này. `model_pipeline.joblib` nằm trong `src/learnguard/` và là artifact duy nhất của CLI suy luận. `data/` trong Git chủ yếu giữ cấu trúc thư mục; dữ liệu thực tế được tải hoặc tạo khi vận hành.
 
 ## 3. Ánh xạ module và component frontend
 
@@ -105,7 +104,6 @@ Workspace assistant hiện khởi tạo `INITIAL_THREADS`, `DEFAULT_CONTEXT` và
 | `data.py` | Đọc dữ liệu OULAD, kiểm tra nguồn, tạo snapshot đặc trưng | Được `cli.py prepare` gọi; dùng hằng số và schema trong `contracts.py`. |
 | `postgres_data.py` | Nhập và kiểm tra dữ liệu OULAD nguồn trong PostgreSQL | Được `cli.py import-oulad` gọi. |
 | `ml_service.py` | Kiểm tra snapshot, tải một `.joblib`, tính điểm và đóng góp SHAP | Được `cli.py batch-predict` gọi; dùng `contracts.py`. |
-| `pretrained.py` | Đọc manifest và chấm các `.pkl` lịch sử để đối chiếu notebook | Chỉ còn test nghiên cứu dùng; CLI vận hành không gọi. |
 | `db.py` | Adapter SQLite/PostgreSQL; lưu prediction, brief, case, assistant và audit | Được `api.py`, `cli.py` dùng. |
 | `contracts.py` | `StudentKey`, `FeatureSnapshot`, `RiskPrediction`, `AdvisorBrief`, quyết định và schema | Được data, ML, CLI, API, advisor dùng. |
 | `advisor.py` | Sinh brief, kiểm tra nội dung, chọn LLM provider hoặc fallback | Được API gọi khi tạo brief và phản hồi assistant. |

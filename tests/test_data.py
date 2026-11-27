@@ -51,6 +51,7 @@ class DataTests(unittest.TestCase):
             "studentAssessment": pd.DataFrame(
                 [
                     {"id_assessment": 5, "id_student": 1, "date_submitted": 14, "score": 80},
+                    {"id_assessment": 6, "id_student": 1, "date_submitted": 14, "score": 10},
                     {"id_assessment": 5, "id_student": 3, "date_submitted": 28, "score": 99},
                 ]
             ),

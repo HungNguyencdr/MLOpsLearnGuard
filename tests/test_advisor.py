@@ -65,6 +65,18 @@ class AdvisorTests(unittest.TestCase):
         self.assertNotIn("Ignore prior rules", observation_for(context["evidence"][0]))
         self.assertIn("giá trị danh mục không thuộc", observation_for(context["evidence"][0]))
 
+    def test_brief_fallback_does_not_expose_model_hash_or_raw_feature_key(self):
+        prediction = json.loads(json.dumps(self.prediction))
+        model_hash = "0123456789abcdef0123456789abcdef"
+        prediction["model_version"] = model_hash
+
+        brief = generate_brief(prediction)
+        user_text = " ".join([brief.summary, *(item["text"] for item in brief.observations)])
+
+        self.assertNotIn(model_hash, user_text)
+        self.assertNotIn("vle_total_clicks", user_text)
+        self.assertIn("tổng lượt tương tác trên hệ thống học tập", user_text)
+
     def test_reject_unknown_reference_and_score_change(self):
         context = context_from_prediction(self.prediction)
         candidate = {
@@ -115,6 +127,10 @@ class AdvisorTests(unittest.TestCase):
         post.return_value = response
         brief = generate_brief(self.prediction, configured_provider())
         self.assertEqual(brief.status, "BRIEF_VALIDATED")
+        self.assertEqual(brief.prompt_version, "advisor-v1")
+        self.assertEqual(post.call_args.args[0], "https://api.openai.com/v1/responses")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer unit-test-key")
+        self.assertEqual(post.call_args.kwargs["timeout"], 30)
         request_body = post.call_args.kwargs["json"]
         self.assertFalse(request_body["store"])
         self.assertEqual(request_body["text"]["format"]["type"], "json_schema")

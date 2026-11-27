@@ -138,6 +138,10 @@ export async function installMockApi(page: Page, options: MockOptions = {}) {
       await fulfill(currentBrief, 201);
       return;
     }
+    if (method === "GET" && /^\/api\/v1\/assistant\/threads\/[^/]+\/messages$/.test(path)) {
+      await fulfill({ items: [] });
+      return;
+    }
     if (method === "GET" && path === "/api/predictions/pred-1/case-decisions") {
       await fulfill({ items: [] });
       return;

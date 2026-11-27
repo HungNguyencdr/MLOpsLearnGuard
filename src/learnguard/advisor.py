@@ -17,10 +17,13 @@ from uuid import uuid4
 
 import requests
 
+from .assistant_context import humanize_feature_name
 from .contracts import CUTOFF_DAY, FEATURES, AdvisorBrief
 
-PROMPT_VERSION = "advisor-v1"
+ADVISOR_BRIEF_PROMPT_VERSION = "advisor-v1"
+PROMPT_VERSION = ADVISOR_BRIEF_PROMPT_VERSION
 GUIDELINES_VERSION = "local-provisional-v1"
+PROVIDER_TIMEOUT_SECONDS = 30
 ALLOWED_OPTIONS = (
     "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
     "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp.",
@@ -89,12 +92,12 @@ def observation_for(item: dict) -> str:
         value_text = str(value)
     else:
         value_text = "giá trị số không hợp lệ"
-    return f"{feature} = {value_text} trong snapshot ngày {CUTOFF_DAY}."
+    return f"{humanize_feature_name(feature)} = {value_text} trong snapshot ngày {CUTOFF_DAY}."
 
 
 def summary_for(context: dict) -> str:
     return (
-        f"Mô hình {context['model_version']} ghi nhận điểm rủi ro "
+        f"Dự báo ghi nhận điểm rủi ro "
         f"{context['risk_score']:.3f} ở cuối ngày 27; cần cố vấn xem xét."
     )
 
@@ -418,7 +421,7 @@ def _chat_openai_compatible(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> str:
     response = requests.post(
         f"{base_url.rstrip('/')}/chat/completions",
@@ -439,7 +442,14 @@ def _chat_openai_compatible(
     response.raise_for_status()
     response.encoding = "utf-8"
     data = response.json()
-    return str(data["choices"][0]["message"]["content"])
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise ValueError("empty OpenAI-compatible response")
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("empty OpenAI-compatible text")
+    return content
 
 
 def _chat_gemini(
@@ -449,15 +459,12 @@ def _chat_gemini(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> str:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     response = requests.post(
         url,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         json={
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -485,7 +492,7 @@ def _chat_claude(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> str:
     response = requests.post(
         "https://api.anthropic.com/v1/messages",
@@ -511,7 +518,10 @@ def _chat_claude(
     ]
     if not texts:
         raise ValueError("empty Claude response")
-    return "".join(texts)
+    content = "".join(texts)
+    if not content.strip():
+        raise ValueError("empty Claude text")
+    return content
 
 
 def _chat_openai_responses_json(
@@ -520,7 +530,7 @@ def _chat_openai_responses_json(
     model: str,
     instruction: str,
     payload: dict,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> dict:
     """Prefer OpenAI Responses API with json_schema when available."""
     format_schema = {
@@ -547,7 +557,10 @@ def _chat_openai_responses_json(
     }
     response = requests.post(
         "https://api.openai.com/v1/responses",
-        headers={"Authorization": f"Bearer {api_key}"},
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
         json={
             "model": model,
             "store": False,
@@ -668,8 +681,10 @@ def configured_provider() -> Callable[[dict], dict] | None:
                     instruction=instruction,
                     payload=payload,
                 )
-            except (requests.RequestException, ValueError, KeyError, json.JSONDecodeError):
-                # Fallback to chat completions + JSON parse
+            except (ValueError, KeyError, json.JSONDecodeError):
+                # A malformed/unsupported structured response may use the compatible
+                # chat endpoint. Transport/authentication errors must not trigger a
+                # second request with the same credentials.
                 raw = _invoke_chat(
                     provider,
                     api_key or "",
@@ -762,7 +777,7 @@ def _stream_openai_compatible(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> Iterator[str]:
     response = requests.post(
         f"{base_url.rstrip('/')}/chat/completions",
@@ -782,13 +797,17 @@ def _stream_openai_compatible(
         timeout=timeout,
         stream=True,
     )
-    response.raise_for_status()
     try:
+        response.raise_for_status()
+        emitted = False
         for payload in _iter_stream_payloads(response):
             for choice in payload.get("choices") or []:
                 text = (choice.get("delta") or {}).get("content")
                 if text:
+                    emitted = True
                     yield str(text)
+        if not emitted:
+            raise ValueError("empty OpenAI-compatible stream")
     finally:
         response.close()
 
@@ -800,15 +819,15 @@ def _stream_gemini(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> Iterator[str]:
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:streamGenerateContent?alt=sse&key={api_key}"
+        f"{model}:streamGenerateContent?alt=sse"
     )
     response = requests.post(
         url,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         json={
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -817,15 +836,19 @@ def _stream_gemini(
         timeout=timeout,
         stream=True,
     )
-    response.raise_for_status()
     try:
+        response.raise_for_status()
+        emitted = False
         for payload in _iter_stream_payloads(response):
             for candidate in payload.get("candidates") or []:
                 parts = (candidate.get("content") or {}).get("parts") or []
                 for part in parts:
                     text = part.get("text")
                     if text:
+                        emitted = True
                         yield str(text)
+        if not emitted:
+            raise ValueError("empty Gemini stream")
     finally:
         response.close()
 
@@ -837,7 +860,7 @@ def _stream_claude(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = PROVIDER_TIMEOUT_SECONDS,
 ) -> Iterator[str]:
     response = requests.post(
         "https://api.anthropic.com/v1/messages",
@@ -857,13 +880,17 @@ def _stream_claude(
         timeout=timeout,
         stream=True,
     )
-    response.raise_for_status()
     try:
+        response.raise_for_status()
+        emitted = False
         for payload in _iter_stream_payloads(response):
             if payload.get("type") == "content_block_delta":
                 text = (payload.get("delta") or {}).get("text")
                 if text:
+                    emitted = True
                     yield str(text)
+        if not emitted:
+            raise ValueError("empty Claude stream")
     finally:
         response.close()
 

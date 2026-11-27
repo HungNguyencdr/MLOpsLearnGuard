@@ -123,10 +123,8 @@ def validate_snapshots(frame: pd.DataFrame, with_target: bool = False) -> None:
         "schema_version",
         *FEATURES,
     }
-    allowed = required | {"target", "assess_cma_avg_score"}
+    allowed = required | {"target"}
     missing = required - set(frame.columns)
-    if missing == {"assess_avg_score"} and "assess_cma_avg_score" in frame.columns:
-        missing = set()
     if missing:
         raise ValueError(f"snapshot missing {sorted(missing)}")
     if set(frame.columns) - allowed:
@@ -255,12 +253,6 @@ def _model_feature_names(model) -> list[str]:
 def _model_inputs(frame: pd.DataFrame, model) -> pd.DataFrame:
     features = _model_feature_names(model)
     working = frame.copy()
-    if "assess_cma_avg_score" in features and "assess_cma_avg_score" not in working.columns:
-        source = working.get("assess_avg_score", 0.0)
-        working["assess_cma_avg_score"] = source
-    if "assess_avg_score" in features and "assess_avg_score" not in working.columns:
-        source = working.get("assess_cma_avg_score", 0.0)
-        working["assess_avg_score"] = source
     missing = [name for name in features if name not in working.columns]
     if missing:
         raise ValueError(f"snapshot missing model features: {missing}")

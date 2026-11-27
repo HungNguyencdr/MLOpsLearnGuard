@@ -80,7 +80,7 @@ flowchart LR
 
 Provenance hiện đi từ prediction tới run, snapshot, model manifest và dataset manifest. Import PostgreSQL giữ checksum/row count của OULAD trong `oulad.imports` và `oulad.source_rows`. Khóa dự báo và idempotency ngăn nạp lặp cùng model/dataset/schema. Xem [Data dictionary](../data-ml/data-dictionary.md) và [rà soát nhập OULAD](../data-ml/data-ingestion-review.md).
 
-**Giới hạn temporal:** `assess_avg_score` hiện nằm trong feature set. OULAD thiếu thời điểm công bố điểm nên `date_submitted ≤ 27` chưa chứng minh score đã khả dụng ở ngày 27. Code/manifest ghi limitation; chưa thể khẳng định pipeline loại trừ toàn bộ temporal leakage. Việc huấn luyện lại model bỏ feature này hoặc có timestamp công bố cần quyết định riêng.
+**Giới hạn temporal:** `assess_cma_avg_score` hiện nằm trong feature set. OULAD thiếu thời điểm công bố điểm nên `date_submitted ≤ 27` chưa chứng minh score đã khả dụng ở ngày 27. Code/manifest ghi limitation; chưa thể khẳng định pipeline loại trừ toàn bộ temporal leakage. Việc huấn luyện lại model bỏ feature này hoặc có timestamp công bố cần quyết định riêng.
 
 ## 5. Vòng đời model và batch inference
 
