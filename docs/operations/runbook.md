@@ -20,7 +20,7 @@
 1. Cài Docker Engine/Compose plugin trên một host được kiểm soát. Clone đúng release/tag, kiểm tra checksum model theo manifest và chuẩn bị CSV nguồn được phép sử dụng. Model đang có rủi ro temporal leakage từ `assess_cma_avg_score`; kết quả chỉ được trình bày theo giới hạn đã ghi trong model card/runbook, không dùng làm quyết định tự động.
 2. Điền đủ các giá trị bắt buộc trong `.env`; không để mật khẩu `change-me` hoặc để trống. `docker compose config` có thể hiện secrets nên không lưu/chia sẻ output.
 3. Khởi chạy bằng `docker compose up -d --build`. Compose chờ PostgreSQL healthcheck, chạy migration/bootstrap job một lần, rồi mới chạy backend; web đợi backend readiness. Nếu migration job lỗi, backend/web không được khởi động. Kiểm tra trạng thái bằng `docker compose ps -a`; chỉ xem log migration khi cần và rà soát trước khi chia sẻ, không bật SQL parameter logging. Runtime dùng `learnguard_runtime`; migration chạy bằng `learnguard_migrator`. `/live` kiểm tra process; `/ready` và alias tương thích `/health` kiểm tra DB/schema.
-4. Đưa đúng sáu CSV `studentInfo`, `studentRegistration`, `studentVle`, `vle`, `studentAssessment`, `assessments` vào `data/raw`; giữ nguồn ngoài Git. Chạy `docker compose run --rm backend python -m learnguard.cli import-oulad --raw-dir /app/data/raw`, rồi `prepare` và `batch-predict`. Lệnh import in `dataset_sha256`, `dataset_version`, `row_count`; chạy lại cùng bộ file trả `already_imported=true`, `rows_written=0` và không tạo bản ghi trùng. `prepare` tạo snapshot 33 feature/checksum/missingness từ PostgreSQL và từ chối dữ liệu không khớp checksum đã lưu; batch bắt buộc có `data_manifest.json` khớp CSV, kiểm tra artifact trước khi ghi prediction/evidence/dataset provenance trong một transaction. Lặp cùng model/dataset là idempotent, kể cả khi truyền idempotency key khác.
+4. Đưa đúng sáu CSV `studentInfo`, `studentRegistration`, `studentVle`, `vle`, `studentAssessment`, `assessments` vào `data/raw`; giữ nguồn ngoài Git. Chạy `docker compose run --rm backend python -m learnguard.cli import-oulad --raw-dir /app/data/raw`, rồi `prepare` và `batch-predict`. Lệnh import in `dataset_sha256`, `dataset_version`, `row_count`; chạy lại cùng bộ file trả `already_imported=true`, `rows_written=0` và không tạo bản ghi trùng. `prepare` tạo snapshot 33 feature/checksum/missingness từ PostgreSQL và từ chối dữ liệu không khớp checksum đã lưu, đồng thời ghi `drift_report.json` cùng block `drift_monitoring` trong manifest (xem [kiểm tra drift](#kiểm-tra-drift-sau-prepare)); batch bắt buộc có `data_manifest.json` khớp CSV, kiểm tra artifact trước khi ghi prediction/evidence/dataset provenance trong một transaction. Lặp cùng model/dataset là idempotent, kể cả khi truyền idempotency key khác.
 5. Local token mode: cấu hình `.env`, rồi chạy `python scripts/smoke_test.py --cohort 'CCC|2014J'`; script đọc token từ `.env` và chỉ in cohort/count, không in token hay student ID. OIDC mode: đăng nhập qua UI HTTPS trên môi trường có IdP, xác nhận `/api/session` trả authenticated, cohort/evidence tải được; thử user chưa provision và user revoked phải bị chặn. Ở cả hai mode kiểm tra brief fallback có nhãn, review/decision chỉ ghi sau hành động cố vấn, audit/metrics chỉ admin đọc được.
 6. Xác minh quyền runtime (local, thay tên DB nếu khác mặc định):
 
@@ -60,6 +60,33 @@ docker compose run --rm backend python -m learnguard.cli batch-predict --snapsho
 ```
 
 Import OULAD có fingerprint nên lặp cùng dataset không nhân bản; `--dataset-version` hoặc `--dataset-sha256` pin đúng bản cho `prepare` (mặc định lấy bản mới nhất). `batch-predict` yêu cầu `data_manifest.json` cùng thư mục với snapshot; `--allow-unverified-source` chỉ dùng cho điều tra đặc biệt và run sẽ không có dataset version. Host development không dùng container có thể bỏ `LEARNGUARD_DATABASE_URL` để chạy SQLite qua `init-db`, `prepare`, `batch-predict`, `serve` theo README.
+
+### Kiểm tra drift sau `prepare`
+
+`prepare` tự sinh `drift_report.json` cạnh snapshot và block `drift_monitoring` trong `data_manifest.json`; không có bước chạy riêng hay cờ bật. Ngay khi chạy, `prepare` in một dòng `Drift: <status> | <chi tiết>` trên terminal, ví dụ `Drift: INVESTIGATE | vle_total_clicks psi=0.31 INVESTIGATE, studied_credits psi=0.12 WARN`: phần trước `|` là status tổng, phần sau liệt kê từng feature bị `WARN`/`INVESTIGATE` kèm PSI (feature `OK` không hiện). Dòng này chỉ để nhìn nhanh trước khi `batch-predict`; khi cần `reference_mean`/`current_mean` hay năm cohort thì đọc hai file dưới đây:
+
+```bash
+docker compose run --rm backend python - <<'PY'
+import json, pathlib
+base = pathlib.Path("/app/data/processed")
+manifest = json.loads((base / "data_manifest.json").read_text())
+print(json.dumps(manifest["drift_monitoring"], indent=2))
+report = json.loads((base / "drift_report.json").read_text())
+for name, detail in report["features"].items():
+    print(f"{name:26s} psi={detail['psi']:<8} {detail['status']}")
+PY
+```
+
+Output chỉ gồm status, năm/số hàng mỗi cohort và PSI từng feature — không có student key hay hàng nguồn, nên dán vào ticket được. Với local SQLite, đọc đúng hai file trong `--processed-dir` của lần chạy.
+
+Xử lý theo `drift_monitoring.status`:
+
+- `OK`: tiếp tục `batch-predict` bình thường.
+- `WARN` (0.1 ≤ PSI < 0.2 ở ít nhất một feature): vẫn được batch, nhưng ghi feature/năm vào biên bản run và so với lần `prepare` trước. Cùng một feature tăng dần qua nhiều cohort thì mở điều tra trước khi release model mới.
+- `INVESTIGATE` (PSI ≥ 0.2): không công bố score mới từ snapshot này cho tới khi người phụ trách dữ liệu xem xét. Kiểm tra lần lượt: định nghĩa feature/nguồn OULAD có đổi không, có cohort năm mới ghi dữ liệu khác cách cũ không, và so `reference_mean`/`current_mean` của feature bị gắn cờ. Không tự retrain hay promote model để “chữa” drift — theo Technical Design, thay đổi model cần đánh giá và approval riêng.
+- `INSUFFICIENT_SAMPLE` / `INSUFFICIENT_COHORTS`: không phải sự cố. Nghĩa là snapshot chưa đủ 50 hàng mỗi phía hoặc chỉ có một năm nên chưa kết luận được gì; ghi “chưa đánh giá”, không coi là `OK`.
+
+Giữ `drift_report.json` cùng snapshot và manifest khi lưu artifact của run để còn so sánh giữa các lần; báo cáo sinh tự động nên không chỉnh tay.
 
 Kiểm tra provenance sau khi batch (thay prediction ID thật; không in danh sách sinh viên):
 
@@ -150,6 +177,7 @@ Sau khi xác nhận, đổi `LEARNGUARD_POSTGRES_DB` trong `.env`/secret deploym
 - **Batch thất bại:** giữ input, manifest và artifact; xác nhận checksum/schema/cohort/missingness; chỉ retry sau khi sửa nguyên nhân. Cùng dataset/model có thể retry idempotently; khác dataset/model cần key khác.
 - **Brief fallback tăng:** xem metrics/status, provider setting/approval version, credential expiry, timeout/network. Provider tắt mặc định nên fallback 100% là dự kiến. Fallback không làm hỏng prediction và phải được cố vấn nhận biết.
 - **Disk/backup:** kiểm tra dung lượng state/data và bản backup off-host; backup lỗi hoặc integrity fail thì không thay bản backup tốt. Diễn tập restore thay vì chỉ xác nhận file tồn tại.
+- **Drift `WARN`/`INVESTIGATE` sau `prepare`:** mở `drift_report.json` cạnh snapshot, xem feature/năm bị gắn cờ cùng `reference_mean`/`current_mean`; xác nhận nguồn OULAD và bộ feature không đổi so với lần trước. Drift ở `vle_*` thường do cohort năm mới có hành vi VLE khác, còn ở `assess_cma_avg_score` phần lớn là dịch chuyển tỉ lệ sinh viên có bài CMA (giá trị 0 đã được `fillna`). Không sửa số liệu báo cáo bằng tay và không tự retrain/promote model; nếu vẫn dùng snapshot đó, ghi lý do chấp nhận vào biên bản run.
 - **Model/policy:** model hiện có rủi ro temporal leakage vì OULAD không ghi thời điểm công bố điểm assessment. Threshold hiện không phải chính sách pilot đã xác nhận; không biến score thành quyết định tự động.
 
 ## Những gì chưa được xác minh

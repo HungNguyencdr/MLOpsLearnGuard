@@ -19,6 +19,7 @@ from .contracts import (
     VLE_ACTIVITY_TYPES,
     VLE_FEATURES,
 )
+from .drift import format_drift_summary, write_drift_report
 
 KEY = ["code_module", "code_presentation", "id_student"]
 REQUIRED = {
@@ -381,6 +382,15 @@ def prepare(
             "assessment_score_availability_verified": False,
         }
     )
+    # Drift monitoring runs on every prepare: one console line, summary in the manifest.
+    drift_report_path = write_drift_report(snapshots, output_dir)
+    drift_report = json.loads(drift_report_path.read_text(encoding="utf-8"))
+    print(format_drift_summary(drift_report))
+    manifest["drift_monitoring"] = {
+        "status": drift_report["status"],
+        "report_file": drift_report_path.name,
+        "cohorts": drift_report.get("cohorts", {}),
+    }
     manifest_path = output_dir / "data_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return csv_path, manifest_path

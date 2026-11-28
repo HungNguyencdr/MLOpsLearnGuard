@@ -1607,11 +1607,16 @@ def create_app(config: dict | None = None) -> Flask:
                 ctx = assistant_context.build_student_assistant_context(pred_data)
                 provider = configured_assistant_provider()
                 result = _execute_assistant_turn(ctx, user_prompt, provider, chat_history or [])
-                model_name = getattr(provider, "model", None) if provider else None
+                generation_method = result.get("generation_method", "rule_template")
+                model_name = (
+                    getattr(provider, "model", None)
+                    if provider is not None and generation_method == "llm"
+                    else None
+                )
                 return (
                     result["content"],
                     result.get("citations", []),
-                    result.get("generation_method", "rule_template"),
+                    generation_method,
                     model_name or "learnguard-assistant-rules",
                     result.get("validation_status", "passed"),
                 )

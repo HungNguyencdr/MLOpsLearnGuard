@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+import io
 import json
 import tempfile
 import unittest
@@ -96,14 +98,19 @@ class DataTests(unittest.TestCase):
             loaded, manifest = load_oulad(raw)
             self.assertEqual(len(loaded), 6)
             self.assertEqual(len(manifest["files"]), 6)
-            csv, path = prepare(raw, Path(temp) / "processed")
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                csv, path = prepare(raw, Path(temp) / "processed")
             self.assertTrue(csv.is_file() and path.is_file())
+            self.assertRegex(printed.getvalue(), r"^Drift: \S+ \|")
             manifest = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(
                 manifest["output_sha256"], hashlib.sha256(csv.read_bytes()).hexdigest()
             )
             self.assertTrue(manifest["source_fingerprint"])
             self.assertIn("no_assessment_history", manifest["quality"])
+            drift_status = manifest["drift_monitoring"]["status"]
+            self.assertIn(f"Drift: {drift_status} |", printed.getvalue())
 
     def test_snapshot_ids_change_with_raw_source_fingerprint(self):
         first, _ = build_snapshots(self.frames(), source_fingerprint="source-v1")

@@ -715,6 +715,19 @@ def configured_assistant_provider() -> Callable[[str, str], str] | None:
     if provider == "none":
         return None
 
+    approved = (
+        os.getenv("LEARNGUARD_LLM_PROVIDER_APPROVED", "false").lower() == "true"
+        and os.getenv("LEARNGUARD_LLM_DATA_SHARING_APPROVED", "false").lower() == "true"
+        and os.getenv("LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION") == GUIDELINES_VERSION
+    )
+    if not approved:
+
+        def disabled(_system: str, _user: str) -> str:
+            raise OSError("LLM approvals are incomplete")
+
+        disabled.validation_status = "provider_disabled"
+        return disabled
+
     api_key, model, base_url = _resolve_credentials(provider)
     if provider != "opensource" and not api_key:
 
@@ -936,6 +949,14 @@ def configured_assistant_stream_provider() -> Callable[[str, str], Iterator[str]
     """
     provider = _provider_name()
     if provider == "none":
+        return None
+
+    approved = (
+        os.getenv("LEARNGUARD_LLM_PROVIDER_APPROVED", "false").lower() == "true"
+        and os.getenv("LEARNGUARD_LLM_DATA_SHARING_APPROVED", "false").lower() == "true"
+        and os.getenv("LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION") == GUIDELINES_VERSION
+    )
+    if not approved:
         return None
 
     api_key, model, base_url = _resolve_credentials(provider)
