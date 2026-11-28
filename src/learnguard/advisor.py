@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import random
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -378,6 +379,17 @@ def _resolve_credentials(provider: str) -> tuple[str | None, str, str | None]:
     return key, model, base
 
 
+def _opensource_timeout() -> int:
+    raw_timeout = os.getenv("LEARNGUARD_OPENSOURCE_TIMEOUT_SECONDS", "240")
+    try:
+        timeout = int(raw_timeout)
+    except ValueError as exc:
+        raise ValueError("LEARNGUARD_OPENSOURCE_TIMEOUT_SECONDS must be an integer") from exc
+    if not 1 <= timeout <= 600:
+        raise ValueError("LEARNGUARD_OPENSOURCE_TIMEOUT_SECONDS must be between 1 and 600")
+    return timeout
+
+
 def _parse_json_payload(text: str) -> dict:
     text = text.strip()
     if text.startswith("```"):
@@ -408,6 +420,14 @@ def _brief_user_payload(context: dict) -> dict:
         "uncertainties": [UNCERTAINTY, *context["limitations"]],
         "suggested_support_options": list(ALLOWED_OPTIONS),
     }
+
+
+def _llm_approvals_ready() -> bool:
+    return (
+        os.getenv("LEARNGUARD_LLM_PROVIDER_APPROVED", "false").lower() == "true"
+        and os.getenv("LEARNGUARD_LLM_DATA_SHARING_APPROVED", "false").lower() == "true"
+        and os.getenv("LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION") == GUIDELINES_VERSION
+    )
 
 
 def _chat_openai_compatible(
@@ -442,6 +462,49 @@ def _chat_openai_compatible(
     return str(data["choices"][0]["message"]["content"])
 
 
+def _post_gemini_with_retry(
+    *,
+    url: str,
+    api_key: str,
+    payload: dict,
+    timeout: int,
+    stream: bool = False,
+):
+    """Retry only transient Gemini failures: 429, 503 and 504."""
+    retryable = {429, 503, 504}
+    for attempt in range(4):
+        try:
+            response = requests.post(
+                url,
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                json=payload,
+                timeout=timeout,
+                stream=stream,
+            )
+        except (requests.Timeout, requests.ConnectionError):
+            if attempt == 3:
+                raise
+            delay = (0.5, 1.0, 2.0)[attempt]
+            time.sleep(delay + random.uniform(0.0, 0.25))
+            continue
+
+        if response.status_code not in retryable:
+            return response
+
+        if attempt == 3:
+            response.raise_for_status()
+            return response
+
+        retry_after = response.headers.get("Retry-After")
+        try:
+            delay = float(retry_after) if retry_after is not None else (0.5, 1.0, 2.0)[attempt]
+        except (TypeError, ValueError):
+            delay = (0.5, 1.0, 2.0)[attempt]
+        time.sleep(delay + random.uniform(0.0, 0.25))
+
+    raise requests.Timeout("Gemini retry limit exceeded")
+
+
 def _chat_gemini(
     *,
     api_key: str,
@@ -449,16 +512,13 @@ def _chat_gemini(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = 10,
 ) -> str:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
-    response = requests.post(
-        url,
-        headers={"Content-Type": "application/json"},
-        json={
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    response = _post_gemini_with_retry(
+        url=url,
+        api_key=api_key,
+        payload={
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {"temperature": temperature},
@@ -619,6 +679,7 @@ def _invoke_chat(
             model=model,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
+            timeout=_opensource_timeout(),
         )
     raise ValueError(f"unsupported provider: {provider}")
 
@@ -628,12 +689,7 @@ def configured_provider() -> Callable[[dict], dict] | None:
     provider = _provider_name()
     if provider == "none":
         return None
-    approved = (
-        os.getenv("LEARNGUARD_LLM_PROVIDER_APPROVED", "false").lower() == "true"
-        and os.getenv("LEARNGUARD_LLM_DATA_SHARING_APPROVED", "false").lower() == "true"
-        and os.getenv("LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION") == GUIDELINES_VERSION
-    )
-    if not approved:
+    if not _llm_approvals_ready():
 
         def disabled(_: dict) -> dict:
             raise OSError("LLM approvals are incomplete")
@@ -701,6 +757,15 @@ def configured_assistant_provider() -> Callable[[str, str], str] | None:
         return None
 
     api_key, model, base_url = _resolve_credentials(provider)
+    if not _llm_approvals_ready():
+
+        def disabled(_system: str, _user: str) -> str:
+            raise OSError("LLM approvals are incomplete")
+
+        disabled.model = model
+        disabled.validation_status = "provider_disabled"
+        return disabled
+
     if provider != "opensource" and not api_key:
 
         def unavailable(_system: str, _user: str) -> str:
@@ -800,16 +865,16 @@ def _stream_gemini(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    timeout: int = 30,
+    timeout: int = 10,
 ) -> Iterator[str]:
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:streamGenerateContent?alt=sse&key={api_key}"
+        f"{model}:streamGenerateContent?alt=sse"
     )
-    response = requests.post(
-        url,
-        headers={"Content-Type": "application/json"},
-        json={
+    response = _post_gemini_with_retry(
+        url=url,
+        api_key=api_key,
+        payload={
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {"temperature": temperature},
@@ -883,6 +948,7 @@ def _stream_chat(
             model=model,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
+            timeout=_opensource_timeout() if provider == "opensource" else 30,
         )
     if provider == "gemini":
         return _stream_gemini(
@@ -909,6 +975,8 @@ def configured_assistant_stream_provider() -> Callable[[str, str], Iterator[str]
     """
     provider = _provider_name()
     if provider == "none":
+        return None
+    if not _llm_approvals_ready():
         return None
 
     api_key, model, base_url = _resolve_credentials(provider)

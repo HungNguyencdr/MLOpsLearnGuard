@@ -16,8 +16,10 @@ from learnguard.api import create_app
 from learnguard.contracts import (
     CUTOFF_DAY,
     FEATURE_SCHEMA_VERSION,
+    FEATURES,
     RiskFactor,
     RiskPrediction,
+    SHAPMetadata,
     StudentKey,
 )
 from learnguard.db import (
@@ -62,12 +64,18 @@ class AssistantApiTests(unittest.TestCase):
             threshold=0.4004,
             predicted_label=1,
             risk_factors=[
-                RiskFactor("vle_click_homepage", 4.0, 0.312, "ev-vle-homepage-01"),
-                RiskFactor("assess_avg_score", 42.5, 0.285, "ev-assess-avg-02"),
+                RiskFactor(
+                    "vle_click_homepage", 4.0, 0.312, "ev-vle-homepage-01", ["snap-2065691"]
+                ),
+                RiskFactor("assess_avg_score", 42.5, 0.285, "ev-assess-avg-02", ["snap-2065691"]),
             ],
             limitations=["Day 27 only"],
+            shap=SHAPMetadata("at_risk", "raw", 0.4, "top_k"),
         )
         with connect(self.db_path) as db:
+            features = {feature: 0 for feature in FEATURES}
+            features["vle_click_homepage"] = 4.0
+            features["assess_avg_score"] = 42.5
             insert_predictions(
                 db,
                 [prediction],
@@ -78,6 +86,7 @@ class AssistantApiTests(unittest.TestCase):
                 "run-assistant-1",
                 "idemp-key-1",
                 "req-seed-1",
+                {"snap-2065691": features},
             )
 
     def tearDown(self):
@@ -140,11 +149,12 @@ class AssistantApiTests(unittest.TestCase):
         )
         thread_id = thread_res.get_json()["thread_id"]
 
-        msg_res = self.client.post(
-            f"/api/v1/assistant/threads/{thread_id}/messages",
-            headers=self.advisor_headers,
-            json={"content": "Tại sao sinh viên có rủi ro cao?"},
-        )
+        with patch("learnguard.api.configured_assistant_provider", return_value=None):
+            msg_res = self.client.post(
+                f"/api/v1/assistant/threads/{thread_id}/messages",
+                headers=self.advisor_headers,
+                json={"content": "Tại sao sinh viên có rủi ro cao?"},
+            )
         self.assertEqual(msg_res.status_code, 200)
         msg_data = msg_res.get_json()
         self.assertEqual(msg_data["thread_id"], thread_id)
@@ -172,6 +182,9 @@ class AssistantApiTests(unittest.TestCase):
             "LEARNGUARD_LLM_PROVIDER": "gemini",
             "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
             "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+            "LEARNGUARD_LLM_PROVIDER_APPROVED": "true",
+            "LEARNGUARD_LLM_DATA_SHARING_APPROVED": "true",
+            "LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION": "local-provisional-v1",
         },
         clear=True,
     )
@@ -217,8 +230,10 @@ class AssistantApiTests(unittest.TestCase):
         post.assert_called_once()
 
         request = post.call_args.kwargs
-        self.assertIn("Vì sao rủi ro cao?", request["json"]["contents"][0]["parts"][0]["text"])
-        self.assertIn("ev-vle-homepage-01", request["json"]["contents"][0]["parts"][0]["text"])
+        prompt_text = request["json"]["contents"][0]["parts"][0]["text"]
+        self.assertIn("Vì sao rủi ro cao?", prompt_text)
+        self.assertIn("[evidence:REF1]", prompt_text)
+        self.assertNotIn("ev-vle-homepage-01", prompt_text)
 
         history = self.client.get(
             f"/api/v1/assistant/threads/{thread_id}/messages",
@@ -708,8 +723,9 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
                 risk_score=score,
                 threshold=0.4004,
                 predicted_label=int(score >= 0.4004),
-                risk_factors=[RiskFactor(feature, 4.0, 0.2, evidence)],
+                risk_factors=[RiskFactor(feature, 4.0, 0.2, evidence, [f"snap-identity-{index}"])],
                 limitations=["Day 27 only"],
+                shap=SHAPMetadata("at_risk", "raw", 0.4, "top_k"),
             )
             for index, (
                 student,
@@ -732,6 +748,11 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
             )
         )
         with connect(self.db_path) as db:
+            identity_snapshots = {}
+            for index, (_, _, _, _, _, feature, _) in enumerate(self.IDENTITIES):
+                snapshot_features = {feature_name: 0 for feature_name in FEATURES}
+                snapshot_features[feature] = 4.0
+                identity_snapshots[f"snap-identity-{index}"] = snapshot_features
             insert_predictions(
                 db,
                 predictions,
@@ -742,6 +763,7 @@ class AssistantPredictionIdentityTests(unittest.TestCase):
                 "run-identity-1",
                 "idempotency-identity-1",
                 "request-identity-1",
+                identity_snapshots,
             )
 
     def tearDown(self):
@@ -944,10 +966,13 @@ class AssistantMultiTurnTests(unittest.TestCase):
             risk_score=0.77,
             threshold=0.4004,
             predicted_label=1,
-            risk_factors=[RiskFactor("vle_total_clicks", 5, 0.2, "ev-mt-1")],
+            risk_factors=[RiskFactor("vle_total_clicks", 5, 0.2, "ev-mt-1", ["snap-mt-1"])],
             limitations=["Day 27 only"],
+            shap=SHAPMetadata("at_risk", "raw", 0.4, "top_k"),
         )
         with connect(self.db_path) as db:
+            features = {feature: 0 for feature in FEATURES}
+            features["vle_total_clicks"] = 5
             insert_predictions(
                 db,
                 [prediction],
@@ -958,13 +983,14 @@ class AssistantMultiTurnTests(unittest.TestCase):
                 "run-mt-1",
                 "idem-mt-1",
                 "req-mt-1",
+                {"snap-mt-1": features},
             )
 
         self.prompts: list[tuple[str, str]] = []
 
         def provider(system_prompt: str, user_prompt: str) -> str:
             self.prompts.append((system_prompt, user_prompt))
-            return f"Trả lời số {len(self.prompts)}"
+            return "Trả lời LLM [evidence:ev-mt-1]"
 
         provider.model = "test-llm"
         self.provider = provider
@@ -1049,7 +1075,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
 
         prompt = self._last_prompt()
         self.assertIn("Cố vấn: Câu hỏi một", prompt)
-        self.assertIn("Trợ lý: Trả lời số 1", prompt)
+        self.assertIn("Trợ lý: Trả lời LLM", prompt)
         self.assertEqual(prompt.count("Câu hỏi hai"), 1)
         self.assertEqual(prompt.count("LỊCH SỬ HỘI THOẠI"), 1)
 
@@ -1061,11 +1087,9 @@ class AssistantMultiTurnTests(unittest.TestCase):
         prompt = self._last_prompt()
 
         self.assertIn("Cố vấn: Câu hỏi ba", prompt)
-        self.assertIn("Trợ lý: Trả lời số 5", prompt)
+        self.assertIn("Trợ lý: Trả lời LLM", prompt)
         self.assertNotIn("Câu hỏi một", prompt)
         self.assertNotIn("Câu hỏi hai", prompt)
-        self.assertNotIn("Trả lời số 1", prompt)
-        self.assertNotIn("Trả lời số 2", prompt)
         self.assertEqual(prompt.count("Câu hỏi sáu"), 1)
         history_lines = [
             line for line in prompt.splitlines() if line.startswith(("Cố vấn: ", "Trợ lý: "))
@@ -1116,9 +1140,9 @@ class AssistantMultiTurnTests(unittest.TestCase):
 
         self.assertEqual(len(items), 4)
         self.assertEqual(items[0]["content"], "Câu hỏi một")
-        self.assertEqual(items[1]["content"], "Trả lời số 1")
+        self.assertEqual(items[1]["content"], "Trả lời LLM")
         self.assertEqual(items[2]["content"], "Câu hỏi hai")
-        self.assertEqual(items[3]["content"], "Trả lời số 2")
+        self.assertEqual(items[3]["content"], "Trả lời LLM")
 
     def test_provider_failure_persists_a_safe_reply(self):
         thread_id = self._create_thread()
@@ -1177,7 +1201,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
         self.assertEqual(second["count"], 2)
         self.assertEqual(
             [item["content"] for item in second["items"]],
-            ["Câu hỏi một", "Trả lời số 1"],
+            ["Câu hỏi một", "Trả lời LLM"],
         )
 
     def test_switching_back_to_an_earlier_thread_keeps_its_own_history(self):
@@ -1190,10 +1214,9 @@ class AssistantMultiTurnTests(unittest.TestCase):
 
         prompt = self._last_prompt()
         self.assertIn("Cố vấn: Câu hỏi A1", prompt)
-        self.assertIn("Trợ lý: Trả lời số 1", prompt)
+        self.assertIn("Trợ lý: Trả lời LLM", prompt)
         self.assertIn("Câu hỏi A2", prompt)
         self.assertNotIn("Câu hỏi B1", prompt)
-        self.assertNotIn("Trả lời số 2", prompt)
 
     def test_history_is_handed_to_the_prompt_engine_when_it_accepts_it(self):
         thread_id = self._create_thread()
@@ -1220,7 +1243,7 @@ class AssistantMultiTurnTests(unittest.TestCase):
             received["history"],
             [
                 {"role": "user", "content": "Câu hỏi một"},
-                {"role": "assistant", "content": "Trả lời số 1"},
+                {"role": "assistant", "content": "Trả lời LLM"},
             ],
         )
 

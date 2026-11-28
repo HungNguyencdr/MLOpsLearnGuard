@@ -60,6 +60,8 @@ _IGNORED_HISTORY_STATUSES = frozenset(
         "ambiguous_student",
         "student_id_mismatch",
         "interrupted",
+        "passed_fallback",
+        "failed_validation",
     }
 )
 
@@ -1300,12 +1302,8 @@ def create_app(config: dict | None = None) -> Flask:
         target_student_id: str | None = None,
         ambiguous: bool = False,
     ):
-        """True SSE: forward each provider chunk as it arrives, persist once at the end."""
-        model = getattr(configured_assistant_stream_provider(), "model", None)
-        raw_parts: list[str] = []
-        chunks = _assistant_stream(
-            thread, user_content, pred_data, chat_history, raw_sink=raw_parts
-        )
+        """SSE that reveals content only after the complete reply passes guardrails."""
+        model = getattr(configured_assistant_provider(), "model", None)
         context = _assistant_stream_context(pred_data)
 
         def event_stream():
@@ -1339,55 +1337,37 @@ def create_app(config: dict | None = None) -> Flask:
                 {"message_id": message_id, "model": provider_model, "status": "generating"},
             )
 
-            stream = chunks
             try:
-                if stream is None:
-                    # Adapter has no real stream: one honest chunk, never a fake split.
-                    (
-                        content,
-                        citations,
-                        generation_method,
-                        provider_model,
-                        validation_status,
-                    ) = _generate_assistant_reply(
-                        thread,
-                        user_content,
-                        pred_data,
-                        chat_history,
-                        target_student_id=target_student_id,
-                        ambiguous=ambiguous,
+                (
+                    content,
+                    citations,
+                    generation_method,
+                    provider_model,
+                    validation_status,
+                ) = _generate_assistant_reply(
+                    thread,
+                    user_content,
+                    pred_data,
+                    chat_history,
+                    target_student_id=target_student_id,
+                    ambiguous=ambiguous,
+                )
+                text_parts.append(content)
+                if validation_status not in {"passed", "passed_fallback", "student_id_mismatch"}:
+                    yield _sse(
+                        "error",
+                        {
+                            "code": "validation_failed",
+                            "message": "Phản hồi bị guardrails đánh dấu để cố vấn xem xét.",
+                        },
                     )
-                    text_parts.append(content)
-                    yield _sse("token", {"delta": content})
-                else:
-                    for delta in stream:
-                        text_parts.append(delta)
-                        yield _sse("token", {"delta": delta})
-                    raw_text = "".join(raw_parts) or "".join(text_parts)
-                    validation_status = _stream_validation_status(context, raw_text)
-                    if validation_status != "passed":
-                        yield _sse(
-                            "error",
-                            {
-                                "code": "validation_failed",
-                                "message": "Phản hồi bị guardrails đánh dấu để cố vấn xem xét.",
-                            },
-                        )
-                    valid_ids = set((context or {}).get("valid_evidence", {}))
-                    from . import assistant_context
-
-                    cited = [
-                        cid
-                        for cid in assistant_context.EVIDENCE_TAG_PATTERN.findall(raw_text)
-                        if cid in valid_ids
-                    ]
-                    citations = list(dict.fromkeys(cited)) or sorted(valid_ids)[:3]
+                    yield _sse("done", {"message_id": message_id, "status": "failed"})
+                    persist(validation_status)
+                    return
+                yield _sse("token", {"delta": content})
 
                 persist(validation_status)
             except GeneratorExit:
-                close = getattr(stream, "close", None)
-                if callable(close):
-                    close()
                 if text_parts and not saved:
                     try:
                         persist("interrupted")

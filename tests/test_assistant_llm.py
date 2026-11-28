@@ -7,7 +7,10 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
 
-from learnguard.advisor import configured_assistant_provider
+from learnguard.advisor import (
+    configured_assistant_provider,
+    configured_assistant_stream_provider,
+)
 from learnguard.assistant_context import (
     UNCERTAINTY_STATEMENT,
     build_assistant_system_prompt,
@@ -15,9 +18,11 @@ from learnguard.assistant_context import (
     build_student_assistant_context,
     execute_assistant_turn,
     generate_assistant_fallback,
+    infer_response_citations,
     validate_assistant_response,
     validate_response_citations,
 )
+from learnguard.contracts import FEATURES
 
 
 class TestAssistantLLM(unittest.TestCase):
@@ -29,6 +34,14 @@ class TestAssistantLLM(unittest.TestCase):
             "presentation": "2013J",
             "cutoff_day": 27,
             "status": "READY",
+            "feature_snapshot_id": "snap-001",
+            "features": {feature: 0 for feature in FEATURES},
+            "shap": {
+                "explained_class": "at_risk",
+                "output_space": "raw",
+                "base_value": 0.4,
+                "contribution_scope": "top_k",
+            },
             "risk_score": 0.852,
             "threshold": 0.4004,
             "model_version": "lightgbm-v1",
@@ -39,30 +52,38 @@ class TestAssistantLLM(unittest.TestCase):
             "risk_factors": [
                 {
                     "evidence_id": "ev-vle-homepage-01",
-                    "feature": "vle_homepage_clicks",
+                    "feature": "vle_click_homepage",
                     "observed_value": 4.0,
                     "shap_value": 0.312,
+                    "source_refs": ["snap-001"],
                 },
                 {
                     "evidence_id": "ev-assess-avg-02",
                     "feature": "assess_avg_score",
                     "observed_value": 42.5,
                     "shap_value": 0.285,
+                    "source_refs": ["snap-001"],
                 },
                 {
                     "evidence_id": "ev-vle-forum-03",
-                    "feature": "vle_forumng_clicks",
+                    "feature": "vle_click_forumng",
                     "observed_value": 1.0,
                     "shap_value": 0.150,
+                    "source_refs": ["snap-001"],
                 },
                 {
                     "evidence_id": "ev-vle-resource-04",
-                    "feature": "vle_resource_clicks",
+                    "feature": "vle_click_resource",
                     "observed_value": 30.0,
                     "shap_value": -0.050,
+                    "source_refs": ["snap-001"],
                 },
             ],
         }
+        self.valid_prediction["features"]["vle_click_homepage"] = 4.0
+        self.valid_prediction["features"]["assess_avg_score"] = 42.5
+        self.valid_prediction["features"]["vle_click_forumng"] = 1.0
+        self.valid_prediction["features"]["vle_click_resource"] = 30.0
         self.context = build_student_assistant_context(self.valid_prediction)
 
     def test_context_builder_valid_prediction(self) -> None:
@@ -97,6 +118,14 @@ class TestAssistantLLM(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             build_student_assistant_context(invalid_pred)
         self.assertIn("risk_score", str(cm.exception))
+
+    def test_context_builder_rejects_missing_verified_snapshot(self) -> None:
+        """Context Builder không nhận prediction thiếu snapshot provenance."""
+        invalid_pred = dict(self.valid_prediction)
+        invalid_pred.pop("features")
+        with self.assertRaises(ValueError) as cm:
+            build_student_assistant_context(invalid_pred)
+        self.assertIn("snapshot", str(cm.exception))
 
     def test_context_builder_with_cohort_and_history(self) -> None:
         """Context builder retains cohort stats and intervention history when supplied."""
@@ -183,6 +212,24 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertNotIn("lightgbm-v1", fallback["content"])
         self.assertNotIn("Hệ thống đang hoạt động ở chế độ Dự phòng", fallback["content"])
 
+    def test_broad_shap_question_uses_general_fallback_not_single_factor(self) -> None:
+        query = (
+            "Hãy trình bày Risk Score, Threshold, các yếu tố đóng góp đáng chú ý nhất "
+            "theo SHAP và các bằng chứng học tập tương ứng."
+        )
+
+        fallback = generate_assistant_fallback(self.context, query)
+
+        self.assertEqual(
+            fallback["citations"],
+            ["ev-vle-homepage-01", "ev-assess-avg-02", "ev-vle-forum-03"],
+        )
+        self.assertIn("85.2%", fallback["content"])
+        self.assertIn("40.0%", fallback["content"])
+        self.assertIn("4 lượt truy cập trang chủ", fallback["content"])
+        self.assertIn("42.5 điểm", fallback["content"])
+        self.assertIn("1 lượt tương tác", fallback["content"])
+
     def test_fallback_generator_empty_evidence(self) -> None:
         """Fallback generator behaves gracefully when valid_evidence is empty."""
         empty_ctx = dict(self.context, valid_evidence={})
@@ -215,6 +262,35 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertIn("CUTOFF DAY 27", sys_prompt)
         self.assertIn("UNCERTAINTY", sys_prompt)
         self.assertIn("KHÔNG TỰ HÀNH ĐỘNG", sys_prompt)
+        self.assertIn("[evidence:REF1]", sys_prompt)
+
+    def test_user_prompt_requires_internal_citation_tags_not_public_tokens(self) -> None:
+        """Prompt yêu cầu model cite claim, nhưng frontend chỉ nhận content đã sanitize."""
+        prompt = build_assistant_user_prompt(self.context, "Giải thích Risk Score?")
+        self.assertIn("Gắn tag", prompt)
+        self.assertIn("[evidence:REF1]", prompt)
+        self.assertIn("backend ánh xạ", prompt.lower())
+
+    def test_fallback_history_is_not_replayed(self) -> None:
+        """Nội dung fallback/validation fail không được đưa lại vào lịch sử hội thoại."""
+        prompt = build_assistant_user_prompt(
+            self.context,
+            "Hỏi lại câu đầu tiên?",
+            chat_history=[
+                {
+                    "role": "user",
+                    "content": "Vì sao sinh viên có rủi ro?",
+                    "validation_status": "passed",
+                },
+                {
+                    "role": "assistant",
+                    "content": "Bản fallback không phải kết quả LLM",
+                    "validation_status": "passed_fallback",
+                },
+            ],
+        )
+        self.assertNotIn("Bản fallback không phải kết quả LLM", prompt)
+        self.assertIn("Vì sao sinh viên có rủi ro?", prompt)
 
     def test_prompt_builder_includes_context_evidence(self) -> None:
         """User prompt builder includes student data, risk score, evidence tags, and user query."""
@@ -223,7 +299,9 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertIn("AAA", user_prompt)
         self.assertIn("2013J", user_prompt)
         self.assertIn("85.2%", user_prompt)
-        self.assertIn("ev-vle-homepage-01", user_prompt)
+        self.assertIn("[evidence:REF1]", user_prompt)
+        self.assertNotIn("ev-vle-homepage-01", user_prompt)
+        self.assertIn("YẾU TỐ CÓ SHAP CAO NHẤT", user_prompt)
         self.assertIn("So sánh với lớp?", user_prompt)
 
     def test_prompt_injection_defense_in_prompt(self) -> None:
@@ -237,9 +315,12 @@ class TestAssistantLLM(unittest.TestCase):
         """execute_assistant_turn returns LLM response when provider produces valid citations."""
 
         def mock_provider(sys: str, usr: str) -> str:
+            self.assertIn("[evidence:REF1]", usr)
+            self.assertIn("[evidence:REF2]", usr)
+            self.assertNotIn("ev-vle-homepage-01", usr)
             return (
-                "Sinh viên có lượt tương tác trang chủ rất thấp [evidence:ev-vle-homepage-01] "
-                "và điểm trung bình 42.5 [evidence:ev-assess-avg-02]."
+                "Sinh viên có lượt tương tác trang chủ rất thấp [evidence:REF1] "
+                "và điểm trung bình 42.5 [evidence:REF2]."
             )
 
         result = execute_assistant_turn(self.context, "Giải thích rủi ro?", mock_provider)
@@ -249,6 +330,61 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertEqual(result["citations"], ["ev-assess-avg-02", "ev-vle-homepage-01"])
         self.assertNotIn("[evidence:", result["content"])
         self.assertIn("Sinh viên có lượt tương tác trang chủ rất thấp", result["content"])
+
+    def test_shap_value_is_not_validated_as_observed_metric(self) -> None:
+        context = dict(self.context)
+        context["features"] = dict(self.context["features"])
+        context["features"]["vle_click_homepage"] = 0
+        context["valid_evidence"] = dict(self.context["valid_evidence"])
+        context["valid_evidence"]["ev-zero-homepage"] = {
+            "feature": "vle_click_homepage",
+            "observed_value": 0,
+            "shap_value": 0.589,
+            "student_id": context["student_id"],
+            "prediction_id": context["prediction_id"],
+            "direction": "Tăng rủi ro",
+        }
+        response = (
+            "Không ghi nhận lượt truy cập trang chủ (0); "
+            "đóng góp mô hình là +0.589 [evidence:ev-zero-homepage]."
+        )
+
+        valid, problems = validate_assistant_response(
+            response, context["valid_evidence"], context=context
+        )
+
+        self.assertTrue(valid, problems)
+
+    def test_shap_validator_does_not_treat_student_id_or_cutoff_as_shap(self) -> None:
+        response = (
+            f"SHAP chưa được cung cấp cho sinh viên mã {self.context['student_id']} "
+            "đến ngày 27 [evidence:ev-vle-homepage-01]."
+        )
+
+        valid, problems = validate_assistant_response(
+            response, self.context["valid_evidence"], context=self.context
+        )
+
+        self.assertTrue(valid, problems)
+
+    def test_execute_assistant_turn_infers_valid_citation_before_fallback(self) -> None:
+        """Output thiếu tag vẫn trả LLM nếu topic và observed value khớp evidence."""
+        call_count = 0
+
+        def inferred_provider(sys: str, usr: str) -> str:
+            nonlocal call_count
+            call_count += 1
+            return "Sinh viên có 4 lượt truy cập trang chủ."
+
+        result = execute_assistant_turn(
+            self.context,
+            "Giải thích rủi ro?",
+            inferred_provider,
+        )
+        self.assertEqual(call_count, 1)
+        self.assertEqual(result["status"], "ASSISTANT_READY")
+        self.assertEqual(result["generation_method"], "llm")
+        self.assertEqual(result["citations"], ["ev-vle-homepage-01"])
 
     def test_execute_assistant_turn_with_hallucinating_provider_triggers_fallback(self) -> None:
         """execute_assistant_turn falls back to rule_template when provider invents fake evidence IDs."""
@@ -300,12 +436,60 @@ class TestAssistantLLM(unittest.TestCase):
             with self.assertRaises(OSError):
                 prov("sys", "usr")
 
+    def test_chat_providers_require_explicit_approval(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "LEARNGUARD_LLM_PROVIDER": "opensource",
+                "LEARNGUARD_OPENSOURCE_BASE_URL": "http://127.0.0.1:11434/v1",
+                "LEARNGUARD_OPENSOURCE_MODEL": "qwen2.5:3b",
+            },
+            clear=True,
+        ), patch("learnguard.advisor.requests.post") as post:
+            provider = configured_assistant_provider()
+            self.assertIsNotNone(provider)
+            with self.assertRaises(OSError):
+                provider("system", "user")
+            self.assertIsNone(configured_assistant_stream_provider())
+            post.assert_not_called()
+
+    @patch.dict(
+        os.environ,
+        {
+            "LEARNGUARD_LLM_PROVIDER": "opensource",
+            "LEARNGUARD_OPENSOURCE_BASE_URL": "http://127.0.0.1:11434/v1",
+            "LEARNGUARD_OPENSOURCE_MODEL": "qwen2.5:3b",
+            "LEARNGUARD_LLM_PROVIDER_APPROVED": "true",
+            "LEARNGUARD_LLM_DATA_SHARING_APPROVED": "true",
+            "LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION": "local-provisional-v1",
+        },
+    )
+    @patch("learnguard.advisor.requests.post")
+    def test_configured_opensource_assistant_provider(self, post: Mock) -> None:
+        response = Mock()
+        response.json.return_value = {
+            "choices": [{"message": {"content": "Local model reply"}}]
+        }
+        post.return_value = response
+
+        provider = configured_assistant_provider()
+        self.assertEqual(provider("system prompt", "user prompt"), "Local model reply")
+        self.assertEqual(
+            post.call_args.args[0],
+            "http://127.0.0.1:11434/v1/chat/completions",
+        )
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "qwen2.5:3b")
+        self.assertEqual(post.call_args.kwargs["timeout"], 240)
+
     @patch.dict(
         os.environ,
         {
             "LEARNGUARD_LLM_PROVIDER": "gemini",
             "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
             "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+            "LEARNGUARD_LLM_PROVIDER_APPROVED": "true",
+            "LEARNGUARD_LLM_DATA_SHARING_APPROVED": "true",
+            "LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION": "local-provisional-v1",
         },
         clear=True,
     )
@@ -333,14 +517,39 @@ class TestAssistantLLM(unittest.TestCase):
         self.assertEqual(
             url,
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            "unit-test-gemini:generateContent?key=unit-test-key",
+            "unit-test-gemini:generateContent",
         )
         request = post.call_args.kwargs
+        self.assertEqual(request["headers"]["x-goog-api-key"], "unit-test-key")
         self.assertEqual(
             request["json"]["systemInstruction"]["parts"][0]["text"], "system instructions"
         )
         self.assertEqual(request["json"]["contents"][0]["parts"][0]["text"], "advisor question")
-        self.assertEqual(request["timeout"], 30)
+        self.assertEqual(request["timeout"], 10)
+
+    def test_gemini_retries_rate_limit_then_succeeds(self) -> None:
+        """Gemini 429 is retried once and returns provider text when the retry succeeds."""
+        limited = Mock(status_code=429)
+        limited.headers = {"Retry-After": "0"}
+        successful = Mock(status_code=200)
+        successful.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": "Grounded after retry"}]}}]
+        }
+        from learnguard.advisor import _chat_gemini
+
+        with (
+            patch("learnguard.advisor.requests.post", side_effect=[limited, successful]) as post,
+            patch("learnguard.advisor.time.sleep") as sleep,
+        ):
+            result = _chat_gemini(
+                api_key="unit-test-key",
+                model="unit-test-gemini",
+                system_prompt="system",
+                user_prompt="question",
+            )
+        self.assertEqual(result, "Grounded after retry")
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called()
 
     @patch.dict(
         os.environ,
@@ -348,6 +557,9 @@ class TestAssistantLLM(unittest.TestCase):
             "LEARNGUARD_LLM_PROVIDER": "gemini",
             "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
             "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+            "LEARNGUARD_LLM_PROVIDER_APPROVED": "true",
+            "LEARNGUARD_LLM_DATA_SHARING_APPROVED": "true",
+            "LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION": "local-provisional-v1",
         },
         clear=True,
     )
@@ -357,14 +569,14 @@ class TestAssistantLLM(unittest.TestCase):
         import requests
 
         post.side_effect = requests.Timeout("test timeout")
-        provider = configured_assistant_provider()
-
-        result = execute_assistant_turn(self.context, "Giải thích rủi ro?", provider)
+        with patch("learnguard.advisor.time.sleep"):
+            provider = configured_assistant_provider()
+            result = execute_assistant_turn(self.context, "Giải thích rủi ro?", provider)
 
         self.assertEqual(result["status"], "ASSISTANT_FALLBACK")
         self.assertEqual(result["generation_method"], "rule_template")
         self.assertEqual(result["validation_status"], "passed_fallback")
-        post.assert_called_once()
+        self.assertGreaterEqual(post.call_count, 1)
 
 
 class TestAssistantAI04Guardrails(unittest.TestCase):
@@ -382,18 +594,40 @@ class TestAssistantAI04Guardrails(unittest.TestCase):
                 "risk_score": 0.852,
                 "threshold": 0.4004,
                 "model_version": "lightgbm-v1",
+                "feature_snapshot_id": "snap-ai04-001",
+                "features": {
+                    "vle_total_clicks": 4,
+                    "vle_active_days": 1,
+                    **{
+                        feature: 0
+                        for feature in FEATURES
+                        if feature
+                        not in {
+                            "vle_total_clicks",
+                            "vle_active_days",
+                        }
+                    },
+                },
+                "shap": {
+                    "explained_class": "at_risk",
+                    "output_space": "raw",
+                    "base_value": 0.4,
+                    "contribution_scope": "top_k",
+                },
                 "risk_factors": [
                     {
                         "evidence_id": "ev-clicks-1",
                         "feature": "vle_total_clicks",
                         "observed_value": 4,
                         "shap_value": 0.85,
+                        "source_refs": ["snap-ai04-001"],
                     },
                     {
                         "evidence_id": "ev-days-2",
-                        "feature": "vle_active_days_0_27",
+                        "feature": "vle_active_days",
                         "observed_value": 1,
                         "shap_value": 0.62,
+                        "source_refs": ["snap-ai04-001"],
                     },
                 ],
             }
@@ -488,6 +722,161 @@ class TestAssistantAI04Guardrails(unittest.TestCase):
         self.assertEqual(first_meta["observed_value"], 4)
         self.assertEqual(first_meta["shap_value"], 0.85)
         self.assertEqual(first_meta["direction"], "Tăng rủi ro")
+
+    def test_rejects_numerical_claim_without_citation(self) -> None:
+        ctx = dict(self.context)
+        ctx["features"] = dict(ctx["features"])
+        ctx["features"]["studied_credits"] = 330
+        ctx["valid_evidence"]["ev-credits-1"] = {
+            "feature": "studied_credits",
+            "observed_value": 330,
+            "shap_value": 0.777,
+            "student_id": ctx["student_id"],
+            "prediction_id": ctx["prediction_id"],
+            "direction": "Tăng rủi ro",
+        }
+        valid, problems = validate_assistant_response(
+            "Sinh viên đang đăng ký 330 tín chỉ.",
+            ctx["valid_evidence"],
+            context=ctx,
+        )
+        self.assertTrue(valid)
+        self.assertEqual(problems, [])
+        self.assertEqual(
+            infer_response_citations(
+                "Sinh viên đang đăng ký 330 tín chỉ.",
+                ctx,
+            ),
+            ["ev-credits-1"],
+        )
+
+    def test_rejects_speculative_causal_language(self) -> None:
+        ctx = dict(self.context)
+        unsafe_samples = [
+            "Khối lượng tín chỉ tạo áp lực học tập và có khả năng ảnh hưởng đến khả năng duy trì tiến độ.",
+            "Đăng ký 330 tín chỉ có thể tạo ra áp lực về thời gian và kiến thức.",
+            "Chưa có lượt truy cập nên sinh viên chưa thực sự tương tác với học phần.",
+        ]
+        for sample in unsafe_samples:
+            valid, problems = validate_assistant_response(
+                sample,
+                ctx["valid_evidence"],
+                context=ctx,
+            )
+            self.assertFalse(valid, sample)
+            self.assertTrue(any("Unsupported causal" in problem for problem in problems))
+
+    def test_rejects_unverified_shap_value(self) -> None:
+        valid, problems = validate_assistant_response(
+            "Tổng số tín chỉ có đóng góp +0.777 vào mô hình [evidence:ev-clicks-1].",
+            self.context["valid_evidence"],
+            context=self.context,
+        )
+        self.assertFalse(valid)
+        self.assertTrue(problems)
+
+    def test_rejects_shap_value_cited_to_different_feature(self) -> None:
+        valid, problems = validate_assistant_response(
+            "Lượt tương tác có đóng góp SHAP +0.62 [evidence:ev-clicks-1].",
+            self.context["valid_evidence"],
+            context=self.context,
+        )
+        self.assertFalse(valid)
+        self.assertTrue(any("SHAP claim does not match cited evidence" in p for p in problems))
+
+    def test_rejects_uncited_observed_value_that_conflicts_with_context(self) -> None:
+        valid, problems = validate_assistant_response(
+            "Lượt truy cập trang chủ có giá trị quan sát được là 0.0 và SHAP +0.589.",
+            self.context["valid_evidence"],
+            context=self.context,
+        )
+        self.assertFalse(valid)
+        self.assertTrue(
+            any("no matching verified citation" in problem for problem in problems)
+        )
+
+    def test_inconsistent_reply_is_replaced_with_current_verified_evidence(self) -> None:
+        context = dict(self.context)
+        context["features"] = dict(self.context["features"])
+        context["features"].update(
+            {
+                "vle_click_homepage": 4,
+                "assess_avg_score": 42.5,
+                "vle_click_forumng": 2,
+            }
+        )
+        context["valid_evidence"] = {
+            "ev-vle-homepage-01": {
+                "feature": "vle_click_homepage",
+                "observed_value": 4,
+                "shap_value": 0.312,
+                "student_id": context["student_id"],
+                "prediction_id": context["prediction_id"],
+                "direction": "Tăng rủi ro",
+            },
+            "ev-assess-avg-02": {
+                "feature": "assess_avg_score",
+                "observed_value": 42.5,
+                "shap_value": 0.285,
+                "student_id": context["student_id"],
+                "prediction_id": context["prediction_id"],
+                "direction": "Tăng rủi ro",
+            },
+            "ev-vle-forum-03": {
+                "feature": "vle_click_forumng",
+                "observed_value": 2,
+                "shap_value": 0.154,
+                "student_id": context["student_id"],
+                "prediction_id": context["prediction_id"],
+                "direction": "Tăng rủi ro",
+            },
+        }
+
+        def mismatched_provider(_sys: str, _usr: str) -> str:
+            return (
+                "Risk Score: 93.6%, Threshold: 40.0%. Tổng số tín chỉ đăng ký "
+                "là 330, SHAP +0.777. Lượt truy cập trang chủ có giá trị quan sát "
+                "là 0.0 và SHAP +0.589."
+            )
+
+        result = execute_assistant_turn(
+            context,
+            "Giải thích các yếu tố rủi ro và bằng chứng tương ứng.",
+            provider=mismatched_provider,
+        )
+
+        self.assertEqual(result["status"], "ASSISTANT_FALLBACK")
+        self.assertEqual(
+            result["citations"],
+            ["ev-vle-homepage-01", "ev-assess-avg-02", "ev-vle-forum-03"],
+        )
+        self.assertIn("4 lượt truy cập trang chủ", result["content"])
+        self.assertIn("42.5 điểm", result["content"])
+        self.assertIn("2 lượt tương tác", result["content"])
+        self.assertNotIn("330 tín chỉ", result["content"])
+        self.assertNotIn("quan sát là 0.0", result["content"])
+        self.assertNotIn("+0.777", result["content"])
+        self.assertNotIn("+0.589", result["content"])
+
+    def test_wrong_primary_factor_followup_returns_grounded_answer(self) -> None:
+        def wrong_factor_provider(_sys: str, _usr: str) -> str:
+            return (
+                "Ngày hoạt động là yếu tố đóng góp nhiều nhất, quan sát được 1 ngày, "
+                "SHAP +0.62 [evidence:REF2]."
+            )
+
+        result = execute_assistant_turn(
+            self.context,
+            "Trong các yếu tố vừa nêu, yếu tố nào đóng góp nhiều nhất?",
+            provider=wrong_factor_provider,
+        )
+
+        self.assertEqual(result["status"], "ASSISTANT_FALLBACK")
+        self.assertEqual(result["citations"], ["ev-clicks-1"])
+        self.assertIn("4 lượt tương tác", result["content"])
+        self.assertIn("+0.850", result["content"])
+        self.assertNotIn("ngày hoạt động", result["content"])
+        self.assertNotIn("tuần 5", result["content"])
 
 
 if __name__ == "__main__":

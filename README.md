@@ -59,17 +59,18 @@ LEARNGUARD_ADMIN_TOKEN=learnguard-admin-secret-token-local-dev-32chars
 LEARNGUARD_ADVISOR_TOKEN=learnguard-advisor-secret-token-local-dev-32chars
 LEARNGUARD_API_TOKEN=learnguard-advisor-secret-token-local-dev-32chars
 
-# 3. Kích hoạt Trợ lý AI (Google Gemini LLM API Thật)
-LEARNGUARD_LLM_PROVIDER=gemini
-LEARNGUARD_GEMINI_API_KEY=<YOUR_GEMINI_API_KEY>
-LEARNGUARD_GEMINI_MODEL=gemini-3-flash-preview
-LEARNGUARD_LLM_PROVIDER_APPROVED=true
-LEARNGUARD_LLM_DATA_SHARING_APPROVED=true
-LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION=local-provisional-v1
+# 3. Dùng model open-source chạy local qua Ollama (Docker Compose)
+LEARNGUARD_LLM_PROVIDER=opensource
+LEARNGUARD_OPENSOURCE_BASE_URL=http://host.docker.internal:11434/v1
+LEARNGUARD_OPENSOURCE_MODEL=qwen2.5:3b
+LEARNGUARD_OPENSOURCE_TIMEOUT_SECONDS=240
+LEARNGUARD_LLM_PROVIDER_APPROVED=false
+LEARNGUARD_LLM_DATA_SHARING_APPROVED=false
+LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION=
 ```
 
 > [!TIP]
-> Để AI Assistant gọi trực tiếp Google Gemini API thay vì sử dụng luật dự phòng (`rule_template`), hãy điền API key hợp lệ vào `LEARNGUARD_GEMINI_API_KEY` và đặt các cờ phê duyệt `APPROVED=true`.
+> Cài Ollama trên máy host và chạy `ollama pull qwen2.5:3b`. Khi nhóm đã phê duyệt sử dụng model và dữ liệu, đặt hai cờ approval thành `true` và `LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION=local-provisional-v1`. Ollama local không cần API key. Khi chạy backend trực tiếp trên host thay vì Docker, dùng `http://127.0.0.1:11434/v1`.
 
 ---
 
