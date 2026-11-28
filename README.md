@@ -122,7 +122,7 @@ SELECT 'risk_predictions' AS table_name, count(*) FROM public.risk_predictions
 UNION ALL SELECT 'feature_snapshots', count(*) FROM public.feature_snapshots
 UNION ALL SELECT 'risk_factors', count(*) FROM public.risk_factors"
 
-# Alembic revision (API từ chối khởi động nếu khác 0003_audit_immutability)
+# Alembic revision (API từ chối khởi động nếu khác 0004_hot_path_indexes)
 docker compose exec postgres psql -U learnguard_migrator -d learnguard -c "SELECT version_num FROM alembic_version"
 
 # Runtime role không có quyền DDL và không sửa/xóa được audit

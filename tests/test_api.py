@@ -433,6 +433,65 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(repeated.status_code, 201)
         self.assertNotEqual(created.json["intervention_id"], repeated.json["intervention_id"])
 
+    def test_input_size_limits(self):
+        limit = self.app.config["MAX_CONTENT_LENGTH"]
+        self.assertGreaterEqual(limit, 1024)
+        case_path = "/api/v1/risk-predictions/pred-1/case-decisions"
+
+        # Above the HTTP body ceiling the request is refused before any field is read.
+        oversized = self.client.post(
+            case_path,
+            json={"disposition": "monitor", "reason": "x" * (limit + 1024)},
+            headers=self.advisor,
+        )
+        self.assertEqual(oversized.status_code, 413)
+        self.assertEqual(oversized.json["error"], "payload_too_large")
+        self.assertTrue(oversized.headers.get("X-Request-ID"))
+
+        # One field above its own cap is rejected without storing a row.
+        too_long_reason = self.client.post(
+            case_path,
+            json={"disposition": "monitor", "reason": "x" * 2001},
+            headers=self.advisor,
+        )
+        self.assertEqual(too_long_reason.status_code, 422)
+        self.assertEqual(too_long_reason.json["error"], "invalid_request")
+        self.assertIn("reason must be at most 2000", too_long_reason.json["detail"])
+        with connect(self.db_path) as db:
+            stored = db.execute("SELECT COUNT(*) FROM case_decisions").fetchone()[0]
+        self.assertEqual(stored, 0)
+
+        # The cap is inclusive, so a value exactly at the limit still succeeds.
+        accepted = self.client.post(
+            case_path,
+            json={"disposition": "monitor", "reason": "x" * 2000},
+            headers=self.advisor,
+        )
+        self.assertEqual(accepted.status_code, 201)
+
+        thread_path = "/api/v1/assistant/threads"
+        rejected_thread = self.client.post(
+            thread_path, json={"title": "t" * 201}, headers=self.advisor
+        )
+        self.assertEqual(rejected_thread.status_code, 422)
+        self.assertEqual(rejected_thread.json["error"], "invalid_request")
+        self.assertIn("title must be at most 200", rejected_thread.json["detail"])
+        created = self.client.post(thread_path, json={"title": "t" * 200}, headers=self.advisor)
+        self.assertEqual(created.status_code, 201)
+        thread_id = created.json["thread_id"]
+
+        long_message = self.client.post(
+            f"/api/v1/assistant/threads/{thread_id}/messages",
+            json={"content": "m" * 8001},
+            headers=self.advisor,
+        )
+        self.assertEqual(long_message.status_code, 422)
+        self.assertIn("content must be at most 8000", long_message.json["detail"])
+        messages = self.client.get(
+            f"/api/v1/assistant/threads/{thread_id}/messages", headers=self.advisor
+        ).json
+        self.assertEqual(messages["count"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

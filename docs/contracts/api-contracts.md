@@ -526,11 +526,18 @@ Mọi lỗi trả JSON:
 | `409` | `request_in_progress` | Request trùng đang chạy hoặc thread đang xử lý lượt khác trong API process |
 | `409` | `idempotency_key_reused` | Cùng khóa idempotency nhưng payload message khác |
 | `409` | `student_scope_mismatch` | Lượt hỏi đổi student trong conversation đã gắn identity |
+| `413` | `payload_too_large` | Body JSON vượt `LEARNGUARD_MAX_BODY_BYTES` (mặc định 1 MiB) |
 | `422` | `invalid_request` / `invalid_parameter` | Vi phạm schema, luật nghiệp vụ, hoặc query param sai |
 | `503` | `database_unavailable` | Lỗi DB (không lộ chi tiết SQL) |
 
 `detail` chỉ có ở một số lỗi (`invalid_request`, `invalid_parameter`). `request_id`
 luôn có và trùng header `X-Request-ID`.
+
+Ngoài trần body, từng trường văn bản có giới hạn riêng (`FIELD_LIMITS` trong `api.py`, tính theo
+ký tự): `title` 200, `content` 8000, `reason` 2000, `note` 2000, `edited_text` 20000,
+`comment` 1000, `action` 500, `owner`/`action_owner` 200, `student_id` 32 (kể cả trong
+`context` của message), `module_code`/`presentation_code` 16, `follow_up_day` 32, `category` 64.
+Vượt giới hạn → `422 invalid_request` với `detail` nêu tên trường và giới hạn.
 
 ## 13. Pagination và ordering
 

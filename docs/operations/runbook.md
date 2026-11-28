@@ -168,7 +168,7 @@ Sau khi xác nhận, đổi `LEARNGUARD_POSTGRES_DB` trong `.env`/secret deploym
 
 - **Release/config:** ghi lại image tag/commit và checksum cấu hình không bí mật trước deploy. Nếu health/smoke không đạt, dừng dịch vụ, quay lại image tag trước và khôi phục `.env`/secret version trước. Không rollback bằng cách in secrets vào terminal/log.
 - **Model:** batch prediction đã import là dữ liệu bất biến theo run/model. Không ghi đè artifact trong cùng version. Chọn lại artifact+manifest khớp checksum, dùng version mới; rollback inference bằng cách deploy artifact/version trước rồi batch lại với idempotency key mới phù hợp. Không xóa prediction/audit cũ để “hoàn tác”.
-- **Schema:** chạy Alembic bằng migration owner; ứng dụng runtime chỉ xác minh revision hiện hành (`0003_audit_immutability`) và không có DDL. Không downgrade tự động. Trước release tạo backup và thử nâng cấp/restore ở staging; ưu tiên forward-fix đã duyệt nếu schema mới đã có dữ liệu.
+- **Schema:** chạy Alembic bằng migration owner; ứng dụng runtime chỉ xác minh revision hiện hành (`0004_hot_path_indexes`) và không có DDL. Không downgrade tự động. Trước release tạo backup và thử nâng cấp/restore ở staging; ưu tiên forward-fix đã duyệt nếu schema mới đã có dữ liệu.
 - **Provider:** đặt provider về `none`, xóa approval/key khỏi runtime secrets và restart. Brief fallback mới sẽ vẫn ghi rõ lý do; brief đã lưu không tự bị sửa.
 
 ## Xử lý sự cố

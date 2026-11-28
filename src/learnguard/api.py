@@ -55,6 +55,27 @@ from .db import (
 from .oidc import InvalidAccessToken, verify_access_token
 
 ASSISTANT_HISTORY_LIMIT = 6
+DEFAULT_MAX_BODY_BYTES = 1024 * 1024
+
+# Ceilings for stored free text: they bound row size, audit volume and prompts.
+# The HTTP body ceiling stops absurd payloads; these stop one oversized field.
+# Keyed by request field name, so errors name the field the client sent.
+FIELD_LIMITS = {
+    "student_id": 32,
+    "module_code": 16,
+    "presentation_code": 16,
+    "title": 200,
+    "content": 8000,
+    "reason": 2000,
+    "note": 2000,
+    "edited_text": 20000,
+    "action": 500,
+    "owner": 200,
+    "action_owner": 200,
+    "follow_up_day": 32,
+    "category": 64,
+    "comment": 1000,
+}
 
 _IGNORED_HISTORY_STATUSES = frozenset(
     {
@@ -166,6 +187,20 @@ def _get_shap_direction(shap_value: float | None, metadata_valid: bool) -> str:
 logger = logging.getLogger(__name__)
 
 
+def _max_body_bytes() -> int:
+    """Body ceiling so one request cannot buffer an unbounded JSON document."""
+    raw = os.getenv("LEARNGUARD_MAX_BODY_BYTES")
+    if not raw:
+        return DEFAULT_MAX_BODY_BYTES
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError("LEARNGUARD_MAX_BODY_BYTES must be an integer") from exc
+    if value < 1024:
+        raise RuntimeError("LEARNGUARD_MAX_BODY_BYTES must be at least 1024")
+    return value
+
+
 def _wait_for_database(path: str, timeout: float = 120.0, delay: float = 2.0) -> None:
     """Retry the startup schema check while PostgreSQL is still coming up.
 
@@ -196,6 +231,7 @@ def create_app(config: dict | None = None) -> Flask:
         DB_PATH=os.getenv("LEARNGUARD_DATABASE_URL") or os.getenv("LEARNGUARD_DB", "learnguard.db"),
         AUTH_MODE=os.getenv("LEARNGUARD_AUTH_MODE", "token"),
         ENVIRONMENT=os.getenv("LEARNGUARD_ENV", "production"),
+        MAX_CONTENT_LENGTH=_max_body_bytes(),
         ADMIN_TOKEN=os.getenv("LEARNGUARD_ADMIN_TOKEN"),
         ADVISOR_TOKEN=os.getenv("LEARNGUARD_ADVISOR_TOKEN"),
         OIDC_ISSUER=os.getenv("LEARNGUARD_OIDC_ISSUER"),
@@ -342,6 +378,13 @@ def create_app(config: dict | None = None) -> Flask:
         if unknown:
             raise ValueError(f"unknown fields: {', '.join(unknown)}")
 
+    def bounded(value, field: str):
+        """Reject oversized text; each endpoint keeps its own type checks."""
+        limit = FIELD_LIMITS[field]
+        if isinstance(value, str) and len(value) > limit:
+            raise ValueError(f"{field} must be at most {limit} characters")
+        return value
+
     def thread_access_denied(thread: dict):
         """Resource-level authorization: advisors may only touch their own threads.
 
@@ -361,6 +404,10 @@ def create_app(config: dict | None = None) -> Flask:
     @app.errorhandler(MalformedJSON)
     def malformed(error):
         return jsonify(error="malformed_json", detail=str(error), request_id=g.request_id), 400
+
+    @app.errorhandler(413)
+    def payload_too_large(_error):
+        return jsonify(error="payload_too_large", request_id=g.request_id), 413
 
     @app.errorhandler(404)
     def not_found(_error):
@@ -620,6 +667,8 @@ def create_app(config: dict | None = None) -> Flask:
         required(body, "base_version", "decision")
         if isinstance(body["base_version"], bool) or not isinstance(body["base_version"], int):
             raise TypeError("base_version must be an integer")
+        bounded(body.get("reason"), "reason")
+        bounded(body.get("edited_text"), "edited_text")
         review = AdvisorReview(
             brief_id=brief_id,
             base_version=body["base_version"],
@@ -691,6 +740,9 @@ def create_app(config: dict | None = None) -> Flask:
         body = payload()
         only_fields(body, "disposition", "reason", "action_owner", "follow_up_day")
         required(body, "disposition", "reason")
+        bounded(body["reason"], "reason")
+        bounded(body.get("action_owner"), "action_owner")
+        bounded(body.get("follow_up_day"), "follow_up_day")
         decision = CaseDecision(
             prediction_id=prediction_id,
             disposition=body["disposition"],
@@ -759,6 +811,8 @@ def create_app(config: dict | None = None) -> Flask:
         owner = body["owner"].strip()
         if not action or not owner:
             raise ValueError("action and owner required")
+        bounded(action, "action")
+        bounded(owner, "owner")
         with connect(app.config["DB_PATH"]) as db:
             decision = db.execute(
                 "SELECT * FROM case_decisions WHERE decision_id=?", (decision_id,)
@@ -817,6 +871,7 @@ def create_app(config: dict | None = None) -> Flask:
         note = body["note"].strip()
         if not note:
             raise ValueError("note required")
+        bounded(note, "note")
         with connect(app.config["DB_PATH"]) as db:
             if not db.execute(
                 "SELECT 1 FROM interventions WHERE intervention_id=?", (intervention_id,)
@@ -1677,6 +1732,10 @@ def create_app(config: dict | None = None) -> Flask:
         module_code = body.get("module_code")
         presentation_code = body.get("presentation_code")
         title = body.get("title")
+        bounded(student_id, "student_id")
+        bounded(module_code, "module_code")
+        bounded(presentation_code, "presentation_code")
+        bounded(title, "title")
 
         if not title:
             if student_id:
@@ -1751,6 +1810,7 @@ def create_app(config: dict | None = None) -> Flask:
         user_content = str(body["content"]).strip()
         if not user_content:
             raise ValueError("content required")
+        bounded(user_content, "content")
         idempotency_key = body.get("idempotency_key")
         if idempotency_key is not None and (
             not isinstance(idempotency_key, str)
@@ -1767,6 +1827,8 @@ def create_app(config: dict | None = None) -> Flask:
         with connect(app.config["DB_PATH"]) as db:
             thread = get_assistant_thread(db, thread_id)
             ctx = body.get("context") if isinstance(body.get("context"), dict) else {}
+            for field in ("student_id", "module_code", "presentation_code"):
+                bounded(ctx.get(field), field)
             if thread:
                 # Authorize before writing a message, auditing or invoking the LLM.
                 denied = thread_access_denied(thread)
@@ -2032,6 +2094,8 @@ def create_app(config: dict | None = None) -> Flask:
 
         category = body.get("category")
         comment = body.get("comment")
+        bounded(category, "category")
+        bounded(comment, "comment")
         feedback_id = f"fb-{uuid4().hex[:12]}"
 
         with connect(app.config["DB_PATH"]) as db:
