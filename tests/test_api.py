@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from math import nan
 from pathlib import Path
+from unittest import mock
 
 from provenance_fixtures import with_verified_provenance
 
@@ -491,6 +492,18 @@ class ApiTests(unittest.TestCase):
             f"/api/v1/assistant/threads/{thread_id}/messages", headers=self.advisor
         ).json
         self.assertEqual(messages["count"], 0)
+
+    def test_max_body_bytes_configuration_is_validated(self):
+        config = {"TESTING": True, "DB_PATH": str(self.db_path)}
+        garbage = mock.patch.dict(os.environ, {"LEARNGUARD_MAX_BODY_BYTES": "1MiB"})
+        with garbage, self.assertRaisesRegex(RuntimeError, "must be an integer"):
+            create_app(config)
+        too_small = mock.patch.dict(os.environ, {"LEARNGUARD_MAX_BODY_BYTES": "512"})
+        with too_small, self.assertRaisesRegex(RuntimeError, "at least 1024"):
+            create_app(config)
+        with mock.patch.dict(os.environ, {"LEARNGUARD_MAX_BODY_BYTES": "2048"}):
+            app = create_app(config)
+        self.assertEqual(app.config["MAX_CONTENT_LENGTH"], 2048)
 
 
 if __name__ == "__main__":
