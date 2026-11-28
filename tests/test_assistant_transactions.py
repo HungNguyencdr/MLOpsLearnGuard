@@ -28,8 +28,10 @@ from learnguard.api import create_app
 from learnguard.contracts import (
     CUTOFF_DAY,
     FEATURE_SCHEMA_VERSION,
+    FEATURES,
     RiskFactor,
     RiskPrediction,
+    SHAPMetadata,
     StudentKey,
 )
 from learnguard.db import (
@@ -79,12 +81,15 @@ class AssistantTransactionTests(unittest.TestCase):
             risk_score=0.81,
             threshold=0.4004,
             predicted_label=1,
-            risk_factors=[RiskFactor("vle_total_clicks", 6, 0.3, "ev-tx-1")],
+            risk_factors=[RiskFactor("vle_total_clicks", 6, 0.3, "ev-tx-1", ["snap-tx-1"])],
             limitations=["Day 27 only"],
+            shap=SHAPMetadata("at_risk", "raw", 0.4, "top_k"),
         )
         prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
             set_oidc_subject_active(db, "advisor-tx", True)
+            features = {feature: 0 for feature in FEATURES}
+            features["vle_total_clicks"] = 6
             insert_predictions(
                 db,
                 [prediction],
@@ -331,11 +336,14 @@ class AdvisorWriteTransactionTests(unittest.TestCase):
             risk_score=0.66,
             threshold=0.4004,
             predicted_label=1,
-            risk_factors=[RiskFactor("vle_total_clicks", 3, 0.1, "ev-rv-1")],
+            risk_factors=[RiskFactor("vle_total_clicks", 3, 0.1, "ev-rv-1", ["snap-rv-1"])],
             limitations=["Day 27 only"],
+            shap=SHAPMetadata("at_risk", "raw", 0.4, "top_k"),
         )
         prediction, snapshots = with_verified_provenance(prediction)
         with connect(self.db_path) as db:
+            features = {feature: 0 for feature in FEATURES}
+            features["vle_total_clicks"] = 3
             insert_predictions(
                 db,
                 [prediction],

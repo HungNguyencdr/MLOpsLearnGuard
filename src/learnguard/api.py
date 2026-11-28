@@ -85,6 +85,8 @@ _IGNORED_HISTORY_STATUSES = frozenset(
         "ambiguous_student",
         "student_id_mismatch",
         "interrupted",
+        "passed_fallback",
+        "failed_validation",
     }
 )
 
@@ -1498,19 +1500,20 @@ def create_app(config: dict | None = None) -> Flask:
                 else:
                     for _delta in stream:
                         pass
+                    from . import assistant_context
+
                     raw_text = "".join(raw_parts) or "".join(text_parts)
+                    # The prompt asks the provider for REF aliases; map them back
+                    # to verified evidence IDs before validating or citing them.
+                    raw_text = assistant_context._expand_evidence_aliases(raw_text, context or {})
                     validation_status = _stream_validation_status(context, raw_text)
                     if validation_status == "passed":
-                        from . import assistant_context
-
                         cited = list(
                             dict.fromkeys(assistant_context.EVIDENCE_TAG_PATTERN.findall(raw_text))
                         )
                         citations = cited
                         text_parts.append(assistant_context._sanitize_advisor_output(raw_text))
                     else:
-                        from . import assistant_context
-
                         fallback = assistant_context.generate_assistant_fallback(
                             context or {}, user_content
                         )

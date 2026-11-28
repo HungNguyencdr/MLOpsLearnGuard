@@ -29,15 +29,17 @@ Backend **không** sửa `SYSTEM_PROMPT`, `UNSAFE_TERMS`, `EVIDENCE_TAG_PATTERN`
 
 ### 2.1 Prompt version và provider adapter
 
-- AI Chat dùng `CHAT_PROMPT_VERSION` (giá trị hiện tại `assistant-chat-v2`); tên cũ
+- AI Chat dùng `CHAT_PROMPT_VERSION` (giá trị hiện tại `assistant-chat-v3`); tên cũ
   `ASSISTANT_PROMPT_VERSION` vẫn được giữ làm alias tương thích.
 - Advisor Brief dùng `ADVISOR_BRIEF_PROMPT_VERSION` (giá trị `advisor-v1`); `PROMPT_VERSION`
   tiếp tục là alias được ghi vào `AdvisorBrief.prompt_version` và `brief.created` audit.
 - Chat JSON response giữ schema hiện tại. SSE metadata không còn trả trường `model` để tránh
   lộ cấu hình provider; event audit `assistant_response` ghi `prompt_version=CHAT_PROMPT_VERSION`
   trong cột audit hiện hữu, không thêm cột database.
-- Timeout provider là 30 giây cho từng request. HTTP error/timeout/response rỗng được truyền
-  về orchestration để chạy fallback; không retry tự động.
+- Timeout theo từng provider: 30 giây cho OpenAI-compatible cloud và Claude, 10 giây cho
+  Gemini (mỗi lần thử), và `LEARNGUARD_OPENSOURCE_TIMEOUT_SECONDS` (mặc định 240) cho
+  self-hosted OpenAI-compatible. HTTP error/timeout/response rỗng được truyền về orchestration
+  để chạy fallback; chỉ Gemini retry 429/503/504/timeout (tối đa 4 lần thử).
 
 ### 2.2 Citation, claim validation và streaming
 
@@ -97,9 +99,13 @@ Hành vi bên trong (không thay đổi bởi backend):
 1. Nếu `provider is None` → `generate_assistant_fallback()`.
 2. Gọi `provider(system_prompt, user_prompt)` với system prompt và user prompt do Prompt Engine dựng.
 3. Quét `UNSAFE_TERMS` trong văn bản (lowercase).
-4. Quét `EVIDENCE_TAG_PATTERN` để tìm `[evidence:...]` không nằm trong `valid_evidence` → fallback.
-5. Chuẩn hoá citations và loại mọi token `[evidence:...]` khỏi `content`.
-6. Bắt `ValueError/KeyError/TypeError/TimeoutError/OSError/RuntimeError/IndexError` → fallback.
+4. Ánh xạ citation alias `[evidence:REFn]` trong output sang evidence ID chuẩn trước khi validate.
+5. Quét `EVIDENCE_TAG_PATTERN` để tìm tag không nằm trong `valid_evidence`; yêu cầu provider sửa một lần, sau đó fallback nếu vẫn không hợp lệ.
+6. Nếu output không có tag, chỉ suy luận citation khi chủ đề đặc trưng khớp và có giá trị quan sát hoặc SHAP khớp với evidence. Claim định lượng không có citation khớp bị từ chối.
+7. SHAP trong một mệnh đề có tag phải khớp SHAP của chính evidence được tag; kiểm tra SHAP toàn cục cũng từ chối giá trị không tồn tại trong metadata đã xác minh.
+8. Với câu hỏi yếu tố đóng góp lớn nhất hoặc câu hỏi nhắc lại yếu tố đó, kiểm tra câu trả lời với evidence SHAP dẫn đầu do backend chọn. Nếu câu trả lời sai sau một lần yêu cầu sửa, trả fallback tập trung vào đúng evidence đó.
+9. Chuẩn hoá citations và loại mọi token `[evidence:...]` khỏi `content`.
+10. Bắt `ValueError/KeyError/TypeError/TimeoutError/OSError/RuntimeError/IndexError` → fallback.
 
 ## 3. `chat_history` — format, giới hạn, cách truyền
 
@@ -201,30 +207,31 @@ Backend chọn prediction bằng `_student_prediction()` trước khi gọi bấ
 
 ## 6. Citation format
 
-- Định dạng tag trong văn bản model: `[evidence:<evidence_id>]`.
-- `evidence_id` hợp lệ = khóa của `context["valid_evidence"]`, sinh từ
-  `risk_factors[].evidence_id` của chính prediction đó.
-- Tag không hợp lệ → hallucination → `generate_assistant_fallback()`.
-- `citations` trong kết quả non-streaming: danh sách id model đã cite (sort) nếu có tag;
-  nếu model không cite tag nào → một tập con 3 evidence id hợp lệ (tập con này không bảo đảm
-  thứ tự trước khi sort, nên không phải lúc nào cũng là 3 id "đầu tiên" theo alphabet).
+- Prompt đưa cho model các alias ngắn như `[evidence:REF1]`, mỗi alias ánh xạ tới đúng một evidence trong context.
+- Backend ánh xạ alias về `evidence_id` chuẩn từ `context["valid_evidence"]` trước khi validate; đây là ID từ
+  `risk_factors[].evidence_id` của prediction hiện tại.
+- Alias không được cung cấp hoặc evidence ID không hợp lệ → yêu cầu provider sửa một lần; vẫn không hợp lệ thì fallback.
+- `citations` non-streaming luôn chứa evidence ID chuẩn đã xác minh. Nếu output không có tag, backend chỉ suy luận citation
+  khi từ khóa chủ đề đặc trưng khớp và giá trị quan sát hoặc SHAP khớp evidence; không suy luận theo vị trí. Claim định lượng không có khớp xác minh bị từ chối. Không tìm được khớp thì `citations=[]`.
+- Giá trị SHAP được kiểm tra riêng với metadata SHAP đã xác minh và phải khớp evidence được cite; không bị tính nhầm là số liệu quan sát của đặc trưng.
+- Câu hỏi cụ thể về yếu tố đóng góp cao nhất hoặc nhắc lại yếu tố đó được đối chiếu với evidence SHAP dẫn đầu đã chọn từ context (so khớp cụm từ theo ranh giới từ để tránh nhầm “yếu tố đóng góp” thành “yếu tố đó”). Nếu LLM nêu yếu tố khác, bỏ qua số liệu quan sát, SHAP hoặc citation tương ứng sau lần sửa duy nhất, fallback trả lời trực tiếp bằng evidence dẫn đầu đã xác minh.
+- Fallback tổng quát xếp các evidence có SHAP cao nhất trước và chỉ trình bày tối đa ba tín hiệu quan sát cùng giá trị SHAP tương ứng.
 - Backend xoá mọi tag `[evidence:...]` khỏi `content` trước khi trả/lưu.
-- Streaming: backend **không** yêu cầu model cite; sau khi stream xong, `citations` =
-  3 evidence id hợp lệ đầu tiên (sort) — xem §8.
+- Streaming: backend chỉ phát kết quả sau khi output hoàn chỉnh vượt guardrails; `citations`
+  chỉ chứa evidence id được cite trong output hợp lệ — xem §8.
 
 ## 7. Guardrail execution boundaries
 
 | Bước | Chạy ở đâu | Ghi chú |
 |---|---|---|
 | System prompt + `UNSAFE_TERMS` + `EVIDENCE_TAG_PATTERN` | Prompt Engine | Backend không sửa |
-| Phát hiện unsafe term / hallucinated evidence | `execute_assistant_turn` (non-stream) | Vi phạm → fallback rule-template |
-| Kiểm tra sau stream | `api._stream_validation_status()` → `assistant_context.validate_assistant_response()` | Chỉ chạy **sau khi** toàn bộ nội dung đã gửi client |
+| Phát hiện unsafe term / hallucinated evidence | `execute_assistant_turn` (non-stream) | Vi phạm → yêu cầu provider sửa output một lần; vẫn vi phạm → fallback rule-template |
+| Kiểm tra trước streaming | `execute_assistant_turn()` → `assistant_context.validate_assistant_response()` | Buffer toàn bộ output; chỉ phát sau khi hợp lệ |
 | Fallback rule-template | `generate_assistant_fallback()` | Nội dung an toàn, `generation_method="rule_template"` |
 
-Giới hạn đã biết của streaming: guardrail không thể chặn nội dung trước khi tới client. Khi
-phát hiện vi phạm, backend **không** sửa nội dung model; nó lưu
-`validation_status="failed_validation"` và gửi event `error` để frontend/cố vấn xử lý.
-Đây là giới hạn cố hữu của true streaming, đã được team chấp nhận.
+Streaming hiện là pseudo/guarded SSE: backend buffer output, chạy guardrails, sau đó phát một
+token đã được kiểm tra; nếu output vi phạm, backend phát Safe Fallback thay cho nội dung chưa
+được xác thực. Không phát claim cho client trước khi validation hoàn tất.
 
 ## 8. Generation method và validation status
 
@@ -263,8 +270,10 @@ JSONDecodeError), `provider_unavailable` (OSError). Các nhãn này **không** x
 
 ## 10. Timeout và cancellation
 
-- HTTP call tới provider dùng timeout mặc định **30 giây** cho mỗi request
-  (`advisor.py`: `timeout: int = 30` ở các helper non-stream và stream). Không có retry tự động.
+- HTTP call tới provider dùng `PROVIDER_TIMEOUT_SECONDS = 30` cho OpenAI-compatible cloud và
+  Claude, `timeout=10` cho Gemini, và `_opensource_timeout()` (mặc định 240 giây) cho
+  self-hosted. Gemini retry tối đa 4 lần cho 429/503/504 và timeout kết nối; provider khác
+  không retry tự động.
 - Không có transaction/connection/row lock nào mở trong lúc chờ provider (phase A commit trước).
 - Client ngắt stream → `GeneratorExit`: backend gọi `close()` trên generator provider (nếu có),
   lưu reply với `validation_status="interrupted"` khi đã có nội dung, rồi re-raise.
@@ -293,7 +302,7 @@ Không có item nào ở trên được đánh dấu hoàn thành khi code chưa
 - [ ] Xác nhận `chat_history` được render đúng thứ tự cũ → mới khi dùng đường native.
 - [ ] Xác nhận role `"user"`/`"assistant"` là đúng cho mọi provider.
 - [ ] Xác nhận `valid_evidence` keys trùng `risk_factors[].evidence_id`.
-- [ ] Xác nhận `[evidence:<id>]` là định dạng tag duy nhất được chấp nhận.
+- [ ] Xác nhận alias `[evidence:REFn]` được ánh xạ chính xác về evidence ID chuẩn trước validation.
 - [ ] Xác nhận `ASSISTANT_READY`/`ASSISTANT_FALLBACK` và các khóa `content`, `citations`,
       `generation_method`, `validation_status` là contract ổn định.
 - [ ] Xác nhận hành vi fallback khi provider `None`, unsafe term, hallucinated evidence.

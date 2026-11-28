@@ -53,6 +53,12 @@ PROVIDER_CONFIG = {
     },
 }
 
+# Per-provider request timeouts after the llm branch merge: OpenAI-compatible
+# cloud models keep 30s, Gemini uses a short timeout because transient failures
+# are retried, and self-hosted OpenAI-compatible servers get a long timeout.
+EXPECTED_TIMEOUT = {"openai": 30, "gemini": 10, "claude": 30, "opensource": 240}
+GEMINI_RETRY_ATTEMPTS = 4
+
 
 class ProviderAdapterTests(unittest.TestCase):
     def _success_payload(self, provider: str) -> dict:
@@ -104,7 +110,7 @@ class ProviderAdapterTests(unittest.TestCase):
                 self.assertEqual(request.args[0], self._expected_url(name))
                 kwargs = request.kwargs
                 self._assert_auth(name, kwargs["headers"])
-                self.assertEqual(kwargs["timeout"], 30)
+                self.assertEqual(kwargs["timeout"], EXPECTED_TIMEOUT[name])
                 self.assertNotIn("test-key", request.args[0])
                 if name in {"openai", "opensource"}:
                     self.assertEqual(
@@ -159,7 +165,7 @@ class ProviderAdapterTests(unittest.TestCase):
                 request = post.call_args
                 self.assertEqual(request.args[0], self._expected_url(name, streaming=True))
                 self._assert_auth(name, request.kwargs["headers"])
-                self.assertEqual(request.kwargs["timeout"], 30)
+                self.assertEqual(request.kwargs["timeout"], EXPECTED_TIMEOUT[name])
                 self.assertTrue(request.kwargs["stream"])
                 response.raise_for_status.assert_called_once_with()
                 response.close.assert_called_once_with()
@@ -167,7 +173,7 @@ class ProviderAdapterTests(unittest.TestCase):
                 if name in {"openai", "opensource", "claude"}:
                     self.assertTrue(request.kwargs["json"]["stream"])
 
-    def test_http_errors_and_timeouts_propagate_without_retry_or_key_in_url(self):
+    def test_http_errors_and_timeouts_propagate_and_never_leak_keys(self):
         for name, env in PROVIDER_CONFIG.items():
             for failure in (
                 requests.HTTPError("provider returned 500"),
@@ -181,7 +187,13 @@ class ProviderAdapterTests(unittest.TestCase):
                         provider = configured_assistant_provider()
                         with self.assertRaises(type(failure)):
                             provider("system prompt", "user prompt")
-                    post.assert_called_once()
+                    # Gemini retries transient timeouts; other providers fail fast.
+                    expected_calls = (
+                        GEMINI_RETRY_ATTEMPTS
+                        if name == "gemini" and isinstance(failure, requests.Timeout)
+                        else 1
+                    )
+                    self.assertEqual(post.call_count, expected_calls)
                     self.assertNotIn("test-key", post.call_args.args[0])
 
     def test_stream_http_errors_and_timeouts_propagate_and_close_open_responses(self):
@@ -211,7 +223,8 @@ class ProviderAdapterTests(unittest.TestCase):
                     provider = configured_assistant_stream_provider()
                     with self.assertRaises(requests.Timeout):
                         list(provider("system prompt", "user prompt"))
-                post.assert_called_once()
+                expected_calls = GEMINI_RETRY_ATTEMPTS if name == "gemini" else 1
+                self.assertEqual(post.call_count, expected_calls)
 
     def test_malformed_non_streaming_responses_are_rejected(self):
         malformed = {
