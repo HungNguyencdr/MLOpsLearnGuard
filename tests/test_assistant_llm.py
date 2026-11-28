@@ -437,15 +437,18 @@ class TestAssistantLLM(unittest.TestCase):
                 prov("sys", "usr")
 
     def test_chat_providers_require_explicit_approval(self) -> None:
-        with patch.dict(
-            os.environ,
-            {
-                "LEARNGUARD_LLM_PROVIDER": "opensource",
-                "LEARNGUARD_OPENSOURCE_BASE_URL": "http://127.0.0.1:11434/v1",
-                "LEARNGUARD_OPENSOURCE_MODEL": "qwen2.5:3b",
-            },
-            clear=True,
-        ), patch("learnguard.advisor.requests.post") as post:
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "LEARNGUARD_LLM_PROVIDER": "opensource",
+                    "LEARNGUARD_OPENSOURCE_BASE_URL": "http://127.0.0.1:11434/v1",
+                    "LEARNGUARD_OPENSOURCE_MODEL": "qwen2.5:3b",
+                },
+                clear=True,
+            ),
+            patch("learnguard.advisor.requests.post") as post,
+        ):
             provider = configured_assistant_provider()
             self.assertIsNotNone(provider)
             with self.assertRaises(OSError):
@@ -467,9 +470,7 @@ class TestAssistantLLM(unittest.TestCase):
     @patch("learnguard.advisor.requests.post")
     def test_configured_opensource_assistant_provider(self, post: Mock) -> None:
         response = Mock()
-        response.json.return_value = {
-            "choices": [{"message": {"content": "Local model reply"}}]
-        }
+        response.json.return_value = {"choices": [{"message": {"content": "Local model reply"}}]}
         post.return_value = response
 
         provider = configured_assistant_provider()
@@ -791,9 +792,7 @@ class TestAssistantAI04Guardrails(unittest.TestCase):
             context=self.context,
         )
         self.assertFalse(valid)
-        self.assertTrue(
-            any("no matching verified citation" in problem for problem in problems)
-        )
+        self.assertTrue(any("no matching verified citation" in problem for problem in problems))
 
     def test_inconsistent_reply_is_replaced_with_current_verified_evidence(self) -> None:
         context = dict(self.context)

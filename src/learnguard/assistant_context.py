@@ -316,9 +316,7 @@ def _feature_topic_matches(feature: str, text: str) -> bool:
 
     generic_markers = {"điểm", "đăng ký", "hệ thống", "lms", "tương tác", "hỗ trợ"}
     markers = _FEATURE_TOPIC_KEYWORDS.get(feature, ())
-    return any(
-        marker not in generic_markers and marker in normalized_text for marker in markers
-    )
+    return any(marker not in generic_markers and marker in normalized_text for marker in markers)
 
 
 def _top_shap_evidence(context: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
@@ -381,7 +379,9 @@ def _validate_primary_factor_answer(
 
     observed = info.get("observed_value")
     has_observed = _number_matches(response_text, observed)
-    if observed == 0 and any(marker in response_text.casefold() for marker in _ZERO_NEGATION_MARKERS):
+    if observed == 0 and any(
+        marker in response_text.casefold() for marker in _ZERO_NEGATION_MARKERS
+    ):
         has_observed = True
     if _is_finite_number(observed) and not has_observed:
         return [f"Answer omits the observed value for the highest-SHAP factor ({evidence_id})"]
@@ -445,9 +445,7 @@ def _validate_uncited_evidence_claims(
             continue
         if not _QUANTIFIED_EVIDENCE_PATTERN.search(clause):
             continue
-        claim_numbers = [
-            value for value in _numeric_values(clause) if value not in ignored_values
-        ]
+        claim_numbers = [value for value in _numeric_values(clause) if value not in ignored_values]
         has_zero_claim = any(marker in clause.casefold() for marker in _ZERO_NEGATION_MARKERS)
         if not claim_numbers and not has_zero_claim:
             continue
@@ -800,8 +798,7 @@ def _citation_alias_map(context: dict[str, Any]) -> dict[str, str]:
 
 def _expand_evidence_aliases(response_text: str, context: dict[str, Any]) -> str:
     aliases = {
-        alias.casefold(): evidence_id
-        for alias, evidence_id in _citation_alias_map(context).items()
+        alias.casefold(): evidence_id for alias, evidence_id in _citation_alias_map(context).items()
     }
     return EVIDENCE_TAG_PATTERN.sub(
         lambda match: f"[evidence:{aliases.get(match.group(1).casefold(), match.group(1))}]",
@@ -1027,9 +1024,7 @@ def _validate_cited_clause(
             if not _is_finite_number(expected_shap) or not any(
                 abs(claimed - float(expected_shap)) <= 0.001 for claimed in shap_claims
             ):
-                problems.append(
-                    f"SHAP claim does not match cited evidence {eid} ({feature})"
-                )
+                problems.append(f"SHAP claim does not match cited evidence {eid} ({feature})")
 
         # 3. Kiểm tra nhất quán số liệu của phân đoạn gắn với evidence này
         if _is_finite_number(observed):
@@ -1281,9 +1276,7 @@ def _validate_turn_response(
     user_query: str,
 ) -> tuple[bool, list[str]]:
     valid_evidence = context.get("valid_evidence", {})
-    valid, problems = validate_assistant_response(
-        response_text, valid_evidence, context=context
-    )
+    valid, problems = validate_assistant_response(response_text, valid_evidence, context=context)
     if not valid:
         return valid, problems
     primary_problems = _validate_primary_factor_answer(response_text, context, user_query)
