@@ -178,6 +178,9 @@ class AssistantApiTests(unittest.TestCase):
             "LEARNGUARD_LLM_PROVIDER": "gemini",
             "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
             "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+            "LEARNGUARD_LLM_PROVIDER_APPROVED": "true",
+            "LEARNGUARD_LLM_DATA_SHARING_APPROVED": "true",
+            "LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION": "local-provisional-v1",
         },
         clear=True,
     )

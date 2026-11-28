@@ -13,7 +13,7 @@ from uuid import uuid4
 from .contracts import AdvisorBrief, RiskPrediction
 
 POSTGRES_PREFIXES = ("postgres://", "postgresql://", "postgresql+psycopg://")
-EXPECTED_POSTGRES_REVISION = "0003_audit_immutability"
+EXPECTED_POSTGRES_REVISION = "0004_hot_path_indexes"
 
 
 class _HybridRow:
@@ -238,6 +238,13 @@ CREATE TABLE IF NOT EXISTS assistant_feedback (
 );
 CREATE INDEX IF NOT EXISTS idx_assistant_msg_thread ON assistant_messages(thread_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_assistant_thr_actor ON assistant_threads(actor_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_risk_factors_prediction ON risk_factors(prediction_id);
+CREATE INDEX IF NOT EXISTS idx_case_decisions_prediction
+  ON case_decisions(prediction_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_interventions_decision ON interventions(decision_id);
+CREATE INDEX IF NOT EXISTS idx_follow_ups_intervention ON follow_ups(intervention_id);
+CREATE INDEX IF NOT EXISTS idx_audit_events_timestamp
+  ON audit_events(timestamp DESC, event_id DESC);
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_events
 BEGIN SELECT RAISE(ABORT, 'audit is append only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_events

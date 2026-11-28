@@ -425,7 +425,16 @@ class TestAssistantLLM(unittest.TestCase):
 
     def test_configured_assistant_provider_requires_keys_when_openai(self) -> None:
         """configured_assistant_provider returns callable that raises OSError if API key missing."""
-        with patch.dict(os.environ, {"LEARNGUARD_LLM_PROVIDER": "openai"}, clear=True):
+        with patch.dict(
+            os.environ,
+            {
+                "LEARNGUARD_LLM_PROVIDER": "openai",
+                "LEARNGUARD_LLM_PROVIDER_APPROVED": "true",
+                "LEARNGUARD_LLM_DATA_SHARING_APPROVED": "true",
+                "LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION": "local-provisional-v1",
+            },
+            clear=True,
+        ):
             prov = configured_assistant_provider()
             self.assertIsNotNone(prov)
             with self.assertRaises(OSError):
@@ -437,6 +446,9 @@ class TestAssistantLLM(unittest.TestCase):
             "LEARNGUARD_LLM_PROVIDER": "gemini",
             "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
             "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+            "LEARNGUARD_LLM_PROVIDER_APPROVED": "true",
+            "LEARNGUARD_LLM_DATA_SHARING_APPROVED": "true",
+            "LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION": "local-provisional-v1",
         },
         clear=True,
     )
@@ -484,6 +496,9 @@ class TestAssistantLLM(unittest.TestCase):
             "LEARNGUARD_LLM_PROVIDER": "gemini",
             "LEARNGUARD_GEMINI_API_KEY": "unit-test-key",
             "LEARNGUARD_GEMINI_MODEL": "unit-test-gemini",
+            "LEARNGUARD_LLM_PROVIDER_APPROVED": "true",
+            "LEARNGUARD_LLM_DATA_SHARING_APPROVED": "true",
+            "LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION": "local-provisional-v1",
         },
         clear=True,
     )
