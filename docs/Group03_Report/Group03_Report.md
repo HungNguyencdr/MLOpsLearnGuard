@@ -17,11 +17,11 @@
 ### 1.1. Bối cảnh & Phát biểu bài toán
 Trong các khóa học trực tuyến quy mô lớn, giảng viên và cố vấn học tập thường gặp khó khăn trong việc nhận diện sớm sinh viên có nguy cơ trượt hoặc bỏ học để can thiệp kịp thời. MLOpsLearnGuard giải quyết bài toán dự báo sớm rủi ro học tập theo kiến trúc Human-in-the-Loop:
 
-- Đầu vào (Input): Dữ liệu nhân khẩu học tĩnh, lịch sử tương tác học liệu (VLE clicks) và kết quả các bài kiểm thu thập trong 28 ngày đầu tiên từ bộ dữ liệu OULAD.
+- Đầu vào: Dữ liệu nhân khẩu học tĩnh, lịch sử tương tác học liệu (VLE clicks) và kết quả các bài kiểm thu thập trong 28 ngày đầu tiên từ bộ dữ liệu OULAD.
 
-- Quá trình xử lý (Process): Mô hình Machine Learning dự đoán xác suất rủi ro kèm các yếu tố giải thích; sau đó tầng LLM tổng hợp các tín hiệu dữ liệu này thành bản tóm tắt Advisor Brief có trích dẫn bằng chứng và kiểm soát ảo giác.
+- Quá trình xử lý: Mô hình Machine Learning dự đoán xác suất rủi ro kèm các yếu tố giải thích; sau đó tầng LLM tổng hợp các tín hiệu dữ liệu này thành bản tóm tắt Advisor Brief có trích dẫn bằng chứng và kiểm soát ảo giác.
 
-- Đầu ra (Output): Danh sách ưu tiên trên Dashboard kèm gợi ý hướng hỗ trợ để giảng viên/cố vấn học tập (đối tượng sử dụng chính) xem xét, điều chỉnh và ra quyết định can thiệp cho sinh viên.
+- Đầu ra: Danh sách ưu tiên trên Dashboard kèm gợi ý hướng hỗ trợ để giảng viên/cố vấn học tập (đối tượng sử dụng chính) xem xét, điều chỉnh và ra quyết định can thiệp cho sinh viên.
 
 ### 1.2. Mục tiêu & Phạm vi (Scope)
 Đối tượng liên quan (Stakeholders):
@@ -43,14 +43,19 @@ Ngoài phạm vi (Out-of-Scope):
 ### 1.3. Yêu cầu hệ thống
 <!-- AI_PROMPT: Điền các chỉ số cụ thể từ tài liệu thiết kế dự án vào bảng dưới đây. -->
 
-| Phân loại | Mã YC | Mô tả yêu cầu | Chỉ tiêu đo lường (Target) |
-| :--- | :--- | :--- | :--- |
-| **Chức năng (Functional)** | FR-01 | [Ví dụ: Phân loại/Dự đoán rủi ro bằng ML] | [Đầu ra chuẩn xác theo schema] |
-| **Chức năng (Functional)** | FR-02 | [Ví dụ: Giải thích & tư vấn qua LLM] | [Không ảo giác ngữ cảnh] |
-| **Phi chức năng (Non-Functional)** | NFR-01 | Độ trễ phản hồi toàn hệ thống | $P95 < \text{[X]} \text{ giây}$ |
-| **Phi chức năng (Non-Functional)** | NFR-02 | Tính sẵn sàng & Khả năng tái lập | Reproducible 100% qua Docker/Seed |
+| Mã YC | Mô tả yêu cầu | Chỉ tiêu đo lường (Target) |
+| :--- | :--- | :--- |
+| FR&#8209;01 | Tiếp nhận dữ liệu OULAD, tích hợp đa bảng và trích xuất đặc trưng tại mốc thời gian xác định. | [...] |
+| FR-02 | Data pipeline phải kiểm soát thời điểm xuất hiện của features và ngăn dữ liệu tương lai hoặc thông tin nhãn lọt vào input của mô hình. | [...] |
+| FR-03 | Sử dụng mô hình ML tự huấn luyện để dự báo nguy cơ, cung cấp risk score và thông tin phiên bản mô hình. | [...] |
+| FR-04 | Cung cấp Dashboard hiển thị danh sách sinh viên, kết quả dự báo, các chỉ số học tập quan trọng và hỗ trợ ưu tiên trường hợp cần xem xét. | [...] |
+| FR-05 | Hiển thị những tín hiệu liên quan đến dự đoán và mức độ không chắc chắn phù hợp; không trình bày dự đoán như kết luận chắc chắn về sinh viên. | [...] |
+| FR-06 | Sử dụng LLM để tạo Advisor Brief dựa trên dữ liệu học tập và hướng dẫn hỗ trợ, có khả năng đối chiếu các nhận định với dữ liệu nguồn. | [...] |
+| FR-07 | Cố vấn có thể xem, chỉnh sửa, chấp nhận hoặc từ chối Advisor Brief/đề xuất hỗ trợ; hệ thống ghi nhận quyết định và phản hồi. | [...] |
+| FR-08 | Xử lý các tình huống dữ liệu không đủ, dự báo không đáng tin cậy hoặc LLM/API không khả dụng mà không tự đưa ra kết luận hay hành động bất lợi cho sinh viên. | [...] |
+| FR-09 | Ghi nhận dữ liệu/phiên bản model/cấu hình liên quan, kết quả dự báo, các thao tác của cố vấn và trạng thái lỗi để phục vụ kiểm thử, truy vết và giám sát; có cơ chế kiểm soát truy cập. | [...] |
 
----
+Bên cạnh các yêu cầu chức năng cốt lõi trên, hệ thống được thiết kế để đảm bảo các tiêu chuẩn kỹ thuật (phi chức năng) về tính tái lập (Reproducibility) thông qua khóa phiên bản dữ liệu, cố định hạt giống ngẫu nhiên (seed = 42), kiểm tra toàn vẹn bằng mã băm SHA-256, giám sát độ trôi dữ liệu tự động (PSI) và kiểm thử tích hợp liên tục (CI đạt 100% test pass).
 
 ## 2. System Architecture & Design
 
