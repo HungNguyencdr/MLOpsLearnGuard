@@ -15,14 +15,30 @@
 ## 1. Problem & Requirements
 
 ### 1.1. Bối cảnh & Phát biểu bài toán
-<!-- AI_PROMPT: Mô tả ngắn gọn vấn đề thực tế cần giải quyết (100-150 từ). Nêu rõ đầu vào (Input), quá trình xử lý (Process) và đầu ra (Output) của hệ thống. -->
+Trong các khóa học trực tuyến quy mô lớn, giảng viên và cố vấn học tập thường gặp khó khăn trong việc nhận diện sớm sinh viên có nguy cơ trượt hoặc bỏ học để can thiệp kịp thời. MLOpsLearnGuard giải quyết bài toán dự báo sớm rủi ro học tập theo kiến trúc Human-in-the-Loop:
+
+- Đầu vào (Input): Dữ liệu nhân khẩu học tĩnh, lịch sử tương tác học liệu (VLE clicks) và kết quả các bài kiểm thu thập trong 28 ngày đầu tiên từ bộ dữ liệu OULAD.
+
+- Quá trình xử lý (Process): Mô hình Machine Learning dự đoán xác suất rủi ro kèm các yếu tố giải thích; sau đó tầng LLM tổng hợp các tín hiệu dữ liệu này thành bản tóm tắt Advisor Brief có trích dẫn bằng chứng và kiểm soát ảo giác.
+
+- Đầu ra (Output): Danh sách ưu tiên trên Dashboard kèm gợi ý hướng hỗ trợ để giảng viên/cố vấn học tập (đối tượng sử dụng chính) xem xét, điều chỉnh và ra quyết định can thiệp cho sinh viên.
 
 ### 1.2. Mục tiêu & Phạm vi (Scope)
-* **Trong phạm vi (In-Scope):**
-  * [Mục tiêu 1...]
-  * [Mục tiêu 2...]
-* **Ngoài phạm vi (Out-of-Scope):**
-  * [Giới hạn 1...]
+Đối tượng liên quan (Stakeholders):
+- Người dùng chính: Giảng viên, cố vấn học tập.
+- Đối tượng thụ hưởng: Sinh viên có nguy cơ gặp khó khăn học tập.
+- Bên liên quan khác: Đơn vị quản lý đào tạo, quản trị LMS và quản trị hệ thống.
+
+Trong phạm vi (In-Scope):
+- Thu thập, làm sạch dữ liệu OULAD và trích xuất đặc trưng tại mốc thời gian cố định.
+- Dự báo nguy cơ không hoàn thành học phần và hiển thị kết quả kèm tín hiệu giải thích trên Dashboard.
+- Sử dụng LLM sinh bản tóm tắt Advisor Brief bám sát dữ liệu thực tế và đề xuất phương án hỗ trợ.
+- Ghi nhận quyết định, phản hồi của cố vấn và theo dõi chất lượng dữ liệu, mô hình và hệ thống.
+
+Ngoài phạm vi (Out-of-Scope):
+- Tự động quyết định biện pháp can thiệp, tự động gửi cảnh báo cho sinh viên khi chưa có phê duyệt của con người, hoặc thực hiện chấm điểm/kỷ luật học vụ.
+- Đánh giá tâm lý, phẩm chất cá nhân hoặc thu thập dữ liệu nhạy cảm không cần thiết.
+- Tích hợp bắt buộc vào hệ thống LMS thương mại thực tế hay chứng minh hiệu quả giảm tỷ lệ bỏ học dài hạn ngoài môi trường thực địa.
 
 ### 1.3. Yêu cầu hệ thống
 <!-- AI_PROMPT: Điền các chỉ số cụ thể từ tài liệu thiết kế dự án vào bảng dưới đây. -->
