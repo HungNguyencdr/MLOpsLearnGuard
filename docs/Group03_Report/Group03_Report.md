@@ -48,7 +48,7 @@
 * **Data & Feature Pipeline:** [Vai trò & công nghệ]
 * **ML Inference Service:** [Vai trò & giao thức giao tiếp REST/gRPC]
 * **LLM Orchestration Layer:** [Vai trò, cơ chế RAG/Prompt/Guardrails]
-* **Storage & Monitoring:** [Database, MLflow/Tracking, Prometheus/Grafana]
+* **Storage & Monitoring:** [Database, PostgreSQL, JSON Manifests (SHA-256), Automated PSI Drift Report]
 
 ### 2.3. Các quyết định thiết kế trọng tâm (Architectural Decisions)
 | Hạng mục | Phương án lựa chọn | Phương án thay thế | Lý do đánh đổi (Trade-off) |
@@ -81,9 +81,11 @@
 ### 4.1. Kết quả thực nghiệm mô hình ML
 <!-- AI_PROMPT: Trích xuất chính xác số liệu từ file log thực nghiệm vào bảng so sánh dưới đây. Không tự ước lượng số liệu. -->
 
-| Mô hình | Accuracy | Precision | Recall | F1-Score | Độ trễ suy luận (ms) |
+| Mô hình | PR-AUC | Precision | Recall | F1-Score | Độ trễ suy luận (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Baseline ([Tên mô hình]) | [0.xx] | [0.xx] | [0.xx] | [0.xx] | [xx] |
+| **Đề xuất ([Tên mô hình])** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[xx]** |
+| **Đề xuất ([Tên mô hình])** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[xx]** |
 | **Đề xuất ([Tên mô hình])** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[xx]** |
 
 ![Biểu đồ đánh giá thực nghiệm](./images/ml_evaluation_chart.png)
@@ -114,8 +116,8 @@
 * **Lưu trữ Artifact:** Quản lý trọng số mô hình và log thực nghiệm tập trung.
 
 ### 5.3. Giám sát & Xử lý sự cố (Monitoring & Incident Handling)
-* **Metrics theo dõi:** CPU/RAM, độ trễ API ($P50, P95$), tỷ lệ lỗi HTTP 5xx, và dấu hiệu trôi dữ liệu (Data Drift).
-* **Quy trình ứng phó sự cố:** Tự động khởi động lại container (`restart: unless-stopped`), chuyển mạch dự phòng (Fallback) sang mô hình nhẹ khi dịch vụ chính gián đoạn.
+* **Metrics theo dõi:** CPU/RAM, độ trễ API ($P50, P95$), Data Drift PSI (OK / WARN / INVESTIGATE), /health & serving_info telemetry, và cơ chế BRIEF_FALLBACK (rule_template)..
+* **Quy trình ứng phó sự cố:** Tự động khởi động lại container, chuyển mạch dự phòng (Fallback) sang mô hình nhẹ khi dịch vụ chính gián đoạn.
 
 ---
 
