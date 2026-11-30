@@ -127,7 +127,7 @@ Vấn đề phương pháp luận tiếp theo đặt ra là: "Việc phân chia 
 | **2. GroupKFold** *(Kiểm thử chéo gom nhóm)* | Chia thành 5 phần dựa trên khóa `id_student`, ép toàn bộ học phần của một sinh viên nằm trọn trong Train hoặc Test. | Triệt tiêu hoàn toàn rò rỉ dữ liệu cá nhân, phản ánh đúng năng lực tổng quát hóa trên sinh viên mới cùng khóa. | **Bỏ qua yếu tố thời gian:** Vẫn trộn lẫn dữ liệu giữa các niên khóa (dùng khóa sau dự đoán ngược khóa trước), không phản ánh tác động của hiện tượng trôi dữ liệu (*Data Drift*). |
 | **3. Temporal Split** *(Phân chia theo thời gian)* | Dùng toàn bộ **khóa 2013** làm tập Train (trích **15%** làm Validation nội bộ để chọn ngưỡng và dùng `GroupKFold` 3-fold khi tìm tham số), đánh giá độc lập trên **khóa 2014** (Test). | **Tôn trọng tính nhân quả** và chống rò rỉ định danh sinh viên; mô phỏng sát nhất bài toán triển khai thực tế. | Quy trình triển khai phức tạp hơn, model có ít dữ liệu huấn luyện hơn do chỉ khai thác được dữ liệu của khóa cũ (năm 2013). |
 
-Từ phân tích đối chiếu trên, nhóm quyết định lựa chọn chiến lược kết hợp **Temporal Split** và **GroupKFold** cho quá trình huấn luyện và kiểm thử chính thức nhằm ưu tiên tính trung thực thực tế và ngăn chặn triệt để rò rỉ dữ liệu.
+Từ phân tích đối chiếu trên, nhóm quyết định lựa chọn chiến lược kết hợp **Temporal Split** cho quá trình huấn luyện và kiểm thử chính thức nhằm ưu tiên tính trung thực thực tế và ngăn chặn triệt để rò rỉ dữ liệu.
 ### 3.2. Thành phần LLM & Tích hợp Guardrails
 <!-- AI_PROMPT: Giải thích cách kết nối đầu ra của ML vào ngữ cảnh của LLM, kỹ thuật Prompting và cơ chế kiểm soát định dạng đầu ra (Structured Output / Guardrails). -->
 
@@ -140,17 +140,18 @@ Từ phân tích đối chiếu trên, nhóm quyết định lựa chọn chiế
 ## 4. Evaluation & Testing
 
 ### 4.1. Kết quả thực nghiệm mô hình ML
-<!-- AI_PROMPT: Trích xuất chính xác số liệu từ file log thực nghiệm vào bảng so sánh dưới đây. Không tự ước lượng số liệu. -->
 
-| Mô hình | PR-AUC | Precision | Recall | F1-Score | Độ trễ suy luận (ms) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Baseline ([Tên mô hình]) | [0.xx] | [0.xx] | [0.xx] | [0.xx] | [xx] |
-| **Đề xuất ([Tên mô hình])** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[xx]** |
-| **Đề xuất ([Tên mô hình])** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[xx]** |
-| **Đề xuất ([Tên mô hình])** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[0.xx]** | **[xx]** |
+| Mô hình | PR-AUC | Precision | Recall | F1 | Alert_Rate | Độ trễ suy luận (ms) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Logistic Regression | 0.663592 | 0.574427 | 0.739451 | 0.646576 | 0.566126 | [xx] |
+| Random Forest | 0.703617 | 0.516621 | 0.900578 | 0.656587 | 0.766635 | [xx] |
+| XGBoost | 0.709697 | 0.557796 | 0.823555 | 0.665111 | 0.649317 | [xx] |
+| **LightGBM** | **0.707931** | **0.558493** | **0.833382** | **0.668793** | **0.656244** | **[xx]** |
 
-![Biểu đồ đánh giá thực nghiệm](./images/ml_evaluation_chart.png)
-*Hình 3: Ma trận nhầm lẫn / Đường cong ROC-AUC trên tập kiểm thử.*
+![Biểu đồ đánh giá thực nghiệm](/docs/Group03_Report/confusion_matrices_2014.png)
+*Hình 3: Ma trận nhầm lẫn trên tập kiểm thử.*
+![Biểu đồ đánh giá thực nghiệm](/docs/Group03_Report/pr_roc_curves_2014.png)
+*Hình 3: Đường cong ROC-AUC trên tập kiểm thử.*
 
 ### 4.2. Đánh giá thành phần LLM
 * **Tỷ lệ tuân thủ định dạng (Format Compliance):** `[XX]%`
