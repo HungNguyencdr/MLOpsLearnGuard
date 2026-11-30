@@ -2,7 +2,7 @@
 > **Nhóm thực hiện:** Group 03  
 > **Giảng viên hướng dẫn:** [Điền tên Giảng viên]  
 > **Ngày hoàn thành:** Tháng 11/2026  
-
+> **Đường dẫn tới dự án:** (... link ...)
 ---
 
 ## Tóm tắt điều hành (Executive Summary)
