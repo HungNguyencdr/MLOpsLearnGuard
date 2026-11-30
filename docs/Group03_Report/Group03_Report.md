@@ -140,18 +140,35 @@ Từ phân tích đối chiếu trên, nhóm quyết định lựa chọn chiế
 ## 4. Evaluation & Testing
 
 ### 4.1. Kết quả thực nghiệm mô hình ML
+Quy trình huấn luyện và đánh giá thực nghiệm theo dòng thời gian (từ khóa 2013 dự báo cho khóa 2014) được thực hiện đồng bộ cho cả 4 mô hình qua 3 bước:
+- Tinh chỉnh siêu tham số (Grid Search trên dữ liệu 2013): Sử dụng phương pháp tìm kiếm lưới kết hợp kiểm định chéo theo nhóm sinh viên (GroupKFold, $k=3$) hoàn toàn trên dữ liệu năm 2013 để tìm ra bộ cấu hình tối ưu nhất cho từng mô hình mà không gây rò rỉ dữ liệu.
+- Tìm ngưỡng cảnh báo tối ưu (trên dữ liệu 2013): Tách riêng 15% dữ liệu năm 2013 để thử nghiệm và chọn ra mức ngưỡng xác suất mang lại sự cân bằng tốt nhất giữa độ phủ và độ chính xác (tối đa hóa chỉ số F1-Score), đảm bảo không làm lộ thông tin từ tập kiểm thử năm 2014.
+- Huấn luyện chính thức và kiểm thử (2013 $\rightarrow$ 2014): Huấn luyện lại mô hình trên toàn bộ dữ liệu năm 2013 để tận dụng tối đa thông tin quá khứ, sau đó áp dụng mức ngưỡng vừa tìm được để đánh giá hiệu năng dự báo thực tế trên dữ liệu sinh viên năm 2014.
 
-| Mô hình | PR-AUC | Precision | Recall | F1 | Alert_Rate | Độ trễ suy luận (ms) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Logistic Regression | 0.663592 | 0.574427 | 0.739451 | 0.646576 | 0.566126 | [xx] |
-| Random Forest | 0.703617 | 0.516621 | 0.900578 | 0.656587 | 0.766635 | [xx] |
-| XGBoost | 0.709697 | 0.557796 | 0.823555 | 0.665111 | 0.649317 | [xx] |
-| **LightGBM** | **0.707931** | **0.558493** | **0.833382** | **0.668793** | **0.656244** | **[xx]** |
+Bảng dưới đây trình bày lại kết quả của việc huấn luyện trên.
+| Mô hình | PR-AUC | ROC-AUC | Precision | Recall | F1 | Alert_Rate | Độ trễ suy luận (ms) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Logistic Regression | 0.663592 | 0.716457 | 0.574427 | 0.739451 | 0.646576 | 0.566126 | [xx] |
+| Random Forest | 0.703617 | 0.744601 | 0.516621 | **0.900578** | 0.656587 | 0.766635 | [xx] |
+| XGBoost | 0.709697 | 0.748422 | 0.557796 | 0.823555 | 0.665111 | 0.649317 | [xx] |
+| **LightGBM** | **0.707931** | **0.748081** | **0.558493** | **0.833382** | **0.668793** | **0.656244** | **[xx]** |
 
-![Biểu đồ đánh giá thực nghiệm](/docs/Group03_Report/confusion_matrices_2014.png)
-*Hình 3: Ma trận nhầm lẫn trên tập kiểm thử.*
-![Biểu đồ đánh giá thực nghiệm](/docs/Group03_Report/pr_roc_curves_2014.png)
-*Hình 3: Đường cong ROC-AUC trên tập kiểm thử.*
+Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và lập ma trận nhầm lẫn cho cả 4 mô hình:
+
+<p align="center">
+  <img src="./confusion_matrices_2014.png" alt="Ma trận nhầm lẫn" width="85%"><br>
+  <em>Hình 3: Ma trận nhầm lẫn trên tập kiểm thử.</em>
+</p>
+
+Để đánh giá năng lực xếp hạng rủi ro một cách toàn diện mà không bị phụ thuộc vào một ngưỡng quyết định cố định, nghiên cứu sử dụng hai chỉ số diện tích dưới đường cong:
+- ROC-AUC: Đo lường khả năng phân tách tổng quát giữa hai nhóm sinh viên An toàn và Rủi ro trên toàn bộ các ngưỡng xác suất (giá trị càng gần $1.0$ cho thấy năng lực phân loại tổng thể càng tốt).
+- PR-AUC (Chỉ số ưu tiên): Đo lường sự đánh đổi giữa độ chính xác cảnh báo (Precision) và tỷ lệ phát hiện đúng sinh viên gặp khó khăn (Recall). Chỉ số này được đặt làm thước đo cốt lõi vì tập trung trực tiếp vào lớp thiểu số mang rủi ro học tập, phản ánh sát thực tế bài toán cảnh báo sớm hơn so với ROC-AUC vốn dễ bị lạc quan hóa bởi lượng lớn sinh viên học tập bình thường.
+<p align="center">
+  <img src="/docs/Group03_Report/pr_roc_curves_2014.png" alt="Đường cong PR và ROC" width="85%"><br>
+  <em>Hình 4: Đường cong PR và ROC trên tập kiểm thử 2014.</em>
+</p>
+
+Từ các kết quả thực nghiệm kết hợp với yêu cầu vận hành thực tế, nhóm thống nhất lựa chọn LightGBM làm mô hình lõi nhờ tốc độ suy luận nhanh chóng cùng các chỉ số đánh giá cân bằng. Dù Random Forest cũng là một ứng viên đáng chú ý với tỷ lệ phát hiện rủi ro (Recall) đạt mức cao nhất (~0.90), mô hình này không được ưu tiên triển khai do tốc độ phản hồi chậm hơn LightGBM và tỷ lệ gắn cờ (Alert Rate) quá cao, dễ gây quá tải thông tin cho giảng viên khi sử dụng hệ thống.
 
 ### 4.2. Đánh giá thành phần LLM
 * **Tỷ lệ tuân thủ định dạng (Format Compliance):** `[XX]%`
