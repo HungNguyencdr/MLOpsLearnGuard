@@ -82,11 +82,33 @@ Bên cạnh các yêu cầu chức năng cốt lõi trên, hệ thống được
 ## 3. Implementation
 
 ### 3.1. Pipeline dữ liệu & Mô hình Machine Learning
-<!-- AI_PROMPT: Tóm tắt quy trình xử lý dữ liệu, trích xuất đặc trưng và huấn luyện mô hình từ notebook Kaggle. LƯU Ý BẢO MẬT: Chỉ trình bày kiến trúc pipeline chuẩn và tham số chính, KHÔNG phơi bày công thức heuristic/tinh chỉnh lõi độc quyền. -->
+Quá trình khám phá dữ liệu, trích xuất đặc trưng và huấn luyện mô hình được thực hiện trên nền tảng Kaggle Notebook. Bộ dữ liệu đầu vào là Open University Learning Analytics Dataset (OULAD) — kho dữ liệu mở ghi nhận thông tin nhân khẩu học, lịch sử tương tác trên hệ thống quản lý học tập (LMS/VLE) và kết quả đánh giá của sinh viên qua các khóa học trực tuyến.
 
-* **Dữ liệu huấn luyện:** [Nguồn, kích thước mẫu, tỷ lệ chia Train/Val/Test]
-* **Tiền xử lý & Đặc trưng:** [Các bước làm sạch và chọn lọc đặc trưng chính]
-* **Mô hình & Siêu tham số:** [Tên thuật toán, tham số tối ưu]
+Mục đích sử dụng bộ dữ liệu này là xây dựng tập đặc trưng phản ánh hành vi học tập của từng sinh viên trong 28 ngày đầu tiên (tính từ ngày 0 đến hết ngày 27), phục vụ bài toán dự báo sớm nguy cơ không hoàn thành học phần trước khi quá muộn để can thiệp.
+
+Để thuận tiện và nhất quán trong việc trình bày xuyên suốt báo cáo, 6 bảng dữ liệu gốc được trích xuất từ OULAD sẽ được gọi theo các thuật ngữ đại diện sau:
+
+| Thuật ngữ đại diện | Bảng gốc | Nội dung lưu trữ | Số lượng bản ghi |
+| :--- | :--- | :--- | :---: |
+| **`student_info`** | `studentInfo.csv` | Lưu trữ hồ sơ nhân khẩu học, thông tin đăng ký học phần và kết quả tổng kết cuối kỳ của sinh viên. | **32,593** |
+| **`student_reg`** | `studentRegistration.csv` | Ghi nhận mốc thời gian đăng ký nhập học và thời điểm rút môn (nếu có). | **32,593** |
+| **`student_vle`** | `studentVle.csv` | Nhật ký tương tác chi tiết (số lượt nhấp chuột theo từng ngày) của sinh viên trên môi trường học tập ảo. | **10,655,280** |
+| **`vle`** | `vle.csv` | Danh mục phân loại các tài nguyên và hoạt động học tập trực tuyến trên hệ thống. | **6,364** |
+| **`student_assessment`** | `studentAssessment.csv` | Lịch sử nộp bài và điểm số các bài kiểm tra của sinh viên. | **173,912** |
+| **`assessments`** | `assessments.csv` | Thông tin mô tả cấu trúc, hạn nộp và hình thức chấm điểm của từng bài kiểm tra trong học phần. | **206** |
+
+Ý tưởng cốt lõi của bước **tiền xử lý dữ liệu** và **trích chọn đặc trưng** là tái hiện lại bức tranh toàn cảnh về hành vi và mức độ sẵn sàng học tập của từng sinh viên chỉ dựa trên những dữ liệu hợp lệ tính đến hết tuần thứ 4 (28 ngày đầu tiên của học phần), tuyệt đối ngăn chặn tình trạng rò rỉ thông tin từ tương lai (chi tiết cách xử lý đang nằm trong /kaggle/ouladdataminer.ipynb). Quy trình được tổ chức thành bốn bước mạch lạc:
+- *Xác định đối tượng dự báo và gán nhãn mục tiêu*: Từ hồ sơ đăng ký `student_reg` và thông tin sinh viên `student_info`, hệ thống chỉ giữ lại những sinh viên vẫn còn theo học tại thời điểm ngày thứ 28 (loại bỏ các trường hợp đã rút môn sớm trước mốc này). Kết quả cuối kỳ được quy đổi thành nhãn nhị phân: Rủi ro (trượt hoặc bỏ học sau mốc dự báo) và An toàn (qua môn), đồng thời loại bỏ hoàn toàn cột kết quả gốc khỏi tập dữ liệu huấn luyện.
+- *Khắc họa mức độ tương tác trên hệ thống học tập ảo* (`student_vle` và `vle`): Toàn bộ nhật ký truy cập của sinh viên trong 28 ngày đầu được tổng hợp thành hai nhóm tín hiệu hành vi: mức độ chuyên cần tổng quát (tổng số lượt nhấp chuột, số ngày thực tế có hoạt động, số lượng tài nguyên khác nhau đã mở) và mức độ tương tác phân tách theo từng loại hình hoạt động học tập cụ thể (như diễn đàn, bài giảng, trắc nghiệm, tài liệu tham khảo...).
+- *Đánh giá kỷ luật và năng lực học tập sớm* (`student_assessment` và `assessments`): Hệ thống thống kê lịch sử nộp bài trong 4 tuần đầu qua số lượng bài đã nộp và mức độ trễ hạn trung bình. Đặc biệt, để tránh rò rỉ dữ liệu do độ trễ trong khâu chấm bài thủ công của giảng viên, điểm số đầu vào chỉ ghi nhận từ các bài kiểm tra chấm tự động bằng máy (CMA) và loại bỏ điểm của các bài chấm tay (TMA).
+- *Hợp nhất và chuẩn hóa dữ liệu đầu ra*: Ba nhóm thông tin trên được ghép nối chặt chẽ theo từng sinh viên – học phần – kỳ mở lớp, điền giá trị mặc định cho những trường hợp chưa phát sinh tương tác hoặc chưa có bài nộp trong giai đoạn đầu, và kiểm tra tính duy nhất của từng bản ghi trước khi đưa vào huấn luyện.
+
+Sau khi hoàn tất quy trình xử lý trên, tập dữ liệu thu được các thông số tổng hợp sau:
+- Tổng số bản thể (số sinh viên theo học thực ) hợp lệ đưa vào dự báo: 27553 bản ghi.
+- Tỷ lệ phân bố nhãn mục tiêu: Nhóm An toàn (0) chiếm 55.8378% và nhóm Rủi ro (1) chiếm 44.1622%.
+- Quy mô đặc trưng tương tác LMS: Tạo mới 21 đặc trưng hành vi từ dữ liệu của 27886 sinh viên có phát sinh tương tác trong 28 ngày đầu.
+- Dữ liệu đánh giá bài tập sớm: Ghi nhận 20114 sinh viên có lịch sử nộp bài hợp lệ trong giai đoạn này.
+- Kích thước tập dữ liệu hợp nhất cuối cùng: Gồm 27553 dòng và 37 cột đặc trưng sẵn sàng cho bước huấn luyện mô hình.
 
 ### 3.2. Thành phần LLM & Tích hợp Guardrails
 <!-- AI_PROMPT: Giải thích cách kết nối đầu ra của ML vào ngữ cảnh của LLM, kỹ thuật Prompting và cơ chế kiểm soát định dạng đầu ra (Structured Output / Guardrails). -->
