@@ -206,6 +206,12 @@ Từ các kết quả thực nghiệm kết hợp với yêu cầu vận hành t
 <!-- AI_PROMPT: Đối chiếu ngắn gọn kết quả thực tế với các mục tiêu ở Mục 1 trong 3 gạch đầu dòng kèm con số cụ thể. -->
 
 ### 6.2. Hạn chế & Các đánh đổi kỹ thuật (Trade-offs)
+**Hạn chế về trùng lặp mã nguồn tiền xử lý và Nợ kỹ thuật (Pipeline Duplication & Technical Debt):** 
+Một hạn chế đáng chú ý trong kiến trúc hiện tại của hệ thống là sự trùng lặp trong pipeline xử lý dữ liệu thô để trích xuất đặc trưng đầu vào giữa các luồng thử nghiệm và huấn luyện mô hình. Đối chiếu với lý thuyết kỹ thuật hệ thống học máy của Christian Kästner trong giáo trình Machine Learning in Production, hiện tượng trùng lặp cài đặt trích xuất đặc trưng được xếp vào nhóm nợ kỹ thuật điển hình của các hệ thống ML (được phân tích tại *Chapter 22: Technical Debt*). Tác giả chỉ rõ rằng việc duy trì các luồng xử lý tách biệt thay vì hợp nhất không chỉ làm gia tăng chi phí bảo trì (pipeline jungles), mà còn tiềm ẩn rủi ro nghiêm trọng gây ra hiện tượng lệch pha dữ liệu giữa huấn luyện và vận hành (training–serving skew) nếu một trong hai pipeline bị thay đổi logic biến đổi đặc trưng mà không đồng bộ với luồng còn lại (được đề cập tại *Chapter 10: Deploying a Model* và *Chapter 11: Automating the Pipeline*).
+
+Nhóm nhận thức rõ điểm yếu này và xác định đây là một nợ kỹ thuật có chủ đích trong phạm vi giai đoạn phát triển hiện tại. Cụ thể, nhóm chấp nhận đánh đổi tính gọn nhẹ của mã nguồn để ưu tiên tốc độ và sự linh hoạt trong quá trình khám phá không gian đặc trưng cũng như tinh chỉnh siêu tham số. Để giảm thiểu nguy cơ training–serving skew do sự tách biệt này gây ra, nhóm đã áp dụng các ràng buộc dữ liệu nhằm kiểm soát chặt chẽ kiểu dữ liệu, miền giá trị và phân phối đầu ra của toàn bộ đặc trưng giữa các luồng. Trong giai đoạn phát triển tiếp theo, nhóm định hướng sẽ tái cấu trúc toàn bộ phần xử lý này thành một thư viện biến đổi dùng chung độc lập — giải pháp được Kästner khuyến nghị tại *Chapter 10* và *Chapter 11* — nhằm đảm bảo một nguồn chân lý duy nhất (single source of truth) khi đưa mô hình vào vận hành thực tế.
+
+*(Trình bày tương tự với các vấn đề khác, dưới đây là các ví dụ:)*
 * **Độ chính xác vs. Độ trễ:** [Phân tích sự đánh đổi khi kết hợp nhiều tầng kiểm tra]
 * **Chất lượng suy luận LLM vs. Chi phí vận hành:** [Phân tích giới hạn token và chi phí API]
 
