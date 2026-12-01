@@ -3,6 +3,8 @@
 **Trạng thái:** đề xuất để nhóm duyệt, chưa phải báo cáo triển khai  
 **Căn cứ hiện trạng:** kiểm tra lại repository tại commit `71de2da` trên `main` ngày 27/11/2026. Việc kiểm tra là đọc code, cấu hình và tài liệu; không chạy lại test, CI, Compose hoặc hệ thống thật.
 
+**Cập nhật sau mốc kế hoạch:** `prepare` hiện tạo `drift_report.json` và block `drift_monitoring` trong manifest (xem [runbook](runbook.md#kiểm-tra-drift-sau-prepare)). Những dòng bên dưới ghi “chưa có drift report” phản ánh baseline `71de2da`, không phải trạng thái mã hiện tại. Xem [trạng thái hiện tại](progress.md) trước khi chọn việc còn phải làm.
+
 > **Đọc tài liệu như thế nào?** Mọi thành viên đọc mục 1–8 để hiểu mục tiêu và công việc. Người phụ trách Ops dùng thêm [Phụ lục kỹ thuật](OPS_TECHNICAL_GUIDE.md) khi viết code, cấu hình, kiểm thử và xử lý sự cố. Hai tài liệu V2 này phải tự đủ thông tin cần thiết; file `docs/LEARNGUARD_OPS_PLAN.md` được nhắc trong bản nháp V2 cũ hiện không có trong checkout.
 
 ## Đọc nhanh trong 2 phút

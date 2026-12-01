@@ -1,6 +1,6 @@
 # Các module LearnGuard
 
-Các trang này ánh xạ bốn lớp của [thiết kế hệ thống](../system-design.md) vào mã nguồn `main` ở commit `8d5d0fd`. Mỗi trang nêu trách nhiệm, dữ liệu vào/ra, đường dẫn và giới hạn triển khai.
+Các trang này ánh xạ bốn lớp của [thiết kế hệ thống](../system-design.md) vào mã nguồn. Bản ánh xạ gốc lập tại commit `8d5d0fd`; [trạng thái hiện tại](../../operations/progress.md) ghi các thay đổi đã đối chiếu tới merge commit `55a322b`. Mỗi trang nêu trách nhiệm, dữ liệu vào/ra, đường dẫn và giới hạn triển khai.
 
 | Module | Tài liệu | Vị trí chính |
 |---|---|---|

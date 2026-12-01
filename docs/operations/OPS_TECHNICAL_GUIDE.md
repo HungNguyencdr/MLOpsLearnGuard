@@ -1,6 +1,6 @@
 # LearnGuard Ops v2.0 — Phụ lục kỹ thuật và hướng dẫn triển khai
 
-Đọc sau [kế hoạch chính](LEARNGUARD_OPS_PLAN_V2.md). Dành cho Ops và các module owner. Các tên file, metrics, ngưỡng và câu lệnh mới là **đề xuất**, chưa triển khai hay chạy thử. Trạng thái code/config được đối chiếu trên checkout commit `71de2da` ngày 27/11/2026; không chạy lại hệ thống. Tài liệu audit `docs/LEARNGUARD_OPS_PLAN.md` không có trong checkout, nên phụ lục này không phụ thuộc vào nó. Không ghi kết quả giả hoặc sửa source của nhóm khi chưa duyệt.
+Đọc sau [kế hoạch chính](LEARNGUARD_OPS_PLAN_V2.md). Dành cho Ops và các module owner. Các tên file, metrics, ngưỡng và câu lệnh mới là **đề xuất**, chưa triển khai hay chạy thử. Trạng thái code/config được đối chiếu trên checkout commit `71de2da` ngày 27/11/2026; không chạy lại hệ thống. Từ sau mốc này, `prepare` đã có báo cáo drift tự động; xem [runbook](runbook.md#kiểm-tra-drift-sau-prepare) và [trạng thái hiện tại](progress.md) trước khi thực hiện phần đề xuất về drift. Tài liệu audit `docs/LEARNGUARD_OPS_PLAN.md` không có trong checkout, nên phụ lục này không phụ thuộc vào nó. Không ghi kết quả giả hoặc sửa source của nhóm khi chưa duyệt.
 
 ## 1. Bắt đầu từ code đã có
 

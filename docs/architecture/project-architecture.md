@@ -1,10 +1,10 @@
 # Cấu trúc dự án và kiến trúc LearnGuard
 
-> Sơ đồ gốc được lập tại commit `6bf9bb3`. Đường ML đã được cập nhật theo [thiết kế hệ thống](system-design.md), [module ML](modules/ml-serving.md) và [ADR](adr/README.md).
+> Sơ đồ gốc được lập tại commit `6bf9bb3`. Các phần cập nhật sau đó được tóm tắt trong [thiết kế hệ thống](system-design.md), [trạng thái hiện tại](../operations/progress.md), [module ML](modules/ml-serving.md) và [ADR](adr/README.md).
 
-Tài liệu này ánh xạ các module, component và luồng xử lý vào mã nguồn trên nhánh `main` tại commit `6bf9bb3291d228c9d72d7a3cb0cb9bcbab562683`. Phạm vi là kiến trúc **đang được triển khai trong repository**, không phải toàn bộ tính năng được đề xuất trong tài liệu kế hoạch.
+Tài liệu này ánh xạ các module, component và luồng xử lý vào mã nguồn. Cây thư mục và các luồng chính đã được đối chiếu với merge commit `55a322b` ngày 2026-12-01. Phạm vi là kiến trúc **đang có trong repository**, không phải toàn bộ tính năng được đề xuất trong tài liệu kế hoạch.
 
-> **Nguồn đối chiếu:** Cây tệp và quan hệ import được kiểm tra trực tiếp trên `main`. Graphify hiện lập chỉ mục repository `kieuquy283/LearnGuard` tại commit `82e2b6a`, khác repository/commit cục bộ; vì vậy không dùng kết quả Graphify làm bằng chứng cho các chi tiết chỉ có trên `main`.
+> **Nguồn đối chiếu:** Cây mã cục bộ (`src/learnguard`, `src/web`, `compose.yaml`) và cấu hình CI. Các báo cáo và kế hoạch cũ chỉ mô tả trạng thái tại thời điểm viết.
 
 ## 1. Tổng quan hệ thống
 

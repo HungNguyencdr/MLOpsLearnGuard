@@ -10,9 +10,9 @@ nào được viết như đã triển khai.
 | Thành phần | Chủ sở hữu | Trách nhiệm |
 |---|---|---|
 | `assistant_threads`, `assistant_messages` | Backend | Lưu thread/message, thứ tự, audit, phân quyền theo thread |
-| `api._chat_history()` | Backend | Chọn ≤ 6 message đã lưu của đúng thread, ASC, loại message hiện tại và reply `pending` |
+| `api._chat_history()` | Backend | Chọn ≤ 6 message đã lưu của đúng thread, ASC, loại message hiện tại và reply chưa hoàn tất/lỗi |
 | `api._generate_assistant_reply()` | Backend | Chọn prediction theo 3 khóa, gọi orchestration, map kết quả sang response |
-| `api._execute_assistant_turn()` | Backend | Chọn đường truyền history (native nếu Prompt Engine hỗ trợ, ngược lại bọc provider) |
+| `api._execute_assistant_turn()` | Backend | Truyền history qua tham số native `chat_history`; giữ wrapper tương thích nếu signature Prompt Engine cũ |
 | `assistant_context.build_student_assistant_context()` | Prompt Engine | Dựng context có cấu trúc (evidence, cohort, limitations) |
 | `assistant_context.build_assistant_system_prompt()` | Prompt Engine | System prompt + guardrails |
 | `assistant_context.build_assistant_user_prompt()` | Prompt Engine | User prompt từ context + câu hỏi |
@@ -119,19 +119,19 @@ Quy tắc bất biến (backend bảo đảm, có test):
    (`user`/`assistant`).
 3. Sắp xếp `created_at` ASC (cũ → mới); lấy **6 phần tử cuối** (`ASSISTANT_HISTORY_LIMIT = 6`).
 4. Không chứa message hiện tại (loại theo `message_id`).
-5. Không chứa reply `validation_status="pending"` (chưa có nội dung để replay).
+5. Không chứa reply có trạng thái `pending` hoặc trạng thái lỗi/không hợp lệ được liệt kê trong `_IGNORED_HISTORY_STATUSES`.
 6. Bỏ message có `content` rỗng/sau `strip()`.
 7. Không bao giờ chứa message của thread khác hoặc actor khác.
 
 ### 3.2 Cách truyền (đã triển khai)
 
-`execute_assistant_turn()` **chưa** có tham số `chat_history`. Backend chọn đường truyền tại
+`execute_assistant_turn()` hiện nhận tham số `chat_history` tùy chọn. Backend chọn đường truyền tại
 `api._execute_assistant_turn()`:
 
 - Nếu signature của Prompt Engine có tham số `chat_history` → truyền native:
   `execute_assistant_turn(context, user_query, provider, chat_history=history)`.
-- Ngược lại → bọc provider tại `api._provider_with_history()` và chèn block lịch sử
-  **trước** user prompt:
+- Chỉ khi dùng một Prompt Engine cũ không có tham số này → bọc provider tại
+  `api._provider_with_history()` và chèn block lịch sử **trước** user prompt:
 
 ```text
 === LỊCH SỬ HỘI THOẠI (cũ → mới, tối đa 6 tin nhắn) ===
@@ -142,9 +142,11 @@ Trợ lý: <nội dung message assistant>
 <user prompt của Prompt Engine>
 ```
 
-Hệ quả: ở đường wrapper, history không nằm trong `context`, không ảnh hưởng `valid_evidence`,
-và system prompt/guardrails của Prompt Engine giữ nguyên. Đường native chỉ kích hoạt khi
-Đạt thêm tham số (xem §11, mục O1).
+Ở đường native hiện tại, `assistant_context._normalize_chat_history()` lọc message lỗi/fallback,
+loại câu hỏi trùng lượt hiện tại và giữ tối đa 6 message theo ngân sách 1.500 token ước lượng
+(đồng thời giới hạn ký tự). Khi vượt ngân sách, bỏ nguyên message cũ; không cắt giữa câu.
+History được đặt trong vùng dữ liệu không đáng tin của prompt và không làm thay đổi
+`valid_evidence` của lượt hiện tại. Đường wrapper chỉ còn để tương thích với signature cũ.
 
 ## 4. Student context input
 
@@ -277,19 +279,19 @@ JSONDecodeError), `provider_unavailable` (OSError). Các nhãn này **không** x
 
 | # | Item | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| O1 | Thêm `chat_history: list[dict[str,str]] \| None = None` vào `execute_assistant_turn` | **OPEN** — backend đã sẵn sàng tự nhận, nhưng signature hiện tại chưa có tham số | `api._execute_assistant_turn()` dò `inspect.signature`; test `test_history_is_handed_to_the_prompt_engine_when_it_accepts_it` chứng minh đường native hoạt động khi có tham số |
-| O2 | Chính sách cắt token cho 6 message | **OPEN** — backend cắt theo số message, chưa có trần ký tự/token | `api._chat_history()` dùng `history[-6:]` |
+| O1 | Thêm `chat_history` vào `execute_assistant_turn` | **ĐÃ TRIỂN KHAI** | `assistant_context.execute_assistant_turn(..., chat_history=...)`; API truyền native khi signature hỗ trợ |
+| O2 | Chính sách cắt token cho 6 message | **ĐÃ TRIỂN KHAI** | `_normalize_chat_history()` dùng `CHAT_HISTORY_TOKEN_BUDGET=1500`, giới hạn ký tự và bỏ nguyên message cũ khi vượt trần |
 | O3 | Docstring/type của provider mở rộng thành `str \| Iterator[str]` | **OPEN** — streaming đã chạy qua `configured_assistant_stream_provider()` với callable riêng; docstring provider vẫn `-> str` | `advisor.py` kiểu `Callable[[str, str], str]` |
 | O4 | Xác nhận role `"user"` cho cố vấn (không dùng `"advisor"`) | **RESOLVED trong implementation**, cần Đạt ack | `api._chat_history()` map 1:1 `sender_role`; test `test_second_turn_includes_first_turn_once` |
 | O5 | Cơ chế retry/recovery cho reply `pending` sau phase B thất bại | **OPEN** — hiện chỉ có thể retry bằng request mới; chưa có endpoint/job | `docs/contracts/api-contracts.md` §11; test `test_audit_failure_in_phase_b_keeps_the_turn_without_a_partial_reply` |
-| O6 | Guardrail cho streaming (chặn trước khi tới client) | **OPEN, giới hạn cố hữu** — đã thống nhất đánh dấu `failed_validation` + event `error` | `api._stream_validation_status()` |
+| O6 | Guardrail cho streaming (chặn trước khi tới client) | **ĐÃ TRIỂN KHAI theo kiểu buffer** — kiểm tra trước event `token`; client có thể phải chờ tới khi generation xong | `api.py` và §2.2 của hợp đồng này |
 
-Không có item nào ở trên được đánh dấu hoàn thành khi code chưa có.
+Các mục chưa hoàn thành vẫn cần kiểm tra khi thay provider hoặc triển khai nhiều worker.
 
 ## 12. Checklist review — Đạt (Prompt Engine / LLM adapter)
 
-- [ ] Xác nhận `execute_assistant_turn` giữ signature `(context, user_query, provider)`; nếu
-      thêm `chat_history` thì dùng keyword-only hoặc tham số thứ 4 như §11 O1.
+- [ ] Xác nhận provider mới tương thích signature hiện tại
+      `(context, user_query, provider, chat_history=None)`.
 - [ ] Xác nhận `chat_history` được render đúng thứ tự cũ → mới khi dùng đường native.
 - [ ] Xác nhận role `"user"`/`"assistant"` là đúng cho mọi provider.
 - [ ] Xác nhận `valid_evidence` keys trùng `risk_factors[].evidence_id`.
@@ -298,7 +300,7 @@ Không có item nào ở trên được đánh dấu hoàn thành khi code chưa
       `generation_method`, `validation_status` là contract ổn định.
 - [ ] Xác nhận hành vi fallback khi provider `None`, unsafe term, hallucinated evidence.
 - [ ] Xác nhận `configured_assistant_stream_provider()` trả `None` khi không có stream thật.
-- [ ] Chốt chính sách token (O2) và retry `pending` (O5).
+- [ ] Kiểm tra ngân sách history hiện tại (O2) với provider mục tiêu và chốt retry `pending` (O5).
 
 ## 13. Checklist review — Backend (implementation khớp docs)
 

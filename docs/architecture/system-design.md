@@ -1,6 +1,6 @@
 # Thiết kế hệ thống LearnGuard
 
-Tài liệu này giải thích kiến trúc LearnGuard cho người phát triển, người vận hành và người đánh giá mô hình. Nguồn thiết kế là [Technical Design Revised](../reference/LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.docx) và [sơ đồ architecture](../reference/architecture.drawio); ánh xạ triển khai được đối chiếu với nhánh `main` tại commit `8d5d0fd` ngày 18-11-2026. Xem [các module](modules/README.md) để đi từ kiến trúc đến mã nguồn và [ADR](adr/README.md) để hiểu các quyết định triển khai.
+Tài liệu này giải thích kiến trúc LearnGuard cho người phát triển, người vận hành và người đánh giá mô hình. Nguồn thiết kế là [Technical Design Revised](../reference/LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.docx) và [sơ đồ architecture](../reference/architecture.drawio). Sơ đồ/ánh xạ gốc được lập tại commit `8d5d0fd`; các thay đổi đã đối chiếu với cây mã tại merge commit `55a322b` được ghi trong [trạng thái hiện tại](../operations/progress.md). Xem [các module](modules/README.md) để đi từ kiến trúc đến mã nguồn và [ADR](adr/README.md) để hiểu các quyết định triển khai.
 
 ## 1. Mục tiêu và giới hạn
 
@@ -18,6 +18,8 @@ Ranh giới quan trọng của thiết kế gốc: score là ước lượng, kh
 | LLM | Prompt, context, provider, API status, rule template | `advisor.py` và `assistant_context.py` cung cấp provider, kiểm tra nội dung và fallback. |
 | Lưu trữ | System DB chung | PostgreSQL trong Compose; SQLite được hỗ trợ cho local/dev. |
 | Model thiếu | Thiết kế gốc yêu cầu abstain/failed, không xuất score giả | Lệnh suy luận dừng với `FileNotFoundError`; không ghi prediction mới. |
+
+Ở cây mã hiện tại, `prepare` còn tạo báo cáo PSI `drift_report.json` và metadata `drift_monitoring` trong manifest; batch inference vẫn là thao tác CLI, không tự chạy lại mô hình hoặc tự quyết định triển khai khi drift. Assistant đã có hội thoại nhiều lượt, lưu message, idempotency key tùy chọn và buffer nội dung SSE đến sau kiểm tra. Khóa tuần tự hội thoại chỉ có phạm vi một process; xem [báo cáo Phase 5](../reports/backend-phase-5-ai-02.md) và [hợp đồng assistant](../contracts/assistant-llm-contract.md).
 
 ## 2. Các container và quan hệ chạy
 
