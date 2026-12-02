@@ -6,7 +6,7 @@
 ---
 
 ## Tóm tắt điều hành (Executive Summary)
-LearnGuard hỗ trợ cố vấn học tập nhận diện sớm nguy cơ không hoàn thành học phần từ OULAD tại mốc ngày 27. Pipeline ngoại tuyến tạo snapshot 33 đặc trưng, chạy một artifact LightGBM và lưu điểm cùng bằng chứng SHAP; Flask API và Next.js trình bày hồ sơ, hỗ trợ Advisor Brief, hội thoại và quyết định của cố vấn. PostgreSQL là kho dữ liệu trong Docker Compose, SQLite phục vụ phát triển cục bộ. Báo cáo thực nghiệm ML nằm ở mục 4.1 nhưng chưa chứng minh chất lượng của artifact `.joblib` đang phục vụ. CI đã được cấu hình; chưa có bằng chứng nghiệm thu triển khai nhiều người dùng, provider LLM thật hay hiệu quả can thiệp ngoài thực địa. [Nguồn: kiến trúc](../architecture/system-design.md), [trạng thái](../operations/progress.md), [model card](../data-ml/model-card.md).
+LearnGuard hỗ trợ cố vấn học tập nhận diện sớm nguy cơ không hoàn thành học phần từ OULAD ở cuối tuần thứ tư (ngày 0–27). Pipeline ngoại tuyến tạo 33 đặc trưng, dùng artifact LightGBM và lưu score cùng bằng chứng SHAP; Next.js và Flask phục vụ hồ sơ, Advisor Brief và quyết định của cố vấn. Nhãn `Fail/Withdrawn` chỉ là proxy cho kết quả cuối kỳ. Hệ thống đã có CI, fallback và audit, nhưng thời điểm công bố điểm assessment, chất lượng của artifact đang phục vụ, đánh giá LLM bởi người dùng, phân quyền theo cohort và hiệu quả can thiệp thực địa chưa được xác minh đầy đủ. [Nguồn: PRD](../PRD.md), [hiện trạng](../operations/progress.md), [model card](../data-ml/model-card.md).
 
 ---
 
@@ -14,6 +14,8 @@ LearnGuard hỗ trợ cố vấn học tập nhận diện sớm nguy cơ không
 
 ### 1.1. Bối cảnh & Phát biểu bài toán
 Trong các khóa học trực tuyến quy mô lớn, giảng viên và cố vấn học tập thường gặp khó khăn trong việc nhận diện sớm sinh viên có nguy cơ trượt hoặc bỏ học để can thiệp kịp thời. MLOpsLearnGuard giải quyết bài toán dự báo sớm rủi ro học tập theo kiến trúc Human-in-the-Loop:
+
+Theo [PRD](../PRD.md), đơn vị dự báo là **một sinh viên trong một học phần ở một kỳ mở lớp**. Nhãn at-risk `1` là `Fail` hoặc `Withdrawn` **sau** mốc dự báo; `Pass` hoặc `Distinction` là `0`. Sinh viên đã rút môn vào hoặc trước ngày 27 không thuộc cohort cần dự báo. Nhãn này là đại diện cho kết quả cuối kỳ, không chẩn đoán nhu cầu hỗ trợ hay nguyên nhân của từng sinh viên.
 
 - Đầu vào: hồ sơ sinh viên, đăng ký học phần, hoạt động VLE và bài nộp trong khoảng ngày 0–27 của OULAD. Điểm CMA chỉ được dùng theo quy tắc feature hiện tại; OULAD không cung cấp thời điểm công bố điểm nên còn rủi ro rò rỉ thời gian.
 
@@ -38,8 +40,10 @@ Ngoài phạm vi (Out-of-Scope):
 - Đánh giá tâm lý, phẩm chất cá nhân hoặc thu thập dữ liệu nhạy cảm không cần thiết.
 - Tích hợp bắt buộc vào hệ thống LMS thương mại thực tế hay chứng minh hiệu quả giảm tỷ lệ bỏ học dài hạn ngoài môi trường thực địa.
 
+PRD yêu cầu baseline ML tự huấn luyện và một giải pháp so sánh trên **cùng** protocol train/validation/test, threshold chọn từ validation, cùng phân tích missed cases và số lượng cảnh báo. LLM phải bám dữ liệu và Common Advisor Guidelines do giảng viên thống nhất; RAG không bắt buộc. Những yêu cầu này là chuẩn đánh giá của dự án, không tự động được coi là hoàn thành khi code có model hoặc adapter. [Nguồn: PRD mục 2](../PRD.md).
+
 ### 1.3. Yêu cầu hệ thống
-Các yêu cầu FR-01–09 được giữ theo [Technical Design Revised](../reference/LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.md#21-functional-requirements-fr-01--fr-09). Tài liệu thiết kế không ấn định tỷ lệ pass hay SLO số học cho từng FR; cột cuối nêu tiêu chí có thể kiểm tra, không phải kết quả đã đạt.
+Các yêu cầu FR-01–09 lấy từ [PRD mục 3](../PRD.md), được triển khai chi tiết hơn trong [Technical Design Revised](../reference/LEARNGUARD_SYSTEM_ARCHITECTURE_TECHNICAL_DESIGN_REVISED.md). Cột cuối nêu tiêu chí có thể kiểm tra, không phải kết quả đã đạt.
 
 | Mã YC | Mô tả yêu cầu | Tiêu chí kiểm chứng |
 | :--- | :--- | :--- |
@@ -53,12 +57,12 @@ Các yêu cầu FR-01–09 được giữ theo [Technical Design Revised](../ref
 | FR-08 | Xử lý lỗi an toàn. | Dữ liệu/schema/model không hợp lệ không sinh prediction; LLM lỗi không đưa nội dung chưa kiểm tra đến cố vấn. |
 | FR-09 | Truy vết, kiểm soát truy cập và giám sát. | Prediction truy được dataset/model/snapshot; request có ID, audit có actor, role được kiểm tra; báo cáo drift và metrics vận hành có thể xem lại. |
 
-Yêu cầu phi chức năng gồm khả năng tái lập, an toàn dữ liệu và kiểm thử lỗi. Repository có checksum SHA-256, dataset/model manifest, báo cáo PSI và CI cho Python/Next.js. Đây là **cơ chế đã có trong code**, không phải bằng chứng CI luôn đạt 100% hay SLO đã được đo. [Nguồn: runbook](../operations/runbook.md), [CI](../../.github/workflows/ci.yml).
+PRD mục 4 đặt hai điều kiện định lượng cần kiểm riêng: **100% ca cố ý đưa dữ liệu tương lai/target vào feature trong bộ test phải bị chặn**, và **100% đề xuất can thiệp/trao đổi với sinh viên phải qua cố vấn trước khi thực hiện**. PRD còn yêu cầu đo Precision/Recall/F1/PR-AUC, false negatives, alert workload, slice/fairness, p50/p95 brief latency, chi phí LLM và thời gian cố vấn xử lý hồ sơ. Repository có checksum SHA-256, manifest, PSI và CI, nhưng các cơ chế đó không tự chứng minh hai điều kiện 100%, SLO hay giá trị người dùng đã đạt. [Nguồn: PRD mục 4](../PRD.md), [runbook](../operations/runbook.md), [CI](../../.github/workflows/ci.yml).
 
 ## 2. System Architecture & Design
 
 ### 2.1. Kiến trúc tổng thể (End-to-End Architecture)
-Sơ đồ `docs/architecture/architecture` diễn tả **kiến trúc logic gốc gồm bốn lớp**: (1) giao diện và Human-in-the-Loop Review, (2) Core Orchestrator cùng Audit Logging, (3) ML không sinh nội dung theo chuỗi OULAD → cutoff → feature → LightGBM → SHAP, và (4) LLM Advisor gồm Prompt Engine, Context Builder, External LLM API, API Status và Rule-based Template. System DB nằm cạnh Core để lưu kết quả và audit. Bản vẽ gốc ghi *Streamlit Dashboard*; bản triển khai thay bằng Next.js/BFF theo [ADR 0001](../architecture/adr/0001-nextjs-web-bff.md). [Bản sơ đồ draw.io được lưu trong repository](../reference/architecture.drawio).
+Sơ đồ diễn tả **kiến trúc logic gốc gồm bốn lớp**: (1) giao diện và Human-in-the-Loop Review, (2) Core Orchestrator cùng Audit Logging, (3) ML không sinh nội dung theo chuỗi OULAD → cutoff → feature → LightGBM → SHAP, và (4) LLM Advisor gồm Prompt Engine, Context Builder, External LLM API, API Status và Rule-based Template. System DB nằm cạnh Core để lưu kết quả và audit. Bản vẽ gốc ghi *Streamlit Dashboard*; bản triển khai thay bằng Next.js/BFF theo [ADR 0001](../architecture/adr/0001-nextjs-web-bff.md). [Bản sơ đồ draw.io được lưu trong repository](../reference/architecture.drawio).
 
 ```mermaid
 flowchart TB
@@ -154,10 +158,10 @@ Sau khi hoàn tất quy trình xử lý trên, tập dữ liệu thu được c�
 
 Trong 33 feature đầu vào, nhóm khảo sát sâu 3 feature đại diện: `vle_total_clicks` (tổng lượt tương tác VLE), `vle_active_days` (số ngày có hoạt động), và `assess_cma_avg_score` (điểm trung bình bài CMA trong dữ liệu đã lọc). Đây là các tín hiệu mô tả hành vi và kết quả quan sát được; riêng feature điểm CMA cần kiểm chứng thời điểm khả dụng trước khi dùng cho quyết định thực tế.
 
-![Phân phối đặc trưng hành vi trọng yếu](/docs/Group03_Report/feature_distributions.png)
-*Hình X: Phân phối xác suất của 3 đặc trưng hành vi trọng yếu xét theo nhãn mục tiêu (hàng trên) và theo niên khóa 2013–2014 (hàng dưới).*
+![Phân phối đặc trưng hành vi trọng yếu](./feature_distributions.png)
+*Hình 2: Phân phối xác suất của 3 đặc trưng hành vi trọng yếu xét theo nhãn mục tiêu (hàng trên) và theo niên khóa 2013–2014 (hàng dưới).*
 
-Kết quả trực quan hóa trên Hình X cung cấp hai luận cứ thực nghiệm quan trọng cho việc thiết kế mô hình:
+Kết quả trực quan hóa trên Hình 2 cung cấp hai luận cứ thực nghiệm quan trọng cho việc thiết kế mô hình:
 - Khả năng phân tách theo nhãn mục tiêu (Hàng trên): Phân phối giữa nhóm An toàn (0) và nhóm Rủi ro (1) thể hiện sự tách biệt rõ rệt ngay từ tuần thứ 4. Sinh viên thuộc nhóm rủi ro tập trung dày đặc ở vùng giá trị thấp (số ngày hoạt động ít, lượt tương tác thấp và điểm bài kiểm tra sớm bằng 0 hoặc thấp), khẳng định bộ dữ liệu sở hữu tín hiệu dự báo mạnh mẽ trước thời điểm chốt chặn.
 - Hiện tượng dịch chuyển phân phối theo thời gian (Hàng dưới): Khi đối chiếu giữa khóa 2013 và khóa 2014, hình dạng phân phối của các đặc trưng hành vi có sự thay đổi đáng kể giữa hai niên khóa (hiện tượng Data Drift). Sự biến động này là cơ sở thực nghiệm giải thích cho mức độ suy giảm nhẹ của hiệu năng dự báo trong kịch bản kiểm thử theo thời gian (Temporal Split), đồng thời chứng minh tính cấp thiết của module giám sát độ trôi dữ liệu (PSI) khi đưa mô hình vào vận hành thực tế.
 
@@ -204,7 +208,7 @@ sequenceDiagram
   W->>A: POST review / case decision
   A->>D: Lưu thao tác và audit
 ```
-*Hình 2: Luồng đọc hồ sơ và tạo brief; prediction được tạo trước đó bằng batch CLI.*
+*Hình 3: Luồng đọc hồ sơ và tạo brief; prediction được tạo trước đó bằng batch CLI.*
 
 Backend có endpoint cohort, prediction/evidence, brief/review, case decision, intervention/follow-up và assistant thread/message/feedback. Review brief và case decision là hai luồng ghi nhận riêng; intervention chỉ yêu cầu một case decision `intervene`, **hiện chưa bắt buộc có brief đã review**. Assistant thread có scope theo actor, còn cohort/prediction dùng chung cho advisor/admin theo contract hiện tại. Các giới hạn này quan trọng khi diễn giải mức độ hoàn thiện của Human-in-the-Loop và phân quyền. [Nguồn: API contract](../contracts/api-contracts.md), [audit workflow](../reports/phase-5-advisor-workflow-frontend-audit.md).
 
@@ -213,6 +217,7 @@ Backend có endpoint cohort, prediction/evidence, brief/review, case decision, i
 ## 4. Evaluation & Testing
 
 Mục 4.1 giữ nguyên số liệu thực nghiệm ML do nhóm cung cấp. Các mục 4.2–4.3 phân biệt kết quả unit/mock, báo cáo audit theo thời điểm và những phép đo chưa thực hiện; không suy ra hiệu năng production từ test fixture.
+Số liệu ML ở 4.1 là kết quả do nhóm đưa vào bản report này. [Model card](../data-ml/model-card.md) ghi một bảng benchmark khác và lưu ý chưa tái chạy độc lập, chưa chứng minh các metric thuộc đúng `model_pipeline.joblib` đang phục vụ. Do thiếu run ID, dataset fingerprint, artifact hash và protocol đầy đủ của từng bảng, báo cáo **không gộp hoặc coi hai bộ số liệu là cùng một phép đo**. Đây là khoảng trống đối với yêu cầu dùng cùng evaluation protocol trong PRD.
 
 ### 4.1. Kết quả thực nghiệm mô hình ML
 Quy trình huấn luyện và đánh giá thực nghiệm theo dòng thời gian (từ khóa 2013 dự báo cho khóa 2014) được thực hiện đồng bộ cho cả 4 mô hình qua 3 bước:
@@ -223,27 +228,27 @@ Quy trình huấn luyện và đánh giá thực nghiệm theo dòng thời gian
 Bảng dưới đây trình bày lại kết quả của việc huấn luyện trên.
 | Mô hình | PR-AUC | ROC-AUC | Precision | Recall | F1 | Alert_Rate | Độ trễ suy luận (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Logistic Regression | 0.663592 | 0.716457 | 0.574427 | 0.739451 | 0.646576 | 0.566126 | [xx] |
-| Random Forest | 0.703617 | 0.744601 | 0.516621 | **0.900578** | 0.656587 | 0.766635 | [xx] |
-| XGBoost | 0.709697 | 0.748422 | 0.557796 | 0.823555 | 0.665111 | 0.649317 | [xx] |
-| **LightGBM** | **0.707931** | **0.748081** | **0.558493** | **0.833382** | **0.668793** | **0.656244** | **[xx]** |
+| Logistic Regression | 0.663592 | 0.716457 | 0.574427 | 0.739451 | 0.646576 | 0.566126 | Chưa đo |
+| Random Forest | 0.703617 | 0.744601 | 0.516621 | **0.900578** | 0.656587 | 0.766635 | Chưa đo |
+| XGBoost | 0.709697 | 0.748422 | 0.557796 | 0.823555 | 0.665111 | 0.649317 | Chưa đo |
+| **LightGBM** | **0.707931** | **0.748081** | **0.558493** | **0.833382** | **0.668793** | **0.656244** | **Chưa đo** |
 
 Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và lập ma trận nhầm lẫn cho cả 4 mô hình:
 
 <p align="center">
   <img src="./confusion_matrices_2014.png" alt="Ma trận nhầm lẫn" width="85%"><br>
-  <em>Hình 3: Ma trận nhầm lẫn trên tập kiểm thử.</em>
+  <em>Hình 4: Ma trận nhầm lẫn trên tập kiểm thử.</em>
 </p>
 
 Để đánh giá năng lực xếp hạng rủi ro một cách toàn diện mà không bị phụ thuộc vào một ngưỡng quyết định cố định, nghiên cứu sử dụng hai chỉ số diện tích dưới đường cong:
 - ROC-AUC: Đo lường khả năng phân tách tổng quát giữa hai nhóm sinh viên An toàn và Rủi ro trên toàn bộ các ngưỡng xác suất (giá trị càng gần $1.0$ cho thấy năng lực phân loại tổng thể càng tốt).
 - PR-AUC (Chỉ số ưu tiên): Đo lường sự đánh đổi giữa độ chính xác cảnh báo (Precision) và tỷ lệ phát hiện đúng sinh viên gặp khó khăn (Recall). Chỉ số này được đặt làm thước đo cốt lõi vì tập trung trực tiếp vào lớp thiểu số mang rủi ro học tập, phản ánh sát thực tế bài toán cảnh báo sớm hơn so với ROC-AUC vốn dễ bị lạc quan hóa bởi lượng lớn sinh viên học tập bình thường.
 <p align="center">
-  <img src="/docs/Group03_Report/pr_roc_curves_2014.png" alt="Đường cong PR và ROC" width="85%"><br>
-  <em>Hình 4: Đường cong PR và ROC trên tập kiểm thử 2014.</em>
+  <img src="./pr_roc_curves_2014.png" alt="Đường cong PR và ROC" width="85%"><br>
+  <em>Hình 5: Đường cong PR và ROC trên tập kiểm thử 2014.</em>
 </p>
 
-Từ các kết quả thực nghiệm kết hợp với yêu cầu vận hành thực tế, nhóm thống nhất lựa chọn LightGBM làm mô hình lõi nhờ tốc độ suy luận nhanh chóng cùng các chỉ số đánh giá cân bằng. Dù Random Forest cũng là một ứng viên đáng chú ý với tỷ lệ phát hiện rủi ro (Recall) đạt mức cao nhất (~0.90), mô hình này không được ưu tiên triển khai do tốc độ phản hồi chậm hơn LightGBM và tỷ lệ gắn cờ (Alert Rate) quá cao, dễ gây quá tải thông tin cho giảng viên khi sử dụng hệ thống.
+Nhóm đã chọn LightGBM làm artifact phục vụ; bảng trên cho thấy F1 của LightGBM cao nhất trong bốn hàng và Random Forest có recall cao nhất nhưng alert rate cũng cao. **Chưa có phép đo độ trễ suy luận** trong bảng nên không thể dùng tốc độ để chứng minh lựa chọn này. Alert rate 0,656244 của LightGBM tương đương khoảng 65,6% hồ sơ bị gắn cờ ở ngưỡng của phép đo này; đó là tín hiệu nguy cơ quá tải review cần kiểm với năng lực cố vấn, không phải threshold đã được phê duyệt cho vận hành.
 
 ### 4.2. Đánh giá thành phần LLM
 Chưa có bộ kết quả chấm **provider thật** theo rubric bởi cố vấn hoặc người đánh giá độc lập. Vì vậy không thể báo tỷ lệ Format Compliance, Faithfulness/Groundedness hay Guardrail Pass Rate theo phần trăm. [Rubric dự kiến](../assistant/llm-evaluation.md) yêu cầu kiểm đúng score/cutoff, đối chiếu từng quan sát với evidence, không suy đoán nguyên nhân cá nhân và có review của con người; fallback rule template phải được thống kê riêng với output provider.
@@ -271,6 +276,20 @@ CI trong repository chạy Ruff, Python suite với PostgreSQL service và front
 
 Kiểm tra lại ngày 02/12/2026: `test_api.py` **10/10** đạt; frontend `npm run test:unit` **47/47** đạt. Chưa chạy lại toàn bộ CI, PostgreSQL integration, Playwright E2E hoặc load test trong lượt viết báo cáo này. Các log lỗi provider/validator trong `test_assistant_streaming.py` là tình huống cố ý tiêm lỗi và cả bộ test vẫn đạt.
 
+### 4.4. Đối chiếu tiêu chí thành công của PRD
+
+| Tiêu chí PRD | Bằng chứng hiện có | Kết luận ở mốc báo cáo |
+| :--- | :--- | :--- |
+| Temporal correctness: 100% ca tiêm future/target bị chặn | Có cutoff/schema validation và test dữ liệu; feature `assess_cma_avg_score` vẫn thiếu thời điểm công bố điểm trong OULAD. | **Chưa chứng minh đạt 100%** hoặc đáp ứng ASM-02 về availability; cần bộ ca tiêm lỗi hoàn chỉnh và chính sách loại feature chưa xác minh. |
+| ML quality và robustness trên cùng protocol | Mục 4.1 và model card có số liệu bốn model, nhưng khác nhau và chưa gắn chắc với artifact phục vụ. | **Cần đối soát run/dataset/artifact** trước khi kết luận so sánh baseline, slice theo học phần/kỳ và khả năng tổng quát hóa. |
+| Alert workload và false negatives | Bảng 4.1 có recall, precision, alert rate; API có danh sách ưu tiên. | **Chưa có** Precision@K/Recall@K, phân tích missed cases và khảo sát năng lực review của cố vấn. |
+| LLM groundedness và tính hữu ích | Mock/unit kiểm schema, citation và fallback; rubric trong `docs/assistant/llm-evaluation.md`. | **Chưa có** đánh giá provider thật/brief bởi người chấm theo Common Advisor Guidelines đã chốt. |
+| Human oversight: 100% đề xuất trước khi thực hiện | Code không tự gửi thông báo/can thiệp; case decision và intervention là thao tác API của advisor. | **Chưa nghiệm thu 100% end-to-end**; workflow chưa buộc brief review trước `intervene`, và chưa có thử nghiệm với cố vấn thật. |
+| Privacy/fairness và phân quyền | Backend có role/audit, nhưng prediction/cohort dùng chung cho advisor; BFF còn token local và thiếu same-origin gate. | **Chưa đạt ranh giới production**; cần scope advisor, kiểm quyền truy cập chéo và báo cáo sai lệch hiệu năng theo nhóm phù hợp. |
+| Reliability, performance, product value | Có health/fallback, CI và unit/mock tests; runbook đề xuất SLO/backup. | **Chưa đo** p50/p95 brief với provider thật, chi phí token, throughput, thời gian cố vấn có/không có AI hoặc hiệu quả can thiệp thực tế. |
+
+Kết luận này đối chiếu [PRD mục 4–6](../PRD.md), [model card](../data-ml/model-card.md), [audit frontend](../reports/phase-5-advisor-workflow-frontend-audit.md) và [runbook](../operations/runbook.md); “chưa có bằng chứng” không đồng nghĩa đã thử và thất bại.
+
 ---
 
 ## 5. Deployment & Operations
@@ -295,12 +314,17 @@ Kiểm tra lại ngày 02/12/2026: `test_api.py` **10/10** đạt; frontend `npm
 ## 6. Discussion
 
 ### 6.1. Kết quả đạt được
-<!-- AI_PROMPT: Đối chiếu ngắn gọn kết quả thực tế với các mục tiêu ở Mục 1 trong 3 gạch đầu dòng kèm con số cụ thể. -->
+- Hệ thống đã có đường batch OULAD tại ngày 27 với **33 feature**, manifest/checksum, một artifact LightGBM và API truy prediction/evidence. Nhật ký cũ ghi một lần tạo **27.553** hồ sơ từ OULAD thật; con số này thuộc mốc dữ liệu/kiểm chứng đó, không phải số lượng dữ liệu luôn có ở mọi lần triển khai. [Nguồn: tiến độ](../operations/progress.md), [data dictionary](../data-ml/data-dictionary.md).
+- Đường cố vấn có Dashboard, brief/review, case decision, intervention/follow-up và assistant nhiều lượt. Kiểm tra mục tiêu ngày 02/12/2026 đạt **43/43** test LLM, **52/52** assistant API, **9/9** streaming, **10/10** API và **47/47** frontend unit; đây là kết quả mock/SQLite/unit, chưa phải nghiệm thu end-to-end trên production.
+- Compose gồm **4 service** (`postgres`, `migrate`, `backend`, `web`) và CI kiểm Python, PostgreSQL test service, frontend build/E2E mock theo cấu hình. Trạng thái chạy ổn định, backup/restore, IdP và LLM provider thật trên môi trường đích vẫn cần bằng chứng riêng. [Nguồn: Compose](../../compose.yaml), [CI](../../.github/workflows/ci.yml), [runbook](../operations/runbook.md).
 
 ### 6.2. Hạn chế & Các đánh đổi kỹ thuật (Trade-offs)
-* **Độ chính xác vs. Độ trễ:** [Phân tích sự đánh đổi khi kết hợp nhiều tầng kiểm tra]
-* **Chất lượng suy luận LLM vs. Chi phí vận hành:** [Phân tích giới hạn token và chi phí API]
+* **Cảnh báo sớm vs. tải review:** điểm và threshold có thể đưa nhiều hồ sơ vào danh sách ưu tiên. Alert rate trong bảng 4.1 cao, trong khi PRD yêu cầu phân tích false negatives, Precision@K/Recall@K và thời gian cố vấn xử lý; chưa có phép đo để chốt ngưỡng vận hành. Feature điểm CMA còn nguy cơ được công bố sau cutoff dù bài nộp trước ngày 27.
+* **Grounding vs. độ trễ/chi phí:** backend buffer, kiểm tra và lưu phản hồi trước khi phát SSE nên giảm nguy cơ lộ output chưa được kiểm, nhưng tăng thời gian chờ thấy câu trả lời. History được giới hạn theo token ước lượng; prompt/rule validator không chứng minh mọi claim ngôn ngữ tự nhiên. Không có đo p50/p95 hay chi phí provider thật theo rubric của PRD.
+* **Phát triển nhanh vs. ranh giới production:** SQLite và shared token thuận tiện cho local/test, PostgreSQL và OIDC đã có đường cấu hình. BFF session/origin chưa bảo đảm trong code, advisor chưa được scope theo cohort, khóa assistant chỉ trong một process. Do đó không thể suy từ demo local ra an toàn và tính nhất quán của triển khai nhiều người dùng.
 
 ### 6.3. Hướng cải thiện tiếp theo
-1. **Tối ưu hóa mô hình:** [Ví dụ: Quantization / Distillation để giảm độ trễ]
-2. **Tự động hóa MLOps:** [Ví dụ: Bổ sung pipeline CI/CD tự động huấn luyện lại khi phát hiện Data Drift]
+1. **Chốt dữ liệu và đánh giá ML:** xác minh thời điểm công bố điểm hoặc loại feature không chứng minh được availability; chạy bộ test future/target injection theo tiêu chí 100% của PRD. Tái lập baseline và candidate trên cùng dataset/split/artifact hash, báo confusion matrix, false negatives, Precision@K/Recall@K, slice/fairness và workload theo threshold. Chỉ promote artifact sau khi review, không tự retrain khi PSI báo drift.
+2. **Hoàn thiện Human-in-the-Loop và quyền truy cập:** xác định có bắt buộc review brief trước case decision hay không, cưỡng chế quy tắc ở backend nếu được chốt; thêm scope advisor→cohort/enrollment và session/origin gate ở BFF. Kiểm thử hai advisor truy cập chéo và toàn bộ đường từ đề xuất đến thao tác thực hiện.
+3. **Đánh giá LLM và giá trị người dùng:** chốt Common Advisor Guidelines, chạy provider thật trên bộ ca synthetic/được phép chia sẻ, chấm format/grounding/safety/usefulness bằng rubric và tách kết quả fallback. Đo p50/p95, token/cost và thời gian cố vấn đánh giá cùng tập hồ sơ khi có/không có AI.
+4. **Diễn tập vận hành:** chạy full CI với PostgreSQL và Playwright, đo tải nhiều worker, bổ sung đồng bộ assistant liên process, thử `pg_dump`/restore, cảnh báo và rollback trên môi trường staging trước pilot.
