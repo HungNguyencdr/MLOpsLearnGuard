@@ -62,14 +62,18 @@ Hai điều kiện định lượng cần kiểm riêng là **100% ca cố ý đ
 ## 2. System Architecture & Design
 
 ### 2.1. Kiến trúc tổng thể (End-to-End Architecture)
-Kiến trúc logic gốc gồm bốn lớp: (1) giao diện và Human-in-the-Loop Review, (2) Core Orchestrator cùng Audit Logging, (3) ML không sinh nội dung theo chuỗi OULAD → cutoff → feature → LightGBM → SHAP, và (4) LLM Advisor gồm Prompt Engine, Context Builder, External LLM API, API Status và Rule-based Template. System DB nằm cạnh Core để lưu kết quả và audit. Bản vẽ gốc ghi *Streamlit Dashboard*; bản triển khai thay bằng Next.js/BFF.
+Kiến trúc hiện tại gồm bốn khối chức năng: (1) giao diện Next.js và quy trình cố vấn duyệt kết quả, (2) Flask API điều phối nghiệp vụ và ghi audit, (3) pipeline ML chạy batch theo chuỗi OULAD → cutoff → đặc trưng → LightGBM → SHAP, và (4) trợ lý LLM tạo bản nháp theo yêu cầu với đường fallback bằng quy tắc. Next.js đóng vai trò Backend for Frontend (BFF): trình duyệt gọi các API route của Next.js, còn Next.js chuyển yêu cầu tới Flask. PostgreSQL lưu dữ liệu OULAD, dự báo, bằng chứng và trạng thái nghiệp vụ; SQLite chỉ dùng khi phát triển cục bộ.
 
 ```mermaid
 flowchart TB
-  subgraph UI["1. User Interface Layer"]
-    Web["Next.js Dashboard / hồ sơ / Assistant<br/>(thay Streamlit trong sơ đồ gốc)"]
-    Review["Human-in-the-Loop Review<br/>approve / edit / reject; case decision"]
+  Advisor["Cố vấn học tập"]
+  subgraph UI["1. Giao diện Next.js và BFF"]
+    Web["Next.js pages / components<br/>Dashboard, hồ sơ, Assistant"]
+    Review["Duyệt brief và quyết định ca<br/>approve / edit / reject; intervention"]
+    BFF["Next.js API routes / BFF"]
     Web --> Review
+    Web --> BFF
+    Review --> BFF
   end
   subgraph Core["2. Core Layer"]
     API["Flask API / Orchestrator<br/>business logic + fallback"]
@@ -85,41 +89,41 @@ flowchart TB
     Status -->|không| Fallback["Rule-based Template"]
   end
   Store[("System DB: PostgreSQL<br/>SQLite khi phát triển local")]
+  Advisor --> Web
   SHAP --> Store
   Store <--> API
-  API --> Web
-  Review --> API
+  BFF <--> API
   API --> Audit --> Store
   API --> Context
   Status -->|có| API
   Fallback --> API
 ```
-*Hình 1: Ánh xạ bốn lớp của sơ đồ gốc sang các thành phần đang có trong repository. Mũi tên SHAP → DB biểu diễn batch lưu prediction/evidence trước khi có request xem hồ sơ.*
+*Hình 1: Kiến trúc LearnGuard đang triển khai. Batch ML lưu prediction/evidence vào DB trước khi cố vấn mở hồ sơ; các thao tác trên giao diện đi qua Next.js BFF tới Flask API.*
 
-- **ML là đường ngoại tuyến:** CLI nhập OULAD, kiểm cutoff, tạo snapshot/manifest, chạy artifact và lưu score, SHAP evidence cùng provenance. Mũi tên Risk Model → SHAP → Orchestrator trong sơ đồ gốc được hiện thực bằng batch ghi DB rồi Flask đọc lại; request mở hồ sơ không gọi model.
-- **Core giữ ranh giới nghiệp vụ:** Flask đọc/ghi System DB, xác thực role, tạo brief và ghi audit. Next.js trình bày risk/evidence/brief và gửi thao tác review, quyết định ca, intervention/follow-up qua API; score không bị sửa bởi LLM hoặc review.
+- **ML là đường ngoại tuyến:** CLI nhập OULAD, kiểm cutoff, tạo snapshot/manifest, chạy artifact và lưu score, SHAP evidence cùng provenance vào DB. Flask đọc kết quả đã lưu; request mở hồ sơ không gọi model.
+- **Giao diện và Core có ranh giới rõ:** Next.js trình bày risk/evidence/brief và chuyển thao tác review, quyết định ca, intervention/follow-up qua BFF. Flask xác thực role, đọc/ghi System DB, tạo brief và ghi audit; score không bị sửa bởi LLM hoặc review.
 - **LLM là đường theo yêu cầu:** Context Builder lấy prediction/evidence đã lưu, Prompt Engine áp hướng dẫn, provider chỉ được gọi khi cấu hình/approval hợp lệ. API/output không hợp lệ chuyển sang rule template có nhãn; cố vấn vẫn quyết định hành động cuối cùng.
-- **Triển khai vật lý:** Compose có `postgres` → `migrate` → `backend` → `web`; đây là bốn service triển khai, khác bốn lớp logic của sơ đồ. SQLite chỉ dành cho local/dev.
+- **Triển khai vật lý:** Compose có `postgres` → `migrate` → `backend` → `web`; đây là bốn service triển khai, khác bốn khối chức năng của sơ đồ. SQLite chỉ dành cho local/dev.
 
 ### 2.2. Phân rã thành phần (Component Breakdown)
-| Khối trong sơ đồ gốc | Hiện thực trong mã nguồn và ranh giới |
+| Thành phần hiện tại | Trách nhiệm và ranh giới |
 | :--- | :--- |
-| UI: Streamlit Dashboard, Human-in-the-Loop Review | Next.js 16/React 19 cung cấp dashboard, hồ sơ, evidence, brief, case và assistant; BFF chuyển request tới Flask. Review brief và case decision là hai luồng riêng. |
+| Next.js UI và BFF | Next.js 16/React 19 cung cấp dashboard, hồ sơ, evidence, brief, case và assistant; API routes chuyển request tới Flask. Review brief và case decision là hai luồng riêng. |
 | Core: Orchestrator Service, Audit Logging Engine | Flask xử lý API, xác thực/role/workflow và fallback; lớp lưu trữ ghi trạng thái và audit cùng giao dịch nghiệp vụ; hợp đồng dữ liệu định nghĩa payload. |
 | Non-generative ML: OULAD, Cutoff, Feature Engineering, Risk Model, SHAP | CLI nhập OULAD, chuẩn bị snapshot 33 feature ngày 27 và chạy batch prediction/SHAP bằng artifact LightGBM. Đây là module Python trong batch, **không** phải REST/gRPC ML service riêng. |
 | LLM Advisor: Prompt Engine, Context Builder, External LLM API, API Status, Rule-based Template | Thành phần trợ lý dựng context/prompt và kiểm claim/citation; adapter gọi provider khi được bật. Provider tắt mặc định; lỗi hoặc output không hợp lệ tạo fallback có nhãn. Không có RAG/index tài liệu trong bản hiện tại. |
 | System DB dùng chung | PostgreSQL 17 trong Compose gồm dữ liệu OULAD và bảng hệ thống; migration chạy trước backend. SQLite hỗ trợ local/dev. Manifest SHA-256, provenance, audit và báo cáo PSI bổ sung khả năng truy vết/giám sát; chúng không phải service mạng riêng. |
 
 ### 2.3. Các quyết định thiết kế trọng tâm (Architectural Decisions)
-| Quyết định | Liên hệ sơ đồ gốc và hiện thực | Hệ quả/đánh đổi |
+| Quyết định | Cách triển khai hiện tại | Hệ quả/đánh đổi |
 | :--- | :--- | :--- |
-| Next.js làm BFF | Thay nút Streamlit ở lớp UI; trình duyệt gọi Next.js, server Next.js gọi Flask. | UI có thể tổ chức nhiều màn hình/route; cần duy trì contract web–API và hoàn thiện ranh giới xác thực BFF. |
-| Snapshot ngày 27 và batch artifact | Cụ thể hóa chuỗi OULAD → cutoff → feature → LightGBM → SHAP. CLI lưu kết quả trước, Core đọc DB thay vì gọi ML khi mở hồ sơ. | Truy vết được dataset/model/snapshot, độ trễ đọc hồ sơ tách khỏi inference; dữ liệu/model mới cần batch lại. Thời điểm công bố điểm assessment vẫn chưa xác minh. |
-| PostgreSQL/SQLite | System DB của sơ đồ là PostgreSQL trong Compose; SQLite là nhánh local/dev. | Migration, role và audit trên PostgreSQL; cần integration test để kiểm tra khác biệt với SQLite. |
-| Review và fallback | Human Review, API Status và Rule-based Template trở thành brief review, case decision và fallback có status. | LLM không tự can thiệp; buffer/validate làm tăng độ trễ và reviewer vẫn phải kiểm nội dung. Hiện intervention chưa yêu cầu brief review làm tiền điều kiện. |
+| Next.js làm BFF | Trình duyệt gọi trang và API route của Next.js; server Next.js gọi Flask. | UI có thể tổ chức nhiều màn hình/route; cần duy trì contract web–API và hoàn thiện ranh giới xác thực BFF. |
+| Snapshot ngày 27 và batch artifact | CLI chạy chuỗi OULAD → cutoff → feature → LightGBM → SHAP và lưu kết quả trước; Flask đọc DB thay vì gọi ML khi mở hồ sơ. | Truy vết được dataset/model/snapshot, độ trễ đọc hồ sơ tách khỏi inference; dữ liệu/model mới cần batch lại. Thời điểm công bố điểm assessment vẫn chưa xác minh. |
+| PostgreSQL/SQLite | PostgreSQL là System DB trong Compose; SQLite là lựa chọn local/dev. | Migration, role và audit trên PostgreSQL; cần integration test để kiểm tra khác biệt với SQLite. |
+| Review và fallback | Cố vấn duyệt brief, quyết định ca; trợ lý trả trạng thái và fallback có nhãn khi provider/output không hợp lệ. | LLM không tự can thiệp; buffer/validate làm tăng độ trễ và reviewer vẫn phải kiểm nội dung. Hiện intervention chưa yêu cầu brief review làm tiền điều kiện. |
 | Ranh giới danh tính | Core kiểm tra actor/role trước khi đọc hoặc ghi System DB; BFF là lớp chuyển request. | Backend có token/OIDC mode, nhưng BFF hiện còn token local mặc định và chưa thực thi same-origin gate; chưa có scope advisor theo cohort. |
 
-Sơ đồ gốc thể hiện **quan hệ nghiệp vụ**, không ấn định số lượng service hay giao thức mạng. Phân quyền theo sinh viên/cohort, BFF session/origin, kiểm chứng LLM provider và vận hành nhiều worker là các khoảng cách còn mở.
+Phân quyền theo sinh viên/cohort, BFF session/origin, kiểm chứng LLM provider và vận hành nhiều worker là các khoảng cách còn mở.
 
 ---
 
