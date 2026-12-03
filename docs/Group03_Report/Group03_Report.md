@@ -68,7 +68,7 @@ Bên cạnh việc tích hợp các cơ chế đảm bảo tính toàn vẹn h�
 ### 2.1. Kiến trúc tổng thể (End-to-End Architecture)
 <!-- AI_PROMPT: Mô tả luồng dữ liệu qua sơ đồ bên dưới trong 3-4 gạch đầu dòng ngắn gọn. -->
 
-![Kiến trúc tổng thể hệ thống](./images/system_architecture.png)
+![Sơ đồ kiến trúc hệ thống](/docs/Group03_Report/LearnGuard_architecture.png)
 *Hình 1: Kiến trúc tổng thể và luồng xử lý dữ liệu của MLOpsLearnGuard.*
 
 ### 2.2. Phân rã thành phần (Component Breakdown)
