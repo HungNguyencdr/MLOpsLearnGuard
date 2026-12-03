@@ -40,6 +40,10 @@ Ngoài phạm vi (Out-of-Scope):
 - Đánh giá tâm lý, phẩm chất cá nhân hoặc thu thập dữ liệu nhạy cảm không cần thiết.
 - Tích hợp bắt buộc vào hệ thống LMS thương mại thực tế hay chứng minh hiệu quả giảm tỷ lệ bỏ học dài hạn ngoài môi trường thực địa.
 
+Tiêu chí nghiệm thu sản phẩm (Acceptance Criteria):
+- Có ít nhất một mô hình baseline ML tự huấn luyện và một giải pháp đối chứng được đánh giá trên cùng quy trình chia dữ liệu (train/validation/test); ngưỡng phân loại (threshold) phải được tối ưu từ tập validation, đi kèm phân tích chi tiết các trường hợp bỏ sót (missed cases) và tổng lượng cảnh báo phát sinh.
+- Phản hồi của LLM phải bám sát dữ liệu thực tế của sinh viên và tuân thủ bộ hướng dẫn tư vấn chung (Common Advisor Guidelines) do giảng viên thống nhất (không bắt buộc sử dụng kiến trúc RAG).
+
 ### 1.3. Yêu cầu hệ thống
 <!-- AI_PROMPT: Điền các chỉ số cụ thể từ tài liệu thiết kế dự án vào bảng dưới đây. -->
 
@@ -55,7 +59,9 @@ Ngoài phạm vi (Out-of-Scope):
 | FR-08 | Xử lý các tình huống dữ liệu không đủ, dự báo không đáng tin cậy hoặc LLM/API không khả dụng mà không tự đưa ra kết luận hay hành động bất lợi cho sinh viên. | [...] |
 | FR-09 | Ghi nhận dữ liệu/phiên bản model/cấu hình liên quan, kết quả dự báo, các thao tác của cố vấn và trạng thái lỗi để phục vụ kiểm thử, truy vết và giám sát; có cơ chế kiểm soát truy cập. | [...] |
 
-Bên cạnh các yêu cầu chức năng cốt lõi trên, hệ thống được thiết kế để đảm bảo các tiêu chuẩn kỹ thuật (phi chức năng) về tính tái lập (Reproducibility) thông qua khóa phiên bản dữ liệu, cố định hạt giống ngẫu nhiên (seed = 42), kiểm tra toàn vẹn bằng mã băm SHA-256, giám sát độ trôi dữ liệu tự động (PSI) và kiểm thử tích hợp liên tục (CI đạt 100% test pass).
+Để đảm bảo tính an toàn và độ tin cậy của hệ thống trong thực tế, nhóm đã thiết kế kiến trúc xoay quanh hai ràng buộc vận hành cốt lõi: xây dựng cơ chế kiểm soát đầu vào nhằm chặn đứng 100% các trường hợp rò rỉ dữ liệu tương lai hoặc biến mục tiêu (target leakage), đồng thời thiết lập luồng phê duyệt bắt buộc (human-in-the-loop) để 100% đề xuất can thiệp đều phải thông qua cố vấn học tập trước khi gửi tới sinh viên.
+
+Bên cạnh việc tích hợp các cơ chế đảm bảo tính toàn vẹn hạ tầng như checksum SHA-256, manifest, chỉ số PSI và pipeline CI, hệ thống còn được kiểm chứng thông qua bộ kịch bản đo lường độc lập. Quá trình này giúp đánh giá toàn diện hiệu quả thực tế của sản phẩm trên cả hai khía cạnh: chất lượng dự đoán (Precision, Recall, F1, PR-AUC, false negatives, slice/fairness) và hiệu năng vận hành (tải lượng cảnh báo, độ trễ sinh tóm tắt p50/p95, chi phí LLM và thời gian cố vấn xử lý hồ sơ).
 
 ## 2. System Architecture & Design
 
