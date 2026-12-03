@@ -123,9 +123,9 @@ Sau khi hoàn tất quy trình xử lý trên, tập dữ liệu thu được c�
 - Tỷ lệ phân bố nhãn mục tiêu: Nhóm An toàn (0) chiếm 55.8378% và nhóm Rủi ro (1) chiếm 44.1622%.
 - Quy mô đặc trưng tương tác LMS: Tạo mới 21 đặc trưng hành vi từ dữ liệu của 27886 sinh viên có phát sinh tương tác trong 28 ngày đầu.
 - Dữ liệu đánh giá bài tập sớm: Ghi nhận 20114 sinh viên có lịch sử nộp bài hợp lệ trong giai đoạn này.
-- Kích thước tập dữ liệu hợp nhất cuối cùng: Gồm 27553 dòng và 37 cột đặc trưng sẵn sàng cho bước huấn luyện mô hình.
+- Kích thước tập dữ liệu hợp nhất cuối cùng: Gồm 27553 dòng và 33 cột đặc trưng sẵn sàng cho bước huấn luyện mô hình.
 
-Trong tổng số 37 đặc trưng sau bước tiền xử lý, nhóm nghiên cứu tập trung khảo sát sâu 3 đặc trưng đại diện cho các chiều cạnh hành vi học tập sớm của sinh viên trong 28 ngày đầu tiên, bao gồm: `vle_total_clicks` (phản ánh tổng cường độ tương tác trên hệ thống LMS), `vle_active_days` (đo lường tính chuyên cần và mức độ duy trì nhịp độ học tập), và `assess_cma_avg_score` (đánh giá năng lực tiếp thu thực tế thông qua điểm trung bình các bài kiểm tra chấm tự động). Đây là các tín hiệu động phản ánh trực tiếp nỗ lực và kết quả học tập hiện thời của người học, mang giá trị phân loại cao hơn so với các thuộc tính nhân khẩu học tĩnh.
+Trong tổng số 33 đặc trưng sau bước tiền xử lý, nhóm nghiên cứu tập trung khảo sát sâu 3 đặc trưng đại diện cho các chiều cạnh hành vi học tập sớm của sinh viên trong 28 ngày đầu tiên, bao gồm: `vle_total_clicks` (phản ánh tổng cường độ tương tác trên hệ thống LMS), `vle_active_days` (đo lường tính chuyên cần và mức độ duy trì nhịp độ học tập), và `assess_cma_avg_score` (đánh giá năng lực tiếp thu thực tế thông qua điểm trung bình các bài kiểm tra chấm tự động). Đây là các tín hiệu động phản ánh trực tiếp nỗ lực và kết quả học tập hiện thời của người học, mang giá trị phân loại cao hơn so với các thuộc tính nhân khẩu học tĩnh.
 
 ![Phân phối đặc trưng hành vi trọng yếu](/docs/Group03_Report/feature_distributions.png)
 *Hình X: Phân phối xác suất của 3 đặc trưng hành vi trọng yếu xét theo nhãn mục tiêu (hàng trên) và theo niên khóa 2013–2014 (hàng dưới).*
@@ -144,7 +144,11 @@ Vấn đề phương pháp luận tiếp theo đặt ra là: "Việc phân chia 
 
 Từ phân tích đối chiếu trên, nhóm quyết định lựa chọn chiến lược kết hợp **Temporal Split** cho quá trình huấn luyện và kiểm thử chính thức nhằm ưu tiên tính trung thực thực tế và ngăn chặn triệt để rò rỉ dữ liệu.
 ### 3.2. Thành phần LLM & Tích hợp Guardrails
-<!-- AI_PROMPT: Giải thích cách kết nối đầu ra của ML vào ngữ cảnh của LLM, kỹ thuật Prompting và cơ chế kiểm soát định dạng đầu ra (Structured Output / Guardrails). -->
+Backend lấy prediction đã lưu theo đúng bộ ba sinh viên–học phần–kỳ, kiểm tra snapshot 33 feature và đối chiếu risk factors với evidence trong DB trước khi dựng context. LLM **không** nhận quyền sửa score, threshold hay trạng thái can thiệp. Context/prompt chỉ đưa các tín hiệu đã được xác minh, giới hạn dữ liệu và lựa chọn hỗ trợ cho cố vấn; phiên bản Chat Prompt và Advisor Brief Prompt được ghi riêng. Provider ngoài mặc định tắt, chỉ được cấu hình sau khi duyệt provider, guidelines và quyền chia sẻ dữ liệu.
+
+Advisor Brief yêu cầu nội dung có cấu trúc, quan sát gắn `evidence_refs` hợp lệ và trạng thái `BRIEF_FALLBACK` khi provider lỗi, timeout hoặc output sai. Chat dùng `[evidence:<id>]` trong output provider; validator so scope sinh viên/prediction/snapshot, số liệu, topic, score/cutoff và một số mẫu không an toàn, rồi loại token nội bộ trước khi hiển thị. Streaming SSE buffer nội dung, validate và persist **trước** khi phát event `token`; lịch sử hội thoại tối đa sáu message được giới hạn theo ngân sách token ước lượng và coi là dữ liệu không đáng tin. Guardrail này là kiểm tra bằng quy tắc, **không** chứng minh mọi diễn giải ngôn ngữ tự nhiên đều đúng. Không có kho tri thức RAG trong bản triển khai hiện tại.
+
+Khi provider không khả dụng hoặc output không đạt, hệ thống dùng rule template có nhãn thay vì công bố nội dung LLM lỗi. Brief vẫn phải được cố vấn review. Các adapter có mock test; report chưa có phép chấm định lượng trên provider thật với bộ rubric đã được người dùng duyệt.
 
 ### 3.3. Tích hợp hệ thống
 ![Biểu đồ tuần tự xử lý yêu cầu](./images/sequence_diagram.png)
@@ -186,16 +190,30 @@ Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và l�
 Từ các kết quả thực nghiệm kết hợp với yêu cầu vận hành thực tế, nhóm thống nhất lựa chọn LightGBM làm mô hình lõi nhờ tốc độ suy luận nhanh chóng cùng các chỉ số đánh giá cân bằng. Dù Random Forest cũng là một ứng viên đáng chú ý với tỷ lệ phát hiện rủi ro (Recall) đạt mức cao nhất (~0.90), mô hình này không được ưu tiên triển khai do tốc độ phản hồi chậm hơn LightGBM và tỷ lệ gắn cờ (Alert Rate) quá cao, dễ gây quá tải thông tin cho giảng viên khi sử dụng hệ thống.
 
 ### 4.2. Đánh giá thành phần LLM
-* **Tỷ lệ tuân thủ định dạng (Format Compliance):** `[XX]%`
-* **Độ trung thực ngữ cảnh (Faithfulness / Groundedness):** `[XX]%`
-* **Tỷ lệ kiểm soát ảo giác / đầu vào độc hại (Guardrail Pass Rate):** `[XX]%`
+Chưa có bộ kết quả chấm **provider thật** theo rubric bởi cố vấn hoặc người đánh giá độc lập. Vì vậy không thể báo tỷ lệ Format Compliance, Faithfulness/Groundedness hay Guardrail Pass Rate theo phần trăm. Rubric dự kiến yêu cầu kiểm đúng score/cutoff, đối chiếu từng quan sát với evidence, không suy đoán nguyên nhân cá nhân và có review của con người; fallback rule template phải được thống kê riêng với output provider.
+
+| Nội dung đã kiểm bằng mock/unit ở báo cáo 26/11/2026 | Kết quả và phạm vi |
+| :--- | :--- |
+| Provider lỗi/timeout, JSON sai schema, evidence ID giả, claim sai số hoặc sai scope | Backend từ chối output không hợp lệ và tạo safe fallback trong các ca kiểm thử mục tiêu; không phải phép đo tỷ lệ lỗi ngoài thực tế. |
+| Streaming Chat | Buffer → validate → persist → SSE `token`; nội dung LLM bị từ chối không được phát trong các ca test. Đổi lại, người dùng có thể chờ tới khi generation hoàn tất mới thấy nội dung. |
+| Hội thoại nhiều lượt | Báo cáo Phase 5 ghi nhận history, student scope cố định, idempotency key và frontend hydration qua test SQLite/mock; khóa thread chỉ trong một process, chưa được kiểm chứng đồng thời nhiều worker/PostgreSQL. |
+
+Các kết quả kiểm thử mock/unit dưới đây không thay thế một đợt đánh giá LLM trực tiếp trên dữ liệu và guidelines được phê duyệt.
+
+Kiểm tra lại ngày 02/12/2026 trên workspace này: **43/43** test LLM, **52/52** test assistant API và **9/9** test streaming đạt với mock/SQLite. Những con số này chỉ chứng minh các ca đã viết trong bộ test, không phải tỷ lệ groundedness của provider thật.
 
 ### 4.3. Kiểm thử tích hợp & Xử lý ngoại lệ
-| ID | Kịch bản kiểm thử | Đầu vào mô phỏng | Cơ chế xử lý lỗi (Fallback) | Kết quả |
-| :--- | :--- | :--- | :--- | :---: |
-| TC-01 | Dữ liệu đầu vào thiếu/nhiễu | Payload rỗng / sai kiểu dữ liệu | Trả về HTTP 422 kèm thông báo chuẩn | **PASS** |
-| TC-02 | LLM API quá tải / Timeout | Giả lập độ trễ $> 10\text{s}$ | Kích hoạt Retry + trả về kết quả từ ML thuần | **PASS** |
-| TC-03 | Kiểm thử tải (Load Testing) | [X] requests đồng thời | Queue xử lý ổn định, không tràn RAM | **PASS** |
+| ID | Kịch bản và bằng chứng | Hành vi hiện có | Trạng thái kiểm chứng |
+| :--- | :--- | :--- | :--- |
+| TC-01 | JSON lỗi, trường bắt buộc thiếu/sai kiểu, body quá lớn | API trả `400 malformed_json`, `422 invalid_request` hoặc `413 payload_too_large` theo loại lỗi, kèm `X-Request-ID`/`request_id`; không tạo side effect cho request bị từ chối. | Có contract và unit tests; không gộp mọi lỗi thành 422. |
+| TC-02 | Provider timeout/HTTP error/output sai | Brief/Chat dùng rule template fallback có nhãn; provider request có timeout 30 giây, **không retry tự động**. | PASS trong mock tests ở báo cáo Phase 4; chưa chạy provider thật. |
+| TC-03 | DB không khả dụng | `/ready` và `/health` trả 503; request nghiệp vụ báo `database_unavailable`, không trả dữ liệu giả. | Có ca hồi phục local; chưa diễn tập restore production. |
+| TC-04 | Brief review → case decision → intervention → follow-up | Có API/UI và audit; intervention đòi disposition `intervene` nhưng không đòi brief review trước. | Happy path PASS trên SQLite/mock; acceptance “review trước intervention” **chưa đạt** trong lần audit trước. |
+| TC-05 | PostgreSQL, IdP thật, provider thật và kiểm thử tải nhiều request/worker | CI cấu hình PostgreSQL test service; chưa có bằng chứng đo throughput/RAM hay đồng bộ assistant giữa nhiều worker tại mốc báo cáo. | **Chưa nghiệm thu**, không báo PASS. |
+
+CI chạy Ruff, Python suite với PostgreSQL service và frontend lint/typecheck/unit/build/E2E Playwright dùng mock API. Lần audit ngày 26/11 ghi backend `164 passed, 6 failed, 8 skipped` và frontend unit `47 passed`, nhưng build/E2E không hoàn tất trong môi trường audit đó. Cấu hình CI hiện tại không tự chứng minh trạng thái của một run mới; cần run ID và kết quả sạch trước khi gọi đây là nghiệm thu toàn hệ thống.
+
+Kiểm tra lại ngày 02/12/2026: **10/10** backend API test và **47/47** frontend unit test đạt. Chưa chạy lại toàn bộ CI, PostgreSQL integration, Playwright E2E hoặc load test trong lượt viết báo cáo này. Các log lỗi provider/validator trong test streaming là tình huống cố ý tiêm lỗi và cả bộ test vẫn đạt.
 
 ---
 
