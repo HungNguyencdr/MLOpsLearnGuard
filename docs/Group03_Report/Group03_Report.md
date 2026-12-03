@@ -79,13 +79,18 @@ Quan sát sơ đồ trên, luồng xử lý của hệ thống bắt đầu từ
 - **Giao diện Next.js & Core Layer (Phân tách ranh giới trách nhiệm):** Next.js đảm nhiệm hiển thị điểm rủi ro, bằng chứng và bản tóm tắt (*brief*), đồng thời chuyển tiếp các thao tác duyệt hồ sơ, quyết định ca và theo dõi can thiệp (*intervention/follow-up*) thông qua lớp BFF. Tiếp nhận yêu cầu từ BFF, Flask thực hiện xác thực phân quyền (*role*), đọc/ghi System DB, điều phối sinh *brief* và ghi nhận nhật ký truy vết (*audit log*). Điểm rủi ro gốc được bảo toàn tuyệt đối và không bị thay đổi bởi LLM hay quá trình duyệt của cố vấn.
 - **LLM Advisor Module (Luồng xử lý theo yêu cầu – On-demand):** Khi có yêu cầu sinh tóm tắt, *Context Builder* tổng hợp điểm dự đoán và bằng chứng đã lưu, kết hợp cùng bộ hướng dẫn từ *Prompt Engine*. Hệ thống chỉ gửi yêu cầu tới nhà cung cấp LLM bên ngoài (*external provider*) khi thỏa mãn đầy đủ điều kiện cấu hình và phê duyệt; nếu API gặp sự cố hoặc đầu ra không hợp lệ, luồng xử lý sẽ tự động chuyển sang mẫu câu theo luật (*rule-based template*) có gắn nhãn cảnh báo rõ ràng. Trong mọi trường hợp, cố vấn học tập vẫn là người đưa ra quyết định hành động cuối cùng.
 
-Về mặt hạ tầng đóng gói, hệ thống được triển khai qua Docker Compose theo chuỗi phụ thuộc gồm 4 service độc lập: postgres $\rightarrow$ migrate $\rightarrow$ backend $\rightarrow$ web (lưu ý đây là 4 dịch vụ hạ tầng vật lý, tách biệt với 4 khối thành phần chức năng trên sơ đồ kiến trúc logic). Cơ sở dữ liệu SQLite chỉ được sử dụng cho mục đích phát triển và kiểm thử cục bộ.
+- Về mặt hạ tầng đóng gói, hệ thống được triển khai qua Docker Compose theo chuỗi phụ thuộc gồm 4 service độc lập: `postgres` $\rightarrow$ `migrate` $\rightarrow$ `backend` $\rightarrow$ `web` (lưu ý đây là 4 dịch vụ hạ tầng vật lý, tách biệt với 4 khối thành phần chức năng trên sơ đồ kiến trúc logic). Cơ sở dữ liệu SQLite chỉ được sử dụng cho mục đích phát triển và kiểm thử cục bộ.
 
 ### 2.3. Các quyết định thiết kế trọng tâm (Architectural Decisions)
-| Hạng mục | Phương án lựa chọn | Phương án thay thế | Lý do đánh đổi (Trade-off) |
-| :--- | :--- | :--- | :--- |
-| **Kiến trúc mô hình** | [Ví dụ: Kết hợp ML nhẹ + LLM] | [Chỉ dùng LLM lớn] | [Giảm chi phí token, tăng tốc độ phản hồi] |
-| **Triển khai dịch vụ** | [Ví dụ: FastAPI + Docker] | [Monolithic script] | [Dễ mở rộng, cô lập môi trường] |
+| Quyết định | Cách triển khai hiện tại | Hệ quả/đánh đổi |
+| :--- | :--- | :--- |
+| Next.js làm BFF | Trình duyệt gọi trang và API route của Next.js; server Next.js gọi Flask. | UI có thể tổ chức nhiều màn hình/route; cần duy trì contract web–API và hoàn thiện ranh giới xác thực BFF. |
+| Snapshot ngày 27 và batch artifact | CLI chạy chuỗi OULAD → cutoff → feature → LightGBM → SHAP và lưu kết quả trước; Flask đọc DB thay vì gọi ML khi mở hồ sơ. | Truy vết được dataset/model/snapshot, độ trễ đọc hồ sơ tách khỏi inference; dữ liệu/model mới cần batch lại. Thời điểm công bố điểm assessment vẫn chưa xác minh. |
+| PostgreSQL/SQLite | PostgreSQL là System DB trong Compose; SQLite là lựa chọn local/dev. | Migration, role và audit trên PostgreSQL; cần integration test để kiểm tra khác biệt với SQLite. |
+| Review và fallback | Cố vấn duyệt brief, quyết định ca; trợ lý trả trạng thái và fallback có nhãn khi provider/output không hợp lệ. | LLM không tự can thiệp; buffer/validate làm tăng độ trễ và reviewer vẫn phải kiểm nội dung. Hiện intervention chưa yêu cầu brief review làm tiền điều kiện. |
+| Ranh giới danh tính | Core kiểm tra actor/role trước khi đọc hoặc ghi System DB; BFF là lớp chuyển request. | Backend có token/OIDC mode, nhưng BFF hiện còn token local mặc định và chưa thực thi same-origin gate; chưa có scope advisor theo cohort. |
+
+Phân quyền theo sinh viên/cohort, BFF session/origin, kiểm chứng LLM provider và vận hành nhiều worker là các khoảng cách còn mở.
 
 ---
 
