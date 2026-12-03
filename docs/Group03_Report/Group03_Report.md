@@ -66,17 +66,20 @@ Bên cạnh việc tích hợp các cơ chế đảm bảo tính toàn vẹn h�
 ## 2. System Architecture & Design
 
 ### 2.1. Kiến trúc tổng thể (End-to-End Architecture)
-<!-- AI_PROMPT: Mô tả luồng dữ liệu qua sơ đồ bên dưới trong 3-4 gạch đầu dòng ngắn gọn. -->
+Hệ thống được thiết kế theo kiến trúc phân tầng và module hóa xoay quanh lớp điều phối trung tâm và cơ sở dữ liệu dùng chung, tách biệt rõ ràng giữa luồng tính toán ngoại tuyến theo lô và luồng tương tác thời gian thực theo yêu cầu. Trong sơ đồ kiến trúc dưới đây, 4 màu sắc khác nhau được sử dụng để phân biệt 4 thành phần cốt lõi cùng các module con trực thuộc, trong khi các mũi tên biểu thị hướng di chuyển của luồng dữ liệu và tương tác giữa các khối.
+
 <p align="center">
   <img src="/docs/Group03_Report/learnguard_architecture_01.png" alt="learnguard_architecture" width="85%"><br>
-  <em>Hình 1: Kiến trúc tổng thể và luồng xử lý dữ liệu của MLOpsLearnGuard..</em>
+  <em>Hình 1: Kiến trúc tổng thể và luồng xử lý dữ liệu của LearnGuard..</em>
 </p>
 
+Quan sát sơ đồ trên, luồng xử lý của hệ thống bắt đầu từ module **Non-generative ML (3)** khi dữ liệu thô OULAD được cắt tại mốc ngày 27, trích xuất đặc trưng và sinh bằng chứng dự đoán để lưu trữ tập trung vào System DB. Khi cố vấn học tập thao tác trên Giao diện **Next.js (1)**, các yêu cầu sẽ đi qua lớp BFF tới **Core Layer (2)** để truy xuất dữ liệu, kích hoạt module **LLM Advisor (4)** sinh tóm tắt kèm cơ chế dự phòng (fallback). Toàn bộ lịch sử truy vết (audit log) đều được hệ thống ghi nhận tự động, đồng thời đảm bảo mọi đề xuất can thiệp đều phải thông qua bước phê duyệt cuối cùng của cố vấn.
 ### 2.2. Phân rã thành phần (Component Breakdown)
-* **Data & Feature Pipeline:** [Vai trò & công nghệ]
-* **ML Inference Service:** [Vai trò & giao thức giao tiếp REST/gRPC]
-* **LLM Orchestration Layer:** [Vai trò, cơ chế RAG/Prompt/Guardrails]
-* **Storage & Monitoring:** [Database, PostgreSQL, JSON Manifests (SHA-256), Automated PSI Drift Report]
+- **Non-generative ML Module (Luồng xử lý ngoại tuyến – Batch):** Hệ thống vận hành qua giao diện dòng lệnh (CLI) để nạp dữ liệu OULAD, kiểm soát mốc *cutoff*, khởi tạo *snapshot/manifest*, chạy mô hình đã đóng gói (*artifact*) và lưu trữ điểm rủi ro (*score*), bằng chứng giải thích *(SHAP evidence*) cùng siêu dữ liệu nguồn gốc (*provenance*) vào cơ sở dữ liệu. Ở phía vận hành, Flask chỉ truy xuất trực tiếp các kết quả đã lưu sẵn này chứ không gọi lại mô hình mỗi khi cố vấn mở hồ sơ sinh viên.
+- **Giao diện Next.js & Core Layer (Phân tách ranh giới trách nhiệm):** Next.js đảm nhiệm hiển thị điểm rủi ro, bằng chứng và bản tóm tắt (*brief*), đồng thời chuyển tiếp các thao tác duyệt hồ sơ, quyết định ca và theo dõi can thiệp (*intervention/follow-up*) thông qua lớp BFF. Tiếp nhận yêu cầu từ BFF, Flask thực hiện xác thực phân quyền (*role*), đọc/ghi System DB, điều phối sinh *brief* và ghi nhận nhật ký truy vết (*audit log*). Điểm rủi ro gốc được bảo toàn tuyệt đối và không bị thay đổi bởi LLM hay quá trình duyệt của cố vấn.
+- **LLM Advisor Module (Luồng xử lý theo yêu cầu – On-demand):** Khi có yêu cầu sinh tóm tắt, *Context Builder* tổng hợp điểm dự đoán và bằng chứng đã lưu, kết hợp cùng bộ hướng dẫn từ *Prompt Engine*. Hệ thống chỉ gửi yêu cầu tới nhà cung cấp LLM bên ngoài (*external provider*) khi thỏa mãn đầy đủ điều kiện cấu hình và phê duyệt; nếu API gặp sự cố hoặc đầu ra không hợp lệ, luồng xử lý sẽ tự động chuyển sang mẫu câu theo luật (*rule-based template*) có gắn nhãn cảnh báo rõ ràng. Trong mọi trường hợp, cố vấn học tập vẫn là người đưa ra quyết định hành động cuối cùng.
+
+Về mặt hạ tầng đóng gói, hệ thống được triển khai qua Docker Compose theo chuỗi phụ thuộc gồm 4 service độc lập: postgres $\rightarrow$ migrate $\rightarrow$ backend $\rightarrow$ web (lưu ý đây là 4 dịch vụ hạ tầng vật lý, tách biệt với 4 khối thành phần chức năng trên sơ đồ kiến trúc logic). Cơ sở dữ liệu SQLite chỉ được sử dụng cho mục đích phát triển và kiểm thử cục bộ.
 
 ### 2.3. Các quyết định thiết kế trọng tâm (Architectural Decisions)
 | Hạng mục | Phương án lựa chọn | Phương án thay thế | Lý do đánh đổi (Trade-off) |
