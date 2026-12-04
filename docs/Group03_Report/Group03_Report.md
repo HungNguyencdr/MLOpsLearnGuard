@@ -9,7 +9,7 @@
 | Nguyễn Thế Hùng | 23021568 | Xây dựng pipeline ML, xử lý dữ liệu OULAD | 25% |
 | Trần Thị B | 2021xxxx | Phát triển Backend (Flask Core API, System DB, Audit Log) | 25% |
 | Nguyễn Bích Đạt | 23021520 | Xây dựng mô-đun LLM Advisor, cơ chế Fallback | 25% |
-| Phạm Thị D | 2021xxxx | Phát triển Giao diện (Next.js/BFF), Docker Compose | 25% |
+| Kiều Thiện Quý | 23021676 | Phát triển Giao diện (Next.js/BFF), Operator | 25% |
 
 ## 1. Problem & Requirements
 
