@@ -52,7 +52,24 @@ Chạy cùng 120 profile qua cả ba generator: **360 đầu ra** và **720 lư�
 
 ### Nguồn tạo input
 
-Với từng generator:
+Để lấy 50 sinh viên trên ngưỡng và 50 dưới ngưỡng từ prediction run thật trong Docker PostgreSQL, chạy riêng hai bước:
+
+```powershell
+python LLM_REP\random_student.py
+python LLM_REP\advisor_brief_test.py
+```
+
+`random_student.py` chỉ truy vấn service `postgres` của Docker Compose. Nó chọn prediction run mới nhất khớp `FEATURE_SCHEMA_VERSION`, loại demo, yêu cầu snapshot đủ 33 feature và đối chiếu evidence trong bảng với evidence của prediction. Mỗi `id_student` chỉ xuất hiện một lần; phân nhóm bằng so sánh nghiêm ngặt `risk_score > threshold` hoặc `< threshold`. Mặc định seed là 27; có thể đổi số mẫu bằng `--per-band`, seed bằng `--seed`, đường dẫn bằng `--output`, và chỉ ghi đè file cũ khi thêm `--overwrite`. Tiến trình kiểm tra từng bản ghi hiển thị bằng `tqdm`.
+
+`advisor_brief_test.py` đọc JSON từ bước đầu, dùng provider trong `.env` (`LEARNGUARD_LLM_PROVIDER`) và tạo brief bằng cùng validator/provider guard của ứng dụng. Có thể ghi đè provider (`openai|gemini|claude|opensource|none`), input hoặc output directory qua CLI. Cờ approval và kiểm tra credential của `configured_provider()` vẫn có hiệu lực. Khi chạy trên Windows với Ollama, script đổi `host.docker.internal` thành `127.0.0.1` chỉ trong tiến trình host; `.env` không bị sửa. `tqdm` hiển thị tiến trình qua các sinh viên. Mặc định file được tạo trong `LLM_REP\output`:
+
+- `LLM_REP\random_students_oulad.json`: dữ liệu thật xuất từ Docker; file được git-ignore để tránh commit hồ sơ.
+- `advisor_briefs_<provider>.json`: brief kèm student key và status để đối chiếu local.
+- `advisor_briefs_<provider>_metadata.json`: provider/model, latency và validation status từng case.
+
+`advisor_brief_test.py` chỉ tạo Advisor Brief và metadata; không gọi LLM-as-a-judge hay tạo JSONL judge. Dữ liệu/brief trong luồng này dựa trên hồ sơ thật, nên giữ local; dịch vụ judge bên ngoài chỉ dùng fixture tổng hợp như chính sách ở mục 1. Dải rủi ro từ prediction không phải nhãn kết quả học kỳ và không dùng để đánh giá chất lượng mô hình dự đoán.
+
+Với bộ fixture tổng hợp hoặc generator độc lập, có thể tiếp tục quy trình thủ công:
 
 1. Gửi cùng bộ context tổng hợp qua ứng dụng LearnGuard, cùng cutoff, guidelines và cấu hình prompt đã chốt.
 2. Lưu brief trả về cùng status/validation status từ ứng dụng trong một log chạy riêng.
