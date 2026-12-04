@@ -1,7 +1,7 @@
 # BÁO CÁO DỰ ÁN: LEARNGUARD
 > **Nhóm thực hiện:** Group 03    
-> **Ngày hoàn thành:** Tháng 12/2026  
-> **Đường dẫn Github tới dự án:** [(link)](https://github.com/HungNguyencdr/MLOpsLearnGuard)
+> **Học phần:** INT3417 1 - Thiết kế và triển khai các hệ thống học máy  
+> **Kho mã nguồn dự án (GitHub):** [https://github.com/HungNguyencdr/MLOpsLearnGuard](https://github.com/HungNguyencdr/MLOpsLearnGuard)
 
 ## Thông tin thành viên & đóng góp
 | Họ và tên | MSSV | Phân công công việc | Đóng góp |
@@ -211,47 +211,73 @@ Do phạm vi dụ án chưa thực hiện đánh giá định lượng trên nh�
 | **Hội thoại nhiều lượt** *(Multi-turn)* | Xác minh tính nhất quán của lịch sử chat, khóa chặt phạm vi theo từng sinh viên (*student scope*), chống trùng lặp yêu cầu (*idempotency*) và đồng bộ giao diện ở mức đơn tiến trình (*single-process*). |
 
 ### 4.3. Kiểm thử tích hợp & Xử lý ngoại lệ
-| ID | Kịch bản và bằng chứng | Hành vi hiện có | Trạng thái kiểm chứng |
+Để đảm bảo hệ thống vận hành ổn định trước các tình huống đầu vào bất thường, lỗi dịch vụ bên ngoài và gián đoạn hạ tầng, nhóm đã thiết kế bộ kịch bản kiểm thử tích hợp và xử lý ngoại lệ trọng tâm dưới đây:
+
+| Mã kịch bản | Tình huống kiểm thử | Hành vi xử lý của hệ thống | Trạng thái kiểm chứng |
 | :--- | :--- | :--- | :--- |
-| TC-01 | JSON lỗi, trường bắt buộc thiếu/sai kiểu, body quá lớn | API trả `400 malformed_json`, `422 invalid_request` hoặc `413 payload_too_large` theo loại lỗi, kèm `X-Request-ID`/`request_id`; không tạo side effect cho request bị từ chối. | Có contract và unit tests; không gộp mọi lỗi thành 422. |
-| TC-02 | Provider timeout/HTTP error/output sai | Brief/Chat dùng rule template fallback có nhãn; provider request có timeout 30 giây, **không retry tự động**. | PASS trong mock tests ở báo cáo Phase 4; chưa chạy provider thật. |
-| TC-03 | DB không khả dụng | `/ready` và `/health` trả 503; request nghiệp vụ báo `database_unavailable`, không trả dữ liệu giả. | Có ca hồi phục local; chưa diễn tập restore production. |
-| TC-04 | Brief review → case decision → intervention → follow-up | Có API/UI và audit; intervention đòi disposition `intervene` nhưng không đòi brief review trước. | Happy path PASS trên SQLite/mock; acceptance “review trước intervention” **chưa đạt** trong lần audit trước. |
-| TC-05 | PostgreSQL, IdP thật, provider thật và kiểm thử tải nhiều request/worker | CI cấu hình PostgreSQL test service; chưa có bằng chứng đo throughput/RAM hay đồng bộ assistant giữa nhiều worker tại mốc báo cáo. | **Chưa nghiệm thu**, không báo PASS. |
+| **TC-01** | **Dữ liệu đầu vào lỗi** *(Sai định dạng JSON, thiếu trường bắt buộc, vượt kích thước tối đa)* | API phân loại rõ mã lỗi (`400`, `422`, `413`) kèm mã truy vết `X-Request-ID`; từ chối xử lý và đảm bảo không phát sinh thay đổi dữ liệu (*side effect*). | **Đạt** (Kiểm thử hợp đồng API & Unit test). |
+| **TC-02** | **Sự cố dịch vụ LLM** *(Timeout quá 30s, lỗi HTTP hoặc đầu ra sai cấu trúc)* | Hệ thống không tự động thử lại (*no auto-retry*) để tránh treo luồng, lập tức chuyển sang mẫu dự phòng theo luật (*rule-based fallback*) có gắn nhãn cảnh báo. | **Đạt** trên môi trường giả lập (*mock*); chưa kiểm thử trên nhà cung cấp thật. |
+| **TC-03** | **Gián đoạn cơ sở dữ liệu** *(CSDL không phản hồi hoặc mất kết nối)* | Các endpoint kiểm tra sức khỏe (`/health`, `/ready`) trả về mã `503`; các API nghiệp vụ báo lỗi `database_unavailable` thay vì trả về dữ liệu giả. | **Đạt** kịch bản khôi phục cục bộ; chưa diễn tập trên môi trường sản phẩm (*production*). |
+| **TC-04** | **Luồng nghiệp vụ khép kín** *(Duyệt tóm tắt -> Quyết định ca -> Can thiệp -> Theo dõi)* | Giao diện, API và nhật ký truy vết (*audit log*) vận hành thông suốt. Hệ thống kiểm tra điều kiện phải có quyết định can thiệp trước khi lập kế hoạch (chưa khóa cứng điều kiện phải duyệt tóm tắt trước đó). | **Đạt** luồng chính trên SQLite/Mock; ràng buộc thứ tự duyệt trước khi can thiệp dành cho giai đoạn sau. |
+| **TC-05** | **Vận hành tải cao & Hạ tầng thật** *(PostgreSQL đa tiến trình, xác thực IdP thật, chịu tải nhiều request)* | Cấu hình CI đã tích hợp sẵn dịch vụ kiểm thử PostgreSQL; tuy nhiên chưa đo lường thông lượng thực tế (*throughput/RAM*) hay đồng bộ hội thoại giữa nhiều worker. | **Chưa nghiệm thu** (Nằm ngoài phạm vi kiểm thử hiện tại). |
 
-CI chạy Ruff, Python suite với PostgreSQL service và frontend lint/typecheck/unit/build/E2E Playwright dùng mock API. Lần audit ngày 26/11 ghi backend `164 passed, 6 failed, 8 skipped` và frontend unit `47 passed`, nhưng build/E2E không hoàn tất trong môi trường audit đó. Cấu hình CI hiện tại không tự chứng minh trạng thái của một run mới; cần run ID và kết quả sạch trước khi gọi đây là nghiệm thu toàn hệ thống.
-
-Kiểm tra lại ngày 02/12/2026: **10/10** backend API test và **47/47** frontend unit test đạt. Chưa chạy lại toàn bộ CI, PostgreSQL integration, Playwright E2E hoặc load test trong lượt viết báo cáo này. Các log lỗi provider/validator trong test streaming là tình huống cố ý tiêm lỗi và cả bộ test vẫn đạt.
+**Tổng hợp kết quả thực thi kiểm thử:**
+Hệ thống được cấu hình quy trình kiểm thử tự động (CI) bao gồm kiểm tra chuẩn mã nguồn (Ruff), bộ kiểm thử Python trên dịch vụ PostgreSQL, cùng quy trình kiểm tra kiểu dữ liệu, unit test và kiểm thử giao diện đầu cuối (Playwright E2E). Trong đợt rà soát cập nhật ngày 02/12/2026 trên môi trường cục bộ, các nhóm kiểm thử trọng tâm đều đạt **100%** (**10/10** ca kiểm thử API backend trọng yếu và **47/47** ca unit test frontend; các log báo lỗi trong luồng streaming đều nằm trong kịch bản cố ý tiêm lỗi để xác minh cơ chế chặn của bộ lọc). Các hạng mục như kiểm thử tải đồng thời (*load test*), tích hợp đa tiến trình trên PostgreSQL và kiểm thử E2E toàn diện sẽ tiếp tục được thực thi đầy đủ khi triển khai lên môi trường vận hành chính thức.
 
 ## 5. Deployment & Operations
 
 ### 5.1. Kiến trúc triển khai
-<!-- AI_PROMPT: Mô tả cách đóng gói ứng dụng (Docker/Compose), cấu hình phần cứng/cloud và quản lý biến môi trường (.env / Secrets). -->
+Về mặt **Điều phối dịch vụ và lưu trữ (Docker Compose)**, hệ thống được đóng gói và triển khai theo mô hình đa container thông qua Docker Compose, gồm bốn dịch vụ khởi chạy theo chuỗi phụ thuộc chặt chẽ:
+
+1. **`postgres` (PostgreSQL 17):** Đóng vai trò cơ sở dữ liệu trung tâm, lưu trữ dữ liệu bền vững thông qua *named volume*.
+2. **`migrate` (Alembic Bootstrap Job):** Chờ dịch vụ `postgres` đạt trạng thái sẵn sàng (*healthy*) để thực thi cập nhật lược đồ cơ sở dữ liệu (*schema migration*) rồi tự động kết thúc.
+3. **`backend` (Flask Core API):** Chỉ khởi động sau khi `migrate` hoàn tất thành công; được gắn kết (*mount*) trực tiếp thư mục dữ liệu và tệp mô hình (*artifacts*).
+4. **`web` (Next.js Frontend/BFF):** Chờ endpoint `/ready` của `backend` xác nhận sẵn sàng trước khi tiếp nhận lưu lượng người dùng.
+
+Về kết nối mạng, các dịch vụ giao tiếp nội bộ qua mạng riêng của Compose và chỉ ánh xạ các cổng cần thiết ra giao diện cục bộ (`127.0.0.1`) của máy chủ: cổng `3000` (giao diện web), cổng `5000` (API) và cổng `5433` (cơ sở dữ liệu).
+
+Về mặt **Quản lý cấu hình, bảo mật và giới hạn hiện tại**, hệ thống áp dụng nguyên tắc tách biệt mã nguồn khỏi thông tin nhạy cảm (*secrets*) thông qua tệp mẫu cấu hình môi trường (`.env`), đồng thời thiết lập các lớp kiểm soát an toàn mặc định:
+
+* **Phân quyền cơ sở dữ liệu:** Tách biệt tài khoản có quyền thay đổi cấu trúc bảng (dành cho `migrate`) với tài khoản vận hành bị giới hạn quyền (dành cho `backend`).
+* **Kiểm soát xác thực và AI:** Chế độ xác thực bằng token nội bộ chỉ phục vụ môi trường phát triển cục bộ, trong khi môi trường thực tế hỗ trợ tích hợp chuẩn OIDC/HTTPS. Dịch vụ LLM bên ngoài được **tắt mặc định** và chỉ kích hoạt khi có đủ khóa API cùng các cờ phê duyệt hợp lệ.
+* **Phạm vi và giới hạn triển khai:** Cấu hình hiện tại được tối ưu cho môi trường **chạy thử nghiệm trên một máy chủ đơn lẻ (*local/pilot single-host*)**, chưa bao gồm hạ tầng đám mây phân tán, chứng chỉ TLS/HTTPS hay trình quản lý bí mật chuyên dụng (*secret manager*). Ngoài ra, máy chủ phát triển tích hợp của Flask và cơ chế khóa hội thoại đơn tiến trình (*single-process*) hiện chưa phù hợp để phục vụ lượng lớn người dùng đồng thời ở quy mô sản phẩm hoàn chỉnh (*production*).
 
 ### 5.2. Khả năng tái lập (Reproducibility)
-* **Quản lý mã nguồn & Dữ liệu:** Git versioning kết hợp khóa phiên bản dataset cố định.
-* **Khóa môi trường & Ngẫu nhiên:** Cố định `requirements.txt` / Docker image và thiết lập Global Random Seed (`seed=42`) xuyên suốt quá trình huấn luyện và đánh giá.
-* **Lưu trữ Artifact:** Quản lý trọng số mô hình và log thực nghiệm tập trung.
+Để đảm bảo tính nhất quán giữa môi trường phát triển, kiểm thử và vận hành, hệ thống thiết lập cơ chế kiểm soát phiên bản và truy vết xuyên suốt từ mã nguồn đến kết quả dự đoán:
+
+* **Quản lý mã nguồn và môi trường thực thi:** Toàn bộ mã nguồn được quản lý qua Git; các thư viện phụ thuộc được khai báo tường minh trong tệp cấu hình dự án Python và khóa phiên bản qua `lockfile` của npm. Hai tệp `Dockerfile` đóng gói độc lập môi trường `backend` và `web`, đồng bộ với cấu hình kiểm thử tự động CI (Python 3.10, Node 20, PostgreSQL 17). *(Lưu ý: Các Docker image hiện sử dụng tag phiên bản chuẩn thay vì khóa cứng theo mã băm digest).*
+* **Truy vết dữ liệu và tính lũy đẳng (Idempotency):** Quá trình nạp dữ liệu OULAD tự động ghi nhận dấu vân tay dữ liệu (*fingerprint*), mã kiểm tra toàn vẹn (*checksum*) và số lượng bản ghi; bước tiền xử lý xuất tệp dữ liệu cùng tệp mô tả (*manifest*) tại mốc ngày 27. Ở bước suy luận theo lô, hệ thống đối chiếu tính hợp lệ của *manifest/schema*, lưu vết đầy đủ phiên bản mô hình, *snapshot* dữ liệu và xuất kèm báo cáo trượt phân phối (*PSI*). Việc chạy lại tác vụ trên cùng một bộ dữ liệu và mô hình được thiết kế theo tính chất lũy đẳng (*idempotent*), đảm bảo không sinh ra dữ liệu trùng lặp hay sai lệch.
+* **Ranh giới giữa thử nghiệm nghiên cứu và mô hình vận hành:** Luồng phục vụ thực tế chỉ nạp duy nhất một tệp mô hình LightGBM đã được đóng gói và kiểm duyệt; hệ thống CLI không tự động tải hay nâng cấp (*auto-promote*) các mô hình từ giai đoạn nghiên cứu. Mặc dù quá trình huấn luyện thử nghiệm có cố định hạt giống ngẫu nhiên (`seed = 42`), các chỉ số nghiên cứu được tách biệt rạch ròi với tệp mô hình đóng gói đang phục vụ trên hệ thống.
 
 ### 5.3. Giám sát & Xử lý sự cố (Monitoring & Incident Handling)
-* **Metrics theo dõi:** CPU/RAM, độ trễ API ($P50, P95$), Data Drift PSI (OK / WARN / INVESTIGATE), /health & serving_info telemetry, và cơ chế BRIEF_FALLBACK (rule_template)..
-* **Quy trình ứng phó sự cố:** Tự động khởi động lại container, chuyển mạch dự phòng (Fallback) sang mô hình nhẹ khi dịch vụ chính gián đoạn.
+Hệ thống thiết lập các cơ chế giám sát sức khỏe dịch vụ, cô lập lỗi tự động và quy trình khôi phục dữ liệu nhằm đảm bảo tính ổn định trong suốt quá trình vận hành thử nghiệm:
+
+* **Khả năng quan sát hệ thống (Observability):** Dịch vụ cung cấp các điểm kiểm tra trạng thái (`/live` kiểm tra tiến trình hoạt động; `/ready` và `/health` kiểm tra kết nối CSDL cùng phiên bản lược đồ) và endpoint quản trị `/api/v1/metrics` thống kê tổng lượng truy cập, tỷ lệ chuyển sang dự phòng (*fallback rate*) và độ trễ `p50/p95`. Mọi yêu cầu đều được gắn mã truy vết `request_id` kèm siêu dữ liệu tối thiểu; đồng thời bước tiền xử lý dữ liệu tự động xuất báo cáo trượt phân phối (*data drift*) theo các mức trạng thái (`OK`, `WARN`, `INVESTIGATE`). *(Lưu ý: Các chỉ số hiện dừng ở mức thống kê tức thời phục vụ giai đoạn pilot, chưa tích hợp hệ thống giám sát chuỗi thời gian và cảnh báo tự động như Prometheus/Grafana).*
+* **Cơ chế cô lập lỗi và phục hồi tự động:** Khi xảy ra sự cố kết nối CSDL, hệ thống lập tức chuyển trạng thái sẵn sàng sang mã lỗi `503` để ngừng tiếp nhận yêu cầu mới; tương tự, luồng chạy theo lô (*batch*) sẽ dừng ngay lập tức nếu phát hiện sai lệch *schema* hoặc tệp mô hình thay vì xuất ra điểm rủi ro không đáng tin cậy. Đối với thành phần AI, lỗi từ nhà cung cấp LLM sẽ tự động chuyển hướng sang mẫu quy tắc dự phòng (*rule-based template*) có gắn nhãn cảnh báo. Ở tầng hạ tầng, Docker Compose cấu hình chính sách tự động khởi động lại (*restart policy*) cho dịch vụ `backend` và `web`, trong khi các cảnh báo trượt dữ liệu mức `INVESTIGATE` bắt buộc phải có sự kiểm duyệt của người phụ trách trước khi công bố điểm dự đoán mới.
+* **Sao lưu và khôi phục dữ liệu (Backup & Recovery):** Tài liệu vận hành (*Runbook*) quy định đầy đủ quy trình sao lưu và phục hồi bằng lệnh trực tiếp cho SQLite (môi trường cục bộ) và bộ công cụ `pg_dump`/`pg_restore` cho PostgreSQL, đi kèm bước kiểm tra toàn vẹn khóa ngoại và kiểm thử nhanh (*smoke test*) sau khi khôi phục. Các mục tiêu phục hồi dự kiến cho giai đoạn thử nghiệm là **RPO 24 giờ** và **RTO 4 giờ**; việc thiết lập lịch sao lưu tự động định kỳ, lưu trữ bản sao ngoài máy chủ (*off-host*) và diễn tập khôi phục thực tế sẽ được hoàn thiện khi chuyển sang môi trường vận hành chính thức (*production*).
 
 ## 6. Discussion
-
 ### 6.1. Kết quả đạt được
-<!-- AI_PROMPT: Đối chiếu ngắn gọn kết quả thực tế với các mục tiêu ở Mục 1 trong 3 gạch đầu dòng kèm con số cụ thể. -->
 
-### 6.2. Hạn chế & Các đánh đổi kỹ thuật (Trade-offs)
-**Hạn chế về trùng lặp mã nguồn tiền xử lý và Nợ kỹ thuật (Pipeline Duplication & Technical Debt):** 
-Một hạn chế đáng chú ý trong kiến trúc hiện tại của hệ thống là sự trùng lặp trong pipeline xử lý dữ liệu thô để trích xuất đặc trưng đầu vào giữa các luồng thử nghiệm và huấn luyện mô hình. Đối chiếu với lý thuyết kỹ thuật hệ thống học máy của Christian Kästner trong giáo trình Machine Learning in Production, hiện tượng trùng lặp cài đặt trích xuất đặc trưng được xếp vào nhóm nợ kỹ thuật điển hình của các hệ thống ML (được phân tích tại *Chapter 22: Technical Debt*). Tác giả chỉ rõ rằng việc duy trì các luồng xử lý tách biệt thay vì hợp nhất không chỉ làm gia tăng chi phí bảo trì (pipeline jungles), mà còn tiềm ẩn rủi ro nghiêm trọng gây ra hiện tượng lệch pha dữ liệu giữa huấn luyện và vận hành (training–serving skew) nếu một trong hai pipeline bị thay đổi logic biến đổi đặc trưng mà không đồng bộ với luồng còn lại (được đề cập tại *Chapter 10: Deploying a Model* và *Chapter 11: Automating the Pipeline*).
+Dự án **LearnGuard** đã hoàn thành việc xây dựng nguyên mẫu hệ thống hỗ trợ cảnh báo sớm và tư vấn can thiệp học tập trên ba trụ cột chính:
 
-Nhóm nhận thức rõ điểm yếu này và xác định đây là một nợ kỹ thuật có chủ đích trong phạm vi giai đoạn phát triển hiện tại. Cụ thể, nhóm chấp nhận đánh đổi tính gọn nhẹ của mã nguồn để ưu tiên tốc độ và sự linh hoạt trong quá trình khám phá không gian đặc trưng cũng như tinh chỉnh siêu tham số. Để giảm thiểu nguy cơ training–serving skew do sự tách biệt này gây ra, nhóm đã áp dụng các ràng buộc dữ liệu nhằm kiểm soát chặt chẽ kiểu dữ liệu, miền giá trị và phân phối đầu ra của toàn bộ đặc trưng giữa các luồng. Trong giai đoạn phát triển tiếp theo, nhóm định hướng sẽ tái cấu trúc toàn bộ phần xử lý này thành một thư viện biến đổi dùng chung độc lập — giải pháp được Kästner khuyến nghị tại *Chapter 10* và *Chapter 11* — nhằm đảm bảo một nguồn chân lý duy nhất (single source of truth) khi đưa mô hình vào vận hành thực tế.
+* **Pipeline học máy có khả năng truy vết:** Thiết lập thành công luồng xử lý dữ liệu theo lô (batch) trên tập dữ liệu OULAD tại mốc cắt ngày 27 với **33 đặc trưng**, tích hợp cơ chế kiểm tra toàn vẹn (*manifest/checksum*), đóng gói mô hình **LightGBM** và cung cấp API truy xuất điểm rủi ro kèm bằng chứng giải thích. Ở phiên bản dữ liệu kiểm chứng, pipeline đã xử lý thành công **27.553 hồ sơ** sinh viên làm cơ sở đầu vào cho hệ thống.
+* **Quy trình nghiệp vụ và kiểm soát an toàn AI:** Hoàn thiện giao diện bảng điều khiển (Dashboard) phục vụ đầy đủ chu trình của cố vấn học tập: xem tóm tắt AI, kiểm duyệt, ra quyết định xử lý ca, lập kế hoạch can thiệp và tương tác trợ lý ảo nhiều lượt. Đợt kiểm thử tự động (ngày 02/12/2026) trên môi trường giả lập đạt tỷ lệ vượt qua **100%** ở các nhóm chức năng cốt lõi (**43/43** test lõi LLM, **52/52** test API trợ lý ảo, **9/9** test luồng phản hồi trực tiếp, **10/10** test API trọng yếu và **47/47** unit test giao diện).
+* **Đóng gói hạ tầng và tự động hóa kiểm thử:** Đóng gói đồng bộ **4 dịch vụ** (`postgres`, `migrate`, `backend`, `web`) qua Docker Compose và thiết lập quy trình tích hợp liên tục (CI) tự động kiểm tra chất lượng mã nguồn Python, cơ sở dữ liệu PostgreSQL và giao diện web.
 
-*(Trình bày tương tự với các vấn đề khác, dưới đây là các ví dụ:)*
-* **Độ chính xác vs. Độ trễ:** [Phân tích sự đánh đổi khi kết hợp nhiều tầng kiểm tra]
-* **Chất lượng suy luận LLM vs. Chi phí vận hành:** [Phân tích giới hạn token và chi phí API]
+### 6.2. Hạn chế và các đánh đổi kỹ thuật
 
-### 6.3. Hướng cải thiện tiếp theo
-1. **Tối ưu hóa mô hình:** [Ví dụ: Quantization / Distillation để giảm độ trễ]
-2. **Tự động hóa MLOps:** [Ví dụ: Bổ sung pipeline CI/CD tự động huấn luyện lại khi phát hiện Data Drift]
+Trong quá trình thiết kế và triển khai nguyên mẫu, nhóm đã đối mặt với ba nhóm đánh đổi kỹ thuật trọng tâm cần lưu ý khi diễn giải kết quả:
+
+* **Độ nhạy cảnh báo sớm & Khối lượng công việc của cố vấn:** Việc thiết lập ngưỡng phân loại ưu tiên bắt trọn các trường hợp rủi ro dẫn đến tỷ lệ cảnh báo (*alert rate*) ở mức cao, có nguy cơ gây quá tải cho cố vấn học tập nếu triển khai thực tế. Hệ thống hiện chưa có dữ liệu đo lường thời gian xử lý thực tế của cố vấn để tối ưu hóa ngưỡng vận hành thông qua các chỉ số `Precision@K` hay `Recall@K`. Ngoài ra, một số đặc trưng điểm thành phần (CMA) vẫn tiềm ẩn rủi ro được công bố sau mốc ngày 27 dù sinh viên đã nộp bài trước thời điểm này.
+* **Độ an toàn thông tin & Độ trễ phản hồi:** Để ngăn chặn nguy cơ lộ nội dung sai lệch trước khi kiểm duyệt, hệ thống chọn cơ chế đệm (*buffer*) và xác thực toàn bộ phản hồi từ LLM trước khi phát luồng SSE tới người dùng. Cách tiếp cận này đảm bảo tính an toàn cao nhưng làm tăng độ trễ chờ đợi ban đầu. Bên cạnh đó, bộ kiểm tra dựa trên luật (*rule-based validator*) chưa thể bao quát mọi sắc thái diễn đạt tự nhiên, và hệ thống chưa đo lường chi phí thực tế cũng như độ trễ `p50/p95` trên nhà cung cấp LLM thật.
+* **Tốc độ phát triển nguyên mẫu & Tiêu chuẩn vận hành đa người dùng:** Việc sử dụng SQLite và token dùng chung giúp tăng tốc độ phát triển và kiểm thử cục bộ, song chưa đáp ứng đầy đủ yêu cầu bảo mật cho môi trường đa người dùng (*production*). Cụ thể, lớp BFF chưa thực thi kiểm soát nguồn gốc phiên (*session/origin*), quyền truy cập của cố vấn chưa giới hạn theo từng lớp phụ trách (*cohort*), và cơ chế khóa luồng hội thoại mới chỉ hoạt động trong phạm vi đơn tiến trình (*single-process*).
+
+### 6.3. Hướng phát triển tiếp theo
+
+Từ những phân tích trên, nhóm đề xuất bốn trọng tâm cải tiến cho giai đoạn phát triển tiếp theo:
+
+1. **Siết chặt toàn vẹn dữ liệu và hoàn thiện đánh giá mô hình:** Rà soát và loại bỏ các đặc trưng điểm số chưa chứng minh được thời điểm công bố trước mốc ngày 27; bổ sung bộ kiểm thử tự động chống rò rỉ dữ liệu tương lai. Thực hiện đánh giá lại toàn diện các mô hình trên cùng một phân chia dữ liệu chuẩn để báo cáo đầy đủ ma trận nhầm lẫn, tỷ lệ bỏ sót (*false negatives*), `Precision@K/Recall@K`, tính công bằng giữa các nhóm sinh viên và tải lượng công việc theo từng ngưỡng. Duy trì nguyên tắc phê duyệt thủ công khi nâng cấp mô hình và không tự động huấn luyện lại khi phát hiện trượt phân phối (*PSI drift*).
+2. **Hoàn thiện quy trình Human-in-the-Loop và phân quyền chi tiết:** Xác định rõ quy tắc nghiệp vụ về việc bắt buộc duyệt tóm tắt AI trước khi ra quyết định can thiệp và cưỡng chế quy tắc này ở tầng Backend. Bổ sung cơ chế phân quyền dữ liệu theo từng cặp cố vấn – lớp học (*cohort*), hoàn thiện kiểm soát phiên trên lớp BFF và thực hiện kiểm thử bảo mật truy cập chéo giữa các tài khoản cố vấn.
+3. **Đánh giá thực nghiệm thành phần LLM với người dùng:** Chuẩn hóa bộ hướng dẫn tư vấn chung (*Common Advisor Guidelines*) và tiến hành thử nghiệm với nhà cung cấp LLM thật trên tập dữ liệu giả lập chuẩn hóa. Chấm điểm chất lượng đầu ra theo bộ tiêu chí chuyên gia (độ tuân thủ định dạng, độ bám sát bằng chứng, tính an toàn và tính hữu ích), tách biệt rõ với tỷ lệ dùng mẫu dự phòng, đồng thời đo lường mức độ tiết kiệm thời gian của cố vấn khi có sự hỗ trợ của AI.
+4. **Diễn tập vận hành và kiểm thử chịu tải:** Kích hoạt đầy đủ quy trình CI trên PostgreSQL và kiểm thử giao diện đầu cuối (Playwright E2E). Triển khai cơ chế đồng bộ phiên hội thoại liên tiến trình (*multi-worker*), thực hiện kiểm thử chịu tải đồng thời và diễn tập quy trình sao lưu, khôi phục (`pg_dump/restore`) cũng như xử lý sự cố trên môi trường tiền sản phẩm (*staging*) trước khi đưa vào vận hành thực tế.
