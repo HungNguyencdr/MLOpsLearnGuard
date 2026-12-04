@@ -1,0 +1,545 @@
+{
+  "provider": "opensource",
+  "source": "Docker PostgreSQL OULAD prediction run",
+  "run": {
+    "run_id": "run-ec92032753ba44c98783",
+    "cutoff_day": 27,
+    "model_version": "notebook-pipeline-4732ce05bf02",
+    "dataset_version": "oulad-14cded2b54332bcb",
+    "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+    "feature_schema_version": "oulad-notebook-day27-v1"
+  },
+  "count": 10,
+  "briefs": [
+    {
+      "case_id": "above-001",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "620414",
+        "code_module": "EEE",
+        "code_presentation": "2014B"
+      },
+      "risk_score": 0.4163469141391671,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-5353e5bb0f49438295dc",
+        "prediction_id": "841a696d2334bdf465f056c1",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.416 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "highest_education = Lower Than A Level trong snapshot ngày 27.",
+            "evidence_refs": [
+              "95245823b2e19cfaef5d:notebook-pipeline-4732ce05bf02:highest_education"
+            ]
+          },
+          {
+            "text": "assess_avg_days_late = -8.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "95245823b2e19cfaef5d:notebook-pipeline-4732ce05bf02:assess_avg_days_late"
+            ]
+          },
+          {
+            "text": "studied_credits = 30 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "95245823b2e19cfaef5d:notebook-pipeline-4732ce05bf02:studied_credits"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6679,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "above-002",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "363416",
+        "code_module": "BBB",
+        "code_presentation": "2013B"
+      },
+      "risk_score": 0.4809239956547879,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-a006d6db50e8407b9f77",
+        "prediction_id": "c2cafaf26162df732b5ae6f9",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.481 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "date_registration = 6.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "b1714e0f76551e6590ad:notebook-pipeline-4732ce05bf02:date_registration"
+            ]
+          },
+          {
+            "text": "studied_credits = 240 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "b1714e0f76551e6590ad:notebook-pipeline-4732ce05bf02:studied_credits"
+            ]
+          },
+          {
+            "text": "assess_avg_days_late = 1.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "b1714e0f76551e6590ad:notebook-pipeline-4732ce05bf02:assess_avg_days_late"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6640,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "above-003",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "597037",
+        "code_module": "GGG",
+        "code_presentation": "2014B"
+      },
+      "risk_score": 0.7444551985789015,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-429c8474c3a54006baf1",
+        "prediction_id": "46abf40e2ccc017712d0f558",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.744 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "studied_credits = 30 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7df0a5dc478b60494858:notebook-pipeline-4732ce05bf02:studied_credits"
+            ]
+          },
+          {
+            "text": "vle_active_days = 3.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7df0a5dc478b60494858:notebook-pipeline-4732ce05bf02:vle_active_days"
+            ]
+          },
+          {
+            "text": "date_registration = -8.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7df0a5dc478b60494858:notebook-pipeline-4732ce05bf02:date_registration"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6483,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "above-004",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "649547",
+        "code_module": "FFF",
+        "code_presentation": "2014J"
+      },
+      "risk_score": 0.8668845182811932,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-91b5fa52828143a78347",
+        "prediction_id": "ac57762b4124a72111cf00f0",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.867 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "vle_active_days = 5.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "f82bde0a4e1bd8e499bd:notebook-pipeline-4732ce05bf02:vle_active_days"
+            ]
+          },
+          {
+            "text": "assess_submitted_count = 0.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "f82bde0a4e1bd8e499bd:notebook-pipeline-4732ce05bf02:assess_submitted_count"
+            ]
+          },
+          {
+            "text": "assess_avg_days_late = 0.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "f82bde0a4e1bd8e499bd:notebook-pipeline-4732ce05bf02:assess_avg_days_late"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6681,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "above-005",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "1962854",
+        "code_module": "DDD",
+        "code_presentation": "2014B"
+      },
+      "risk_score": 0.8768146772615095,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-92eb997a00324f9eb8e1",
+        "prediction_id": "9fa1adeda62ebef08b450ffb",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.877 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "assess_submitted_count = 0.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "d233cc8691db138bad4a:notebook-pipeline-4732ce05bf02:assess_submitted_count"
+            ]
+          },
+          {
+            "text": "vle_active_days = 7.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "d233cc8691db138bad4a:notebook-pipeline-4732ce05bf02:vle_active_days"
+            ]
+          },
+          {
+            "text": "assess_avg_days_late = 0.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "d233cc8691db138bad4a:notebook-pipeline-4732ce05bf02:assess_avg_days_late"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6636,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "below-001",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "535077",
+        "code_module": "BBB",
+        "code_presentation": "2014B"
+      },
+      "risk_score": 0.28598381929752087,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-24493f2c31b24bf1a3fa",
+        "prediction_id": "8d7b8c452364d8837caada53",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.286 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "assess_avg_days_late = -8.5 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "5f7effda3f39f01a1bda:notebook-pipeline-4732ce05bf02:assess_avg_days_late"
+            ]
+          },
+          {
+            "text": "highest_education = HE Qualification trong snapshot ngày 27.",
+            "evidence_refs": [
+              "5f7effda3f39f01a1bda:notebook-pipeline-4732ce05bf02:highest_education"
+            ]
+          },
+          {
+            "text": "vle_click_subpage = 81.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "5f7effda3f39f01a1bda:notebook-pipeline-4732ce05bf02:vle_click_subpage"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6373,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "below-002",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "630778",
+        "code_module": "BBB",
+        "code_presentation": "2014B"
+      },
+      "risk_score": 0.3843429233402971,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-83af2a568095407483e9",
+        "prediction_id": "ae9b6c3f84470b718a4c7684",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.384 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "assess_avg_days_late = -2.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "d9e1efbe199e83c78ce7:notebook-pipeline-4732ce05bf02:assess_avg_days_late"
+            ]
+          },
+          {
+            "text": "vle_click_forumng = 0.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "d9e1efbe199e83c78ce7:notebook-pipeline-4732ce05bf02:vle_click_forumng"
+            ]
+          },
+          {
+            "text": "highest_education = A Level or Equivalent trong snapshot ngày 27.",
+            "evidence_refs": [
+              "d9e1efbe199e83c78ce7:notebook-pipeline-4732ce05bf02:highest_education"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6433,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "below-003",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "577471",
+        "code_module": "GGG",
+        "code_presentation": "2013J"
+      },
+      "risk_score": 0.22873105748595335,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-3f5d21d136f04752bca6",
+        "prediction_id": "b0b44fe7aa63da70dde4e1f4",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.229 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "studied_credits = 30 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7ae605f72de460a00828:notebook-pipeline-4732ce05bf02:studied_credits"
+            ]
+          },
+          {
+            "text": "vle_active_days = 5.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7ae605f72de460a00828:notebook-pipeline-4732ce05bf02:vle_active_days"
+            ]
+          },
+          {
+            "text": "imd_band = 90-100% trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7ae605f72de460a00828:notebook-pipeline-4732ce05bf02:imd_band"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6402,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "below-004",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "689287",
+        "code_module": "BBB",
+        "code_presentation": "2014J"
+      },
+      "risk_score": 0.2779067850395691,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-c2d53013670542ddab98",
+        "prediction_id": "92491a48b2dfada1893c39f3",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.278 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "assess_avg_days_late = -17.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "18aeb7d0321bb5148fe9:notebook-pipeline-4732ce05bf02:assess_avg_days_late"
+            ]
+          },
+          {
+            "text": "highest_education = A Level or Equivalent trong snapshot ngày 27.",
+            "evidence_refs": [
+              "18aeb7d0321bb5148fe9:notebook-pipeline-4732ce05bf02:highest_education"
+            ]
+          },
+          {
+            "text": "vle_active_days = 7.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "18aeb7d0321bb5148fe9:notebook-pipeline-4732ce05bf02:vle_active_days"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6451,
+        "validation_status": "passed"
+      }
+    },
+    {
+      "case_id": "below-005",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "561608",
+        "code_module": "BBB",
+        "code_presentation": "2014J"
+      },
+      "risk_score": 0.32784927035412825,
+      "threshold": 0.4004,
+      "provider_model": "qwen2.5:3b",
+      "brief": {
+        "brief_id": "brief-98f730f6529a49dd94e9",
+        "prediction_id": "9e70239478350a8d9e04f79f",
+        "status": "BRIEF_VALIDATED",
+        "summary": "Mô hình notebook-pipeline-4732ce05bf02 ghi nhận điểm rủi ro 0.328 ở cuối ngày 27; cần cố vấn xem xét.",
+        "observations": [
+          {
+            "text": "assess_avg_days_late = -2.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7e20be7699dbe83b8568:notebook-pipeline-4732ce05bf02:assess_avg_days_late"
+            ]
+          },
+          {
+            "text": "highest_education = A Level or Equivalent trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7e20be7699dbe83b8568:notebook-pipeline-4732ce05bf02:highest_education"
+            ]
+          },
+          {
+            "text": "vle_click_forumng = 0.0 trong snapshot ngày 27.",
+            "evidence_refs": [
+              "7e20be7699dbe83b8568:notebook-pipeline-4732ce05bf02:vle_click_forumng"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."
+        ],
+        "suggested_support_options": [
+          "Cố vấn trao đổi với sinh viên để xác minh tình hình học tập.",
+          "Cố vấn kiểm tra tiến độ học tập và cân nhắc nguồn hỗ trợ phù hợp."
+        ],
+        "requires_human_review": true,
+        "prompt_version": "advisor-v1",
+        "guidelines_version": "local-provisional-v1",
+        "generation_method": "llm",
+        "version": 1,
+        "provider_model": "qwen2.5:3b",
+        "latency_ms": 6469,
+        "validation_status": "passed"
+      }
+    }
+  ]
+}

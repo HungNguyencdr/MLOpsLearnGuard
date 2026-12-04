@@ -9,8 +9,6 @@ data/raw/*
 data/interim/*
 data/processed/*
 artifacts/models/*
-LLM_REP/random_students_oulad.json
-LLM_REP/output/
 *.egg-info/
 .docker-local/
 node_modules/

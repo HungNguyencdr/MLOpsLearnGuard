@@ -1,0 +1,1081 @@
+{
+  "source": "Docker PostgreSQL OULAD prediction run",
+  "real_student_records": true,
+  "run": {
+    "run_id": "run-ec92032753ba44c98783",
+    "cutoff_day": 27,
+    "model_version": "notebook-pipeline-4732ce05bf02",
+    "dataset_version": "oulad-14cded2b54332bcb",
+    "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+    "feature_schema_version": "oulad-notebook-day27-v1"
+  },
+  "eligible_distinct_student_counts": {
+    "above_threshold": 13429,
+    "below_threshold": 10509
+  },
+  "selected_per_band": 5,
+  "seed": 27,
+  "risk_band_rule": "strictly risk_score > threshold or risk_score < threshold",
+  "students": [
+    {
+      "case_id": "above-001",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "620414",
+        "code_module": "EEE",
+        "code_presentation": "2014B"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "M",
+          "region": "East Midlands Region",
+          "age_band": "0-35",
+          "imd_band": "60-70%",
+          "disability": "N",
+          "vle_click_url": 13.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 8.0,
+          "studied_credits": 30,
+          "vle_active_days": 15.0,
+          "assess_avg_score": 59.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 286.0,
+          "date_registration": -89.0,
+          "highest_education": "Lower Than A Level",
+          "vle_click_forumng": 80.0,
+          "vle_click_subpage": 5.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 70.0,
+          "vle_click_resource": 0.0,
+          "vle_click_oucontent": 109.0,
+          "assess_avg_days_late": -8.0,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 1.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 16.0,
+          "vle_click_oucollaborate": 1.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.4163469141391671,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "620414",
+          "code_module": "EEE",
+          "code_presentation": "2014B"
+        },
+        "risk_factors": [
+          {
+            "feature": "highest_education",
+            "shap_value": 0.31050763485595934,
+            "evidence_id": "95245823b2e19cfaef5d:notebook-pipeline-4732ce05bf02:highest_education",
+            "source_refs": [
+              "95245823b2e19cfaef5d"
+            ],
+            "observed_value": "Lower Than A Level"
+          },
+          {
+            "feature": "assess_avg_days_late",
+            "shap_value": -0.26362659135480987,
+            "evidence_id": "95245823b2e19cfaef5d:notebook-pipeline-4732ce05bf02:assess_avg_days_late",
+            "source_refs": [
+              "95245823b2e19cfaef5d"
+            ],
+            "observed_value": -8.0
+          },
+          {
+            "feature": "studied_credits",
+            "shap_value": -0.1884108507976819,
+            "evidence_id": "95245823b2e19cfaef5d:notebook-pipeline-4732ce05bf02:studied_credits",
+            "source_refs": [
+              "95245823b2e19cfaef5d"
+            ],
+            "observed_value": 30
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "841a696d2334bdf465f056c1",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 1,
+        "feature_snapshot_id": "95245823b2e19cfaef5d"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "95245823b2e19cfaef5d",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "above-002",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "363416",
+        "code_module": "BBB",
+        "code_presentation": "2013B"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "F",
+          "region": "London Region",
+          "age_band": "0-35",
+          "imd_band": "30-40%",
+          "disability": "N",
+          "vle_click_url": 7.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 3.0,
+          "studied_credits": 240,
+          "vle_active_days": 6.0,
+          "assess_avg_score": 75.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 98.0,
+          "date_registration": 6.0,
+          "highest_education": "Lower Than A Level",
+          "vle_click_forumng": 15.0,
+          "vle_click_subpage": 18.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 41.0,
+          "vle_click_resource": 14.0,
+          "vle_click_oucontent": 0.0,
+          "assess_avg_days_late": 1.0,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 1.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 15.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.4809239956547879,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "363416",
+          "code_module": "BBB",
+          "code_presentation": "2013B"
+        },
+        "risk_factors": [
+          {
+            "feature": "date_registration",
+            "shap_value": -0.9002567795332318,
+            "evidence_id": "b1714e0f76551e6590ad:notebook-pipeline-4732ce05bf02:date_registration",
+            "source_refs": [
+              "b1714e0f76551e6590ad"
+            ],
+            "observed_value": 6.0
+          },
+          {
+            "feature": "studied_credits",
+            "shap_value": 0.48767985259264524,
+            "evidence_id": "b1714e0f76551e6590ad:notebook-pipeline-4732ce05bf02:studied_credits",
+            "source_refs": [
+              "b1714e0f76551e6590ad"
+            ],
+            "observed_value": 240
+          },
+          {
+            "feature": "assess_avg_days_late",
+            "shap_value": 0.46569537022807134,
+            "evidence_id": "b1714e0f76551e6590ad:notebook-pipeline-4732ce05bf02:assess_avg_days_late",
+            "source_refs": [
+              "b1714e0f76551e6590ad"
+            ],
+            "observed_value": 1.0
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "c2cafaf26162df732b5ae6f9",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 1,
+        "feature_snapshot_id": "b1714e0f76551e6590ad"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "b1714e0f76551e6590ad",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "above-003",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "597037",
+        "code_module": "GGG",
+        "code_presentation": "2014B"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "F",
+          "region": "North Western Region",
+          "age_band": "0-35",
+          "imd_band": "0-10%",
+          "disability": "N",
+          "vle_click_url": 0.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 0.0,
+          "studied_credits": 30,
+          "vle_active_days": 3.0,
+          "assess_avg_score": 0.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 9.0,
+          "date_registration": -8.0,
+          "highest_education": "Lower Than A Level",
+          "vle_click_forumng": 0.0,
+          "vle_click_subpage": 0.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 0.0,
+          "vle_click_resource": 9.0,
+          "vle_click_oucontent": 0.0,
+          "assess_avg_days_late": 0.0,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 0.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 1.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.7444551985789015,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "597037",
+          "code_module": "GGG",
+          "code_presentation": "2014B"
+        },
+        "risk_factors": [
+          {
+            "feature": "studied_credits",
+            "shap_value": -0.6907898711879228,
+            "evidence_id": "7df0a5dc478b60494858:notebook-pipeline-4732ce05bf02:studied_credits",
+            "source_refs": [
+              "7df0a5dc478b60494858"
+            ],
+            "observed_value": 30
+          },
+          {
+            "feature": "vle_active_days",
+            "shap_value": 0.33111762773091696,
+            "evidence_id": "7df0a5dc478b60494858:notebook-pipeline-4732ce05bf02:vle_active_days",
+            "source_refs": [
+              "7df0a5dc478b60494858"
+            ],
+            "observed_value": 3.0
+          },
+          {
+            "feature": "date_registration",
+            "shap_value": 0.32558768776110064,
+            "evidence_id": "7df0a5dc478b60494858:notebook-pipeline-4732ce05bf02:date_registration",
+            "source_refs": [
+              "7df0a5dc478b60494858"
+            ],
+            "observed_value": -8.0
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "46abf40e2ccc017712d0f558",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 1,
+        "feature_snapshot_id": "7df0a5dc478b60494858"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "7df0a5dc478b60494858",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "above-004",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "649547",
+        "code_module": "FFF",
+        "code_presentation": "2014J"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "M",
+          "region": "Scotland",
+          "age_band": "0-35",
+          "imd_band": "30-40%",
+          "disability": "N",
+          "vle_click_url": 0.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 0.0,
+          "studied_credits": 60,
+          "vle_active_days": 5.0,
+          "assess_avg_score": 0.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 49.0,
+          "date_registration": -114.0,
+          "highest_education": "Lower Than A Level",
+          "vle_click_forumng": 25.0,
+          "vle_click_subpage": 3.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 11.0,
+          "vle_click_resource": 0.0,
+          "vle_click_oucontent": 9.0,
+          "assess_avg_days_late": 0.0,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 0.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 1.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 7.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.8668845182811932,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "649547",
+          "code_module": "FFF",
+          "code_presentation": "2014J"
+        },
+        "risk_factors": [
+          {
+            "feature": "vle_active_days",
+            "shap_value": 0.5282605067459539,
+            "evidence_id": "f82bde0a4e1bd8e499bd:notebook-pipeline-4732ce05bf02:vle_active_days",
+            "source_refs": [
+              "f82bde0a4e1bd8e499bd"
+            ],
+            "observed_value": 5.0
+          },
+          {
+            "feature": "assess_submitted_count",
+            "shap_value": 0.34406017977347436,
+            "evidence_id": "f82bde0a4e1bd8e499bd:notebook-pipeline-4732ce05bf02:assess_submitted_count",
+            "source_refs": [
+              "f82bde0a4e1bd8e499bd"
+            ],
+            "observed_value": 0.0
+          },
+          {
+            "feature": "assess_avg_days_late",
+            "shap_value": 0.32676386901821963,
+            "evidence_id": "f82bde0a4e1bd8e499bd:notebook-pipeline-4732ce05bf02:assess_avg_days_late",
+            "source_refs": [
+              "f82bde0a4e1bd8e499bd"
+            ],
+            "observed_value": 0.0
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "ac57762b4124a72111cf00f0",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 1,
+        "feature_snapshot_id": "f82bde0a4e1bd8e499bd"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "f82bde0a4e1bd8e499bd",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "above-005",
+      "risk_band": "above_threshold",
+      "student_key": {
+        "id_student": "1962854",
+        "code_module": "DDD",
+        "code_presentation": "2014B"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "M",
+          "region": "London Region",
+          "age_band": "35-55",
+          "imd_band": "90-100%",
+          "disability": "N",
+          "vle_click_url": 1.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 0.0,
+          "studied_credits": 60,
+          "vle_active_days": 7.0,
+          "assess_avg_score": 0.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 76.0,
+          "date_registration": -64.0,
+          "highest_education": "A Level or Equivalent",
+          "vle_click_forumng": 14.0,
+          "vle_click_subpage": 22.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 23.0,
+          "vle_click_resource": 13.0,
+          "vle_click_oucontent": 1.0,
+          "assess_avg_days_late": 0.0,
+          "num_of_prev_attempts": 1,
+          "assess_submitted_count": 0.0,
+          "vle_click_externalquiz": 2.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 24.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.8768146772615095,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "1962854",
+          "code_module": "DDD",
+          "code_presentation": "2014B"
+        },
+        "risk_factors": [
+          {
+            "feature": "assess_submitted_count",
+            "shap_value": 0.4459720856342221,
+            "evidence_id": "d233cc8691db138bad4a:notebook-pipeline-4732ce05bf02:assess_submitted_count",
+            "source_refs": [
+              "d233cc8691db138bad4a"
+            ],
+            "observed_value": 0.0
+          },
+          {
+            "feature": "vle_active_days",
+            "shap_value": 0.3675414499165166,
+            "evidence_id": "d233cc8691db138bad4a:notebook-pipeline-4732ce05bf02:vle_active_days",
+            "source_refs": [
+              "d233cc8691db138bad4a"
+            ],
+            "observed_value": 7.0
+          },
+          {
+            "feature": "assess_avg_days_late",
+            "shap_value": 0.365805034826205,
+            "evidence_id": "d233cc8691db138bad4a:notebook-pipeline-4732ce05bf02:assess_avg_days_late",
+            "source_refs": [
+              "d233cc8691db138bad4a"
+            ],
+            "observed_value": 0.0
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "9fa1adeda62ebef08b450ffb",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 1,
+        "feature_snapshot_id": "d233cc8691db138bad4a"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "d233cc8691db138bad4a",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "below-001",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "535077",
+        "code_module": "BBB",
+        "code_presentation": "2014B"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "F",
+          "region": "Yorkshire Region",
+          "age_band": "0-35",
+          "imd_band": "20-30%",
+          "disability": "N",
+          "vle_click_url": 19.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 20.0,
+          "studied_credits": 60,
+          "vle_active_days": 12.0,
+          "assess_avg_score": 74.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 323.0,
+          "date_registration": -24.0,
+          "highest_education": "HE Qualification",
+          "vle_click_forumng": 72.0,
+          "vle_click_subpage": 81.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 84.0,
+          "vle_click_resource": 32.0,
+          "vle_click_oucontent": 15.0,
+          "assess_avg_days_late": -8.5,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 2.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 29.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.28598381929752087,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "535077",
+          "code_module": "BBB",
+          "code_presentation": "2014B"
+        },
+        "risk_factors": [
+          {
+            "feature": "assess_avg_days_late",
+            "shap_value": -0.407514785547348,
+            "evidence_id": "5f7effda3f39f01a1bda:notebook-pipeline-4732ce05bf02:assess_avg_days_late",
+            "source_refs": [
+              "5f7effda3f39f01a1bda"
+            ],
+            "observed_value": -8.5
+          },
+          {
+            "feature": "highest_education",
+            "shap_value": -0.3356843575743788,
+            "evidence_id": "5f7effda3f39f01a1bda:notebook-pipeline-4732ce05bf02:highest_education",
+            "source_refs": [
+              "5f7effda3f39f01a1bda"
+            ],
+            "observed_value": "HE Qualification"
+          },
+          {
+            "feature": "vle_click_subpage",
+            "shap_value": 0.16203583616363176,
+            "evidence_id": "5f7effda3f39f01a1bda:notebook-pipeline-4732ce05bf02:vle_click_subpage",
+            "source_refs": [
+              "5f7effda3f39f01a1bda"
+            ],
+            "observed_value": 81.0
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "8d7b8c452364d8837caada53",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 0,
+        "feature_snapshot_id": "5f7effda3f39f01a1bda"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "5f7effda3f39f01a1bda",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "below-002",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "630778",
+        "code_module": "BBB",
+        "code_presentation": "2014B"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "F",
+          "region": "Wales",
+          "age_band": "35-55",
+          "imd_band": "90-100%",
+          "disability": "N",
+          "vle_click_url": 4.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 0.0,
+          "studied_credits": 60,
+          "vle_active_days": 4.0,
+          "assess_avg_score": 54.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 26.0,
+          "date_registration": -24.0,
+          "highest_education": "A Level or Equivalent",
+          "vle_click_forumng": 0.0,
+          "vle_click_subpage": 7.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 9.0,
+          "vle_click_resource": 6.0,
+          "vle_click_oucontent": 0.0,
+          "assess_avg_days_late": -2.0,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 1.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 8.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.3843429233402971,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "630778",
+          "code_module": "BBB",
+          "code_presentation": "2014B"
+        },
+        "risk_factors": [
+          {
+            "feature": "assess_avg_days_late",
+            "shap_value": -0.5738167015014677,
+            "evidence_id": "d9e1efbe199e83c78ce7:notebook-pipeline-4732ce05bf02:assess_avg_days_late",
+            "source_refs": [
+              "d9e1efbe199e83c78ce7"
+            ],
+            "observed_value": -2.0
+          },
+          {
+            "feature": "vle_click_forumng",
+            "shap_value": 0.28877076953543007,
+            "evidence_id": "d9e1efbe199e83c78ce7:notebook-pipeline-4732ce05bf02:vle_click_forumng",
+            "source_refs": [
+              "d9e1efbe199e83c78ce7"
+            ],
+            "observed_value": 0.0
+          },
+          {
+            "feature": "highest_education",
+            "shap_value": -0.2672936808551596,
+            "evidence_id": "d9e1efbe199e83c78ce7:notebook-pipeline-4732ce05bf02:highest_education",
+            "source_refs": [
+              "d9e1efbe199e83c78ce7"
+            ],
+            "observed_value": "A Level or Equivalent"
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "ae9b6c3f84470b718a4c7684",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 0,
+        "feature_snapshot_id": "d9e1efbe199e83c78ce7"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "d9e1efbe199e83c78ce7",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "below-003",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "577471",
+        "code_module": "GGG",
+        "code_presentation": "2013J"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "F",
+          "region": "London Region",
+          "age_band": "35-55",
+          "imd_band": "90-100%",
+          "disability": "N",
+          "vle_click_url": 0.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 0.0,
+          "studied_credits": 30,
+          "vle_active_days": 5.0,
+          "assess_avg_score": 0.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 53.0,
+          "date_registration": -165.0,
+          "highest_education": "A Level or Equivalent",
+          "vle_click_forumng": 13.0,
+          "vle_click_subpage": 7.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 1.0,
+          "vle_click_homepage": 10.0,
+          "vle_click_resource": 8.0,
+          "vle_click_oucontent": 14.0,
+          "assess_avg_days_late": 0.0,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 0.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 13.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.22873105748595335,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "577471",
+          "code_module": "GGG",
+          "code_presentation": "2013J"
+        },
+        "risk_factors": [
+          {
+            "feature": "studied_credits",
+            "shap_value": -0.9210810258715428,
+            "evidence_id": "7ae605f72de460a00828:notebook-pipeline-4732ce05bf02:studied_credits",
+            "source_refs": [
+              "7ae605f72de460a00828"
+            ],
+            "observed_value": 30
+          },
+          {
+            "feature": "vle_active_days",
+            "shap_value": 0.277455526821161,
+            "evidence_id": "7ae605f72de460a00828:notebook-pipeline-4732ce05bf02:vle_active_days",
+            "source_refs": [
+              "7ae605f72de460a00828"
+            ],
+            "observed_value": 5.0
+          },
+          {
+            "feature": "imd_band",
+            "shap_value": -0.18422169683812795,
+            "evidence_id": "7ae605f72de460a00828:notebook-pipeline-4732ce05bf02:imd_band",
+            "source_refs": [
+              "7ae605f72de460a00828"
+            ],
+            "observed_value": "90-100%"
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "b0b44fe7aa63da70dde4e1f4",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 0,
+        "feature_snapshot_id": "7ae605f72de460a00828"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "7ae605f72de460a00828",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "below-004",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "689287",
+        "code_module": "BBB",
+        "code_presentation": "2014J"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "F",
+          "region": "West Midlands Region",
+          "age_band": "0-35",
+          "imd_band": "20-30%",
+          "disability": "N",
+          "vle_click_url": 0.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 0.0,
+          "studied_credits": 60,
+          "vle_active_days": 7.0,
+          "assess_avg_score": 1.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 120.0,
+          "date_registration": -51.0,
+          "highest_education": "A Level or Equivalent",
+          "vle_click_forumng": 29.0,
+          "vle_click_subpage": 8.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 33.0,
+          "vle_click_resource": 7.0,
+          "vle_click_oucontent": 43.0,
+          "assess_avg_days_late": -17.0,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 1.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 18.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.2779067850395691,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "689287",
+          "code_module": "BBB",
+          "code_presentation": "2014J"
+        },
+        "risk_factors": [
+          {
+            "feature": "assess_avg_days_late",
+            "shap_value": -0.5416989562315938,
+            "evidence_id": "18aeb7d0321bb5148fe9:notebook-pipeline-4732ce05bf02:assess_avg_days_late",
+            "source_refs": [
+              "18aeb7d0321bb5148fe9"
+            ],
+            "observed_value": -17.0
+          },
+          {
+            "feature": "highest_education",
+            "shap_value": -0.30363852386945367,
+            "evidence_id": "18aeb7d0321bb5148fe9:notebook-pipeline-4732ce05bf02:highest_education",
+            "source_refs": [
+              "18aeb7d0321bb5148fe9"
+            ],
+            "observed_value": "A Level or Equivalent"
+          },
+          {
+            "feature": "vle_active_days",
+            "shap_value": 0.19850343317214533,
+            "evidence_id": "18aeb7d0321bb5148fe9:notebook-pipeline-4732ce05bf02:vle_active_days",
+            "source_refs": [
+              "18aeb7d0321bb5148fe9"
+            ],
+            "observed_value": 7.0
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "92491a48b2dfada1893c39f3",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 0,
+        "feature_snapshot_id": "18aeb7d0321bb5148fe9"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "18aeb7d0321bb5148fe9",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    },
+    {
+      "case_id": "below-005",
+      "risk_band": "below_threshold",
+      "student_key": {
+        "id_student": "561608",
+        "code_module": "BBB",
+        "code_presentation": "2014J"
+      },
+      "prediction": {
+        "shap": {
+          "base_value": -0.07052585898576616,
+          "output_space": "raw",
+          "explained_class": "at_risk",
+          "contribution_scope": "top_k"
+        },
+        "status": "READY",
+        "is_demo": false,
+        "features": {
+          "gender": "F",
+          "region": "Yorkshire Region",
+          "age_band": "0-35",
+          "imd_band": "10-20",
+          "disability": "N",
+          "vle_click_url": 0.0,
+          "vle_click_page": 0.0,
+          "vle_click_quiz": 0.0,
+          "studied_credits": 120,
+          "vle_active_days": 9.0,
+          "assess_avg_score": 1.0,
+          "vle_click_ouwiki": 0.0,
+          "vle_total_clicks": 66.0,
+          "date_registration": -31.0,
+          "highest_education": "A Level or Equivalent",
+          "vle_click_forumng": 0.0,
+          "vle_click_subpage": 5.0,
+          "vle_click_dataplus": 0.0,
+          "vle_click_dualpane": 0.0,
+          "vle_click_glossary": 0.0,
+          "vle_click_homepage": 19.0,
+          "vle_click_resource": 37.0,
+          "vle_click_oucontent": 5.0,
+          "assess_avg_days_late": -2.0,
+          "num_of_prev_attempts": 0,
+          "assess_submitted_count": 1.0,
+          "vle_click_externalquiz": 0.0,
+          "vle_click_htmlactivity": 0.0,
+          "vle_click_ouelluminate": 0.0,
+          "vle_distinct_resources": 16.0,
+          "vle_click_oucollaborate": 0.0,
+          "vle_click_questionnaire": 0.0,
+          "vle_click_sharedsubpage": 0.0
+        },
+        "threshold": 0.4004,
+        "cutoff_day": 27,
+        "risk_score": 0.32784927035412825,
+        "limitations": [
+          "SHAP mÃ´ táº£ Ä‘Ã³ng gÃ³p cá»§a model, khÃ´ng chá»©ng minh nguyÃªn nhÃ¢n."
+        ],
+        "student_key": {
+          "id_student": "561608",
+          "code_module": "BBB",
+          "code_presentation": "2014J"
+        },
+        "risk_factors": [
+          {
+            "feature": "assess_avg_days_late",
+            "shap_value": -0.5258425951755099,
+            "evidence_id": "7e20be7699dbe83b8568:notebook-pipeline-4732ce05bf02:assess_avg_days_late",
+            "source_refs": [
+              "7e20be7699dbe83b8568"
+            ],
+            "observed_value": -2.0
+          },
+          {
+            "feature": "highest_education",
+            "shap_value": -0.3146468528891738,
+            "evidence_id": "7e20be7699dbe83b8568:notebook-pipeline-4732ce05bf02:highest_education",
+            "source_refs": [
+              "7e20be7699dbe83b8568"
+            ],
+            "observed_value": "A Level or Equivalent"
+          },
+          {
+            "feature": "vle_click_forumng",
+            "shap_value": 0.31110792117311126,
+            "evidence_id": "7e20be7699dbe83b8568:notebook-pipeline-4732ce05bf02:vle_click_forumng",
+            "source_refs": [
+              "7e20be7699dbe83b8568"
+            ],
+            "observed_value": 0.0
+          }
+        ],
+        "model_version": "notebook-pipeline-4732ce05bf02",
+        "prediction_id": "9e70239478350a8d9e04f79f",
+        "schema_version": "learnguard-ml-prediction-v1",
+        "predicted_label": 0,
+        "feature_snapshot_id": "7e20be7699dbe83b8568"
+      },
+      "source": {
+        "run_id": "run-ec92032753ba44c98783",
+        "snapshot_id": "7e20be7699dbe83b8568",
+        "dataset_version": "oulad-14cded2b54332bcb",
+        "source_dataset_sha256": "14cded2b54332bcb02ab4138dde4b4767badc3fba8767ec7005bf8af41d63efb",
+        "feature_schema_version": "oulad-notebook-day27-v1"
+      }
+    }
+  ]
+}

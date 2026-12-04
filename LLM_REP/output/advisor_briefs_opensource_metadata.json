@@ -1,0 +1,79 @@
+{
+  "provider": "opensource",
+  "provider_model": "qwen2.5:3b",
+  "generated_cases": 10,
+  "fallback_cases": 0,
+  "fallback_reasons": {},
+  "cases": [
+    {
+      "case_id": "above-001",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6679
+    },
+    {
+      "case_id": "above-002",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6640
+    },
+    {
+      "case_id": "above-003",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6483
+    },
+    {
+      "case_id": "above-004",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6681
+    },
+    {
+      "case_id": "above-005",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6636
+    },
+    {
+      "case_id": "below-001",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6373
+    },
+    {
+      "case_id": "below-002",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6433
+    },
+    {
+      "case_id": "below-003",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6402
+    },
+    {
+      "case_id": "below-004",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6451
+    },
+    {
+      "case_id": "below-005",
+      "status": "BRIEF_VALIDATED",
+      "generation_method": "llm",
+      "validation_status": "passed",
+      "latency_ms": 6469
+    }
+  ]
+}
