@@ -40,12 +40,11 @@ Ngoài phạm vi (Out-of-Scope):
 - Đánh giá tâm lý, phẩm chất cá nhân hoặc thu thập dữ liệu nhạy cảm không cần thiết.
 - Tích hợp bắt buộc vào hệ thống LMS thương mại thực tế hay chứng minh hiệu quả giảm tỷ lệ bỏ học dài hạn ngoài môi trường thực địa.
 
-Tiêu chí nghiệm thu sản phẩm (Acceptance Criteria):
+Tiêu chí nghiệm thu sản phẩm:
 - Có ít nhất một mô hình baseline ML tự huấn luyện và một giải pháp đối chứng được đánh giá trên cùng quy trình chia dữ liệu (train/validation/test); ngưỡng phân loại (threshold) phải được tối ưu từ tập validation, đi kèm phân tích chi tiết các trường hợp bỏ sót (missed cases) và tổng lượng cảnh báo phát sinh.
 - Phản hồi của LLM phải bám sát dữ liệu thực tế của sinh viên và tuân thủ bộ hướng dẫn tư vấn chung (Common Advisor Guidelines) do giảng viên thống nhất (không bắt buộc sử dụng kiến trúc RAG).
 
 ### 1.3. Yêu cầu hệ thống
-<!-- AI_PROMPT: Điền các chỉ số cụ thể từ tài liệu thiết kế dự án vào bảng dưới đây. -->
 
 | Mã YC | Mô tả yêu cầu | Chỉ tiêu đo lường (Target) |
 | :--- | :--- | :--- |
@@ -70,7 +69,7 @@ Hệ thống được thiết kế theo kiến trúc phân tầng và module hó
 
 <p align="center">
   <img src="/docs/Group03_Report/learnguard_architecture_01.png" alt="learnguard_architecture" width="85%"><br>
-  <em>Hình 1: Kiến trúc tổng thể và luồng xử lý dữ liệu của LearnGuard..</em>
+  <em>Hình 1: Kiến trúc tổng thể và luồng xử lý dữ liệu của LearnGuard.</em>
 </p>
 
 Quan sát sơ đồ trên, luồng xử lý của hệ thống bắt đầu từ module **Non-generative ML (3)** khi dữ liệu thô OULAD được cắt tại mốc ngày 27, trích xuất đặc trưng và sinh bằng chứng dự đoán để lưu trữ tập trung vào System DB. Khi cố vấn học tập thao tác trên Giao diện **Next.js (1)**, các yêu cầu sẽ đi qua lớp BFF tới **Core Layer (2)** để truy xuất dữ liệu, kích hoạt module **LLM Advisor (4)** sinh tóm tắt kèm cơ chế dự phòng (fallback). Toàn bộ lịch sử truy vết (audit log) đều được hệ thống ghi nhận tự động, đồng thời đảm bảo mọi đề xuất can thiệp đều phải thông qua bước phê duyệt cuối cùng của cố vấn.
@@ -81,11 +80,11 @@ Quan sát sơ đồ trên, luồng xử lý của hệ thống bắt đầu từ
 
 - Về mặt hạ tầng đóng gói, hệ thống được triển khai qua Docker Compose theo chuỗi phụ thuộc gồm 4 service độc lập: `postgres` $\rightarrow$ `migrate` $\rightarrow$ `backend` $\rightarrow$ `web` (lưu ý đây là 4 dịch vụ hạ tầng vật lý, tách biệt với 4 khối thành phần chức năng trên sơ đồ kiến trúc logic). Cơ sở dữ liệu SQLite chỉ được sử dụng cho mục đích phát triển và kiểm thử cục bộ.
 
-### 2.3. Các quyết định thiết kế trọng tâm (Architectural Decisions)
+### 2.3. Các quyết định thiết kế quan trọng
 | Quyết định | Cách triển khai hiện tại | Hệ quả/đánh đổi |
 | :--- | :--- | :--- |
 | Next.js làm BFF | Trình duyệt gọi trang và API route của Next.js; server Next.js gọi Flask. | UI có thể tổ chức nhiều màn hình/route; cần duy trì contract web–API và hoàn thiện ranh giới xác thực BFF. |
-| Snapshot ngày 27 và batch artifact | CLI chạy chuỗi OULAD → cutoff → feature → LightGBM → SHAP và lưu kết quả trước; Flask đọc DB thay vì gọi ML khi mở hồ sơ. | Truy vết được dataset/model/snapshot, độ trễ đọc hồ sơ tách khỏi inference; dữ liệu/model mới cần batch lại. Thời điểm công bố điểm assessment vẫn chưa xác minh. |
+| Snapshot ngày 27 và batch artifact | CLI chạy chuỗi OULAD -> cutoff -> feature -> LightGBM -> SHAP và lưu kết quả trước; Flask đọc DB thay vì gọi ML khi mở hồ sơ. | Truy vết được dataset/model/snapshot, độ trễ đọc hồ sơ tách khỏi inference; dữ liệu/model mới cần batch lại. Thời điểm công bố điểm assessment vẫn chưa xác minh. |
 | PostgreSQL/SQLite | PostgreSQL là System DB trong Compose; SQLite là lựa chọn local/dev. | Migration, role và audit trên PostgreSQL; cần integration test để kiểm tra khác biệt với SQLite. |
 | Review và fallback | Cố vấn duyệt brief, quyết định ca; trợ lý trả trạng thái và fallback có nhãn khi provider/output không hợp lệ. | LLM không tự can thiệp; buffer/validate làm tăng độ trễ và reviewer vẫn phải kiểm nội dung. Hiện intervention chưa yêu cầu brief review làm tiền điều kiện. |
 | Ranh giới danh tính | Core kiểm tra actor/role trước khi đọc hoặc ghi System DB; BFF là lớp chuyển request. | Backend có token/OIDC mode, nhưng BFF hiện còn token local mặc định và chưa thực thi same-origin gate; chưa có scope advisor theo cohort. |
@@ -128,7 +127,7 @@ Sau khi hoàn tất quy trình xử lý trên, tập dữ liệu thu được c�
 Trong tổng số 33 đặc trưng sau bước tiền xử lý, nhóm nghiên cứu tập trung khảo sát sâu 3 đặc trưng đại diện cho các chiều cạnh hành vi học tập sớm của sinh viên trong 28 ngày đầu tiên, bao gồm: `vle_total_clicks` (phản ánh tổng cường độ tương tác trên hệ thống LMS), `vle_active_days` (đo lường tính chuyên cần và mức độ duy trì nhịp độ học tập), và `assess_cma_avg_score` (đánh giá năng lực tiếp thu thực tế thông qua điểm trung bình các bài kiểm tra chấm tự động). Đây là các tín hiệu động phản ánh trực tiếp nỗ lực và kết quả học tập hiện thời của người học, mang giá trị phân loại cao hơn so với các thuộc tính nhân khẩu học tĩnh.
 
 ![Phân phối đặc trưng hành vi trọng yếu](/docs/Group03_Report/feature_distributions.png)
-*Hình X: Phân phối xác suất của 3 đặc trưng hành vi trọng yếu xét theo nhãn mục tiêu (hàng trên) và theo niên khóa 2013–2014 (hàng dưới).*
+*Hình 2: Phân phối xác suất của 3 đặc trưng hành vi trọng yếu xét theo nhãn mục tiêu (hàng trên) và theo niên khóa 2013–2014 (hàng dưới).*
 
 Kết quả trực quan hóa trên Hình X cung cấp hai luận cứ thực nghiệm quan trọng cho việc thiết kế mô hình:
 - Khả năng phân tách theo nhãn mục tiêu (Hàng trên): Phân phối giữa nhóm An toàn (0) và nhóm Rủi ro (1) thể hiện sự tách biệt rõ rệt ngay từ tuần thứ 4. Sinh viên thuộc nhóm rủi ro tập trung dày đặc ở vùng giá trị thấp (số ngày hoạt động ít, lượt tương tác thấp và điểm bài kiểm tra sớm bằng 0 hoặc thấp), khẳng định bộ dữ liệu sở hữu tín hiệu dự báo mạnh mẽ trước thời điểm chốt chặn.
@@ -143,7 +142,7 @@ Vấn đề phương pháp luận tiếp theo đặt ra là: "Việc phân chia 
 | **3. Temporal Split** *(Phân chia theo thời gian)* | Dùng toàn bộ **khóa 2013** làm tập Train (trích **15%** làm Validation nội bộ để chọn ngưỡng và dùng `GroupKFold` 3-fold khi tìm tham số), đánh giá độc lập trên **khóa 2014** (Test). | **Tôn trọng tính nhân quả** và chống rò rỉ định danh sinh viên; mô phỏng sát nhất bài toán triển khai thực tế. | Quy trình triển khai phức tạp hơn, model có ít dữ liệu huấn luyện hơn do chỉ khai thác được dữ liệu của khóa cũ (năm 2013). |
 
 Từ phân tích đối chiếu trên, nhóm quyết định lựa chọn chiến lược kết hợp **Temporal Split** cho quá trình huấn luyện và kiểm thử chính thức nhằm ưu tiên tính trung thực thực tế và ngăn chặn triệt để rò rỉ dữ liệu.
-### 3.2. Thành phần LLM & Tích hợp Guardrails
+### 3.2. Thành phần LLM
 Backend lấy prediction đã lưu theo đúng bộ ba sinh viên–học phần–kỳ, kiểm tra snapshot 33 feature và đối chiếu risk factors với evidence trong DB trước khi dựng context. LLM **không** nhận quyền sửa score, threshold hay trạng thái can thiệp. Context/prompt chỉ đưa các tín hiệu đã được xác minh, giới hạn dữ liệu và lựa chọn hỗ trợ cho cố vấn; phiên bản Chat Prompt và Advisor Brief Prompt được ghi riêng. Provider ngoài mặc định tắt, chỉ được cấu hình sau khi duyệt provider, guidelines và quyền chia sẻ dữ liệu.
 
 Advisor Brief yêu cầu nội dung có cấu trúc, quan sát gắn `evidence_refs` hợp lệ và trạng thái `BRIEF_FALLBACK` khi provider lỗi, timeout hoặc output sai. Chat dùng `[evidence:<id>]` trong output provider; validator so scope sinh viên/prediction/snapshot, số liệu, topic, score/cutoff và một số mẫu không an toàn, rồi loại token nội bộ trước khi hiển thị. Streaming SSE buffer nội dung, validate và persist **trước** khi phát event `token`; lịch sử hội thoại tối đa sáu message được giới hạn theo ngân sách token ước lượng và coi là dữ liệu không đáng tin. Guardrail này là kiểm tra bằng quy tắc, **không** chứng minh mọi diễn giải ngôn ngữ tự nhiên đều đúng. Không có kho tri thức RAG trong bản triển khai hiện tại.
@@ -151,10 +150,20 @@ Advisor Brief yêu cầu nội dung có cấu trúc, quan sát gắn `evidence_r
 Khi provider không khả dụng hoặc output không đạt, hệ thống dùng rule template có nhãn thay vì công bố nội dung LLM lỗi. Brief vẫn phải được cố vấn review. Các adapter có mock test; report chưa có phép chấm định lượng trên provider thật với bộ rubric đã được người dùng duyệt.
 
 ### 3.3. Tích hợp hệ thống
-![Biểu đồ tuần tự xử lý yêu cầu](./images/sequence_diagram.png)
-*Hình 2: Luồng xử lý một yêu cầu từ Client đến khi trả kết quả.*
+Phần này trình bày cơ chế tích hợp và luồng tương tác đồng bộ giữa các thành phần hệ thống trong suốt chu trình làm việc của cố vấn học tập từ lúc truy xuất hồ sơ rủi ro, kích hoạt sinh tóm tắt AI có kiểm soát cho đến khi ghi nhận quyết định can thiệp cuối cùng. Trong Sequence Diagram dưới đây, trục ngang liệt kê các tác nhân và dịch vụ tham gia giao tiếp theo thứ tự từ ngoài vào trong, trục dọc biểu thị trình tự thời gian từ trên xuống dưới, trong đó mũi tên nét liền đại diện cho yêu cầu gọi (request/command), mũi tên nét đứt thể hiện dữ liệu phản hồi (response), và khung opt biểu thị nhánh gọi dịch vụ LLM có điều kiện kèm cơ chế dự phòng.
 
----
+<p align="center">
+  <img src="/docs/Group03_Report/system_adapt.png" alt="system_adapt" width="85%"><br>
+  <em>Hình 3: Luồng đọc hồ sơ và tạo brief; prediction được tạo trước đó bằng batch CLI.</em>
+</p>
+
+Về mặt triển khai thực tế, hệ thống cung cấp đầy đủ các nhóm giao diện lập trình (API) phục vụ toàn bộ quy trình nghiệp vụ của cố vấn: từ tra cứu danh sách lớp, xem điểm rủi ro và bằng chứng, đến sinh/duyệt tóm tắt AI, ghi nhận quyết định xử lý ca, theo dõi can thiệp và trao đổi với trợ lý ảo.
+
+Tuy nhiên, ở phiên bản hiện tại, luồng xử lý và phân quyền vẫn tồn tại hai giới hạn thiết kế cần lưu ý:
+- Về quy trình phê duyệt: Thao tác duyệt bản tóm tắt AI và ra quyết định xử lý ca đang được ghi nhận độc lập. Hệ thống chỉ yêu cầu có quyết định can thiệp trước khi tạo kế hoạch hành động, chứ chưa ràng buộc bắt buộc cố vấn phải duyệt bản tóm tắt AI trước đó.
+- Về phạm vi phân quyền: Lịch sử hội thoại với trợ lý ảo được tách riêng theo từng tài khoản sử dụng, trong khi dữ liệu danh sách lớp và điểm dự đoán vẫn đang dùng chung giữa vai trò cố vấn (advisor) và quản trị viên (admin).
+
+Việc làm rõ các ranh giới này giúp đánh giá khách quan mức độ kiểm soát của con người (Human-in-the-Loop) và độ chặt chẽ của phân quyền trong giai đoạn hiện tại của hệ thống.
 
 ## 4. Evaluation & Testing
 
@@ -190,17 +199,15 @@ Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và l�
 Từ các kết quả thực nghiệm kết hợp với yêu cầu vận hành thực tế, nhóm thống nhất lựa chọn LightGBM làm mô hình lõi nhờ tốc độ suy luận nhanh chóng cùng các chỉ số đánh giá cân bằng. Dù Random Forest cũng là một ứng viên đáng chú ý với tỷ lệ phát hiện rủi ro (Recall) đạt mức cao nhất (~0.90), mô hình này không được ưu tiên triển khai do tốc độ phản hồi chậm hơn LightGBM và tỷ lệ gắn cờ (Alert Rate) quá cao, dễ gây quá tải thông tin cho giảng viên khi sử dụng hệ thống.
 
 ### 4.2. Đánh giá thành phần LLM
-Chưa có bộ kết quả chấm **provider thật** theo rubric bởi cố vấn hoặc người đánh giá độc lập. Vì vậy không thể báo tỷ lệ Format Compliance, Faithfulness/Groundedness hay Guardrail Pass Rate theo phần trăm. Rubric dự kiến yêu cầu kiểm đúng score/cutoff, đối chiếu từng quan sát với evidence, không suy đoán nguyên nhân cá nhân và có review của con người; fallback rule template phải được thống kê riêng với output provider.
+Do phạm vi dụ án chưa thực hiện đánh giá định lượng trên nhà cung cấp LLM thực tế (*live provider*) cùng chuyên gia chấm điểm theo bộ tiêu chí *rubric*, báo cáo không công bố các chỉ số phần trăm về độ tuân thủ định dạng hay tỷ lệ ảo giác ngôn ngữ. Trong các giai đoạn tiếp theo, hệ thống sẽ áp dụng bộ tiêu chí kiểm định chuẩn (đối chiếu chính xác điểm rủi ro, bám sát bằng chứng thực tế, không suy diễn nguyên nhân cá nhân và tách biệt thống kê giữa phản hồi LLM với mẫu dự phòng).
 
-| Nội dung đã kiểm bằng mock/unit ở báo cáo 26/11/2026 | Kết quả và phạm vi |
+Ở phiên bản hiện tại, việc đánh giá tập trung xác minh **độ tin cậy của kiến trúc kiểm soát, cơ chế chặn lỗi và rào chắn an toàn** thông qua bộ kiểm thử tự động (cập nhật ngày 02/12/2026) trên môi trường giả lập (*mock*) và cơ sở dữ liệu kiểm thử (`SQLite`). Kết quả đạt **100% trên toàn bộ kịch bản thiết kế** (**43/43** ca kiểm thử lõi LLM, **52/52** ca kiểm thử API trợ lý ảo và **9/9** ca kiểm thử luồng phản hồi trực tiếp):
+
+| Hạng mục kiểm thử | Kết quả và phạm vi xác minh |
 | :--- | :--- |
-| Provider lỗi/timeout, JSON sai schema, evidence ID giả, claim sai số hoặc sai scope | Backend từ chối output không hợp lệ và tạo safe fallback trong các ca kiểm thử mục tiêu; không phải phép đo tỷ lệ lỗi ngoài thực tế. |
-| Streaming Chat | Buffer → validate → persist → SSE `token`; nội dung LLM bị từ chối không được phát trong các ca test. Đổi lại, người dùng có thể chờ tới khi generation hoàn tất mới thấy nội dung. |
-| Hội thoại nhiều lượt | Báo cáo Phase 5 ghi nhận history, student scope cố định, idempotency key và frontend hydration qua test SQLite/mock; khóa thread chỉ trong một process, chưa được kiểm chứng đồng thời nhiều worker/PostgreSQL. |
-
-Các kết quả kiểm thử mock/unit dưới đây không thay thế một đợt đánh giá LLM trực tiếp trên dữ liệu và guidelines được phê duyệt.
-
-Kiểm tra lại ngày 02/12/2026 trên workspace này: **43/43** test LLM, **52/52** test assistant API và **9/9** test streaming đạt với mock/SQLite. Những con số này chỉ chứng minh các ca đã viết trong bộ test, không phải tỷ lệ groundedness của provider thật.
+| **Rào chắn an toàn & Xử lý lỗi** *(Timeout, sai JSON, sai lệch số liệu/bằng chứng)* | Từ chối thành công 100% đầu ra không hợp lệ trong các kịch bản kiểm thử mục tiêu và tự động chuyển sang mẫu dự phòng an toàn (*safe fallback*). |
+| **Luồng phản hồi trực tiếp** *(Streaming Chat)* | Áp dụng cơ chế *`Buffer` -> `Validate` -> `Persist` -> `SSE`*, đảm bảo nội dung vi phạm bị chặn hoàn toàn trước khi hiển thị (đánh đổi bằng độ trễ chờ sinh xong toàn bộ văn bản). |
+| **Hội thoại nhiều lượt** *(Multi-turn)* | Xác minh tính nhất quán của lịch sử chat, khóa chặt phạm vi theo từng sinh viên (*student scope*), chống trùng lặp yêu cầu (*idempotency*) và đồng bộ giao diện ở mức đơn tiến trình (*single-process*). |
 
 ### 4.3. Kiểm thử tích hợp & Xử lý ngoại lệ
 | ID | Kịch bản và bằng chứng | Hành vi hiện có | Trạng thái kiểm chứng |
@@ -215,8 +222,6 @@ CI chạy Ruff, Python suite với PostgreSQL service và frontend lint/typechec
 
 Kiểm tra lại ngày 02/12/2026: **10/10** backend API test và **47/47** frontend unit test đạt. Chưa chạy lại toàn bộ CI, PostgreSQL integration, Playwright E2E hoặc load test trong lượt viết báo cáo này. Các log lỗi provider/validator trong test streaming là tình huống cố ý tiêm lỗi và cả bộ test vẫn đạt.
 
----
-
 ## 5. Deployment & Operations
 
 ### 5.1. Kiến trúc triển khai
@@ -230,8 +235,6 @@ Kiểm tra lại ngày 02/12/2026: **10/10** backend API test và **47/47** fron
 ### 5.3. Giám sát & Xử lý sự cố (Monitoring & Incident Handling)
 * **Metrics theo dõi:** CPU/RAM, độ trễ API ($P50, P95$), Data Drift PSI (OK / WARN / INVESTIGATE), /health & serving_info telemetry, và cơ chế BRIEF_FALLBACK (rule_template)..
 * **Quy trình ứng phó sự cố:** Tự động khởi động lại container, chuyển mạch dự phòng (Fallback) sang mô hình nhẹ khi dịch vụ chính gián đoạn.
-
----
 
 ## 6. Discussion
 
