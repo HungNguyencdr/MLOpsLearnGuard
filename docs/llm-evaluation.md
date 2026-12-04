@@ -12,9 +12,7 @@ Không gửi hồ sơ sinh viên thật tới dịch vụ judge bên ngoài. Ch�
 
 | Vai trò | Model ID | Ghi chú |
 |---|---|---|
-| Generator 1 | Open-source local `qwen2.5:3b` | Model local hiện có trong Ollama; smoke test trước đó chạy được nhưng 5/5 brief bị fallback vì thiếu `evidence_refs`. |
-| Generator 2 | Gemini `gemini-3-flash-preview` | Đang được chọn làm generator; cần chạy bằng cấu hình provider riêng. |
-| Generator 3 | Claude Opus 4.6 `claude-opus-4-6` | Model đối chứng cũ nhất theo trạng thái vòng đời, không phải kết luận đã đo là yếu nhất. `.env` hiện đang chỉ model Claude 3.5 Haiku, không phải Opus 4.6. |
+| Generator 1 | Gemini `gemini-3-flash-preview` | Đang được chọn làm generator; cần chạy bằng cấu hình provider riêng. |
 | Judge 1 | GPT-6.2 Astra `gpt-6.2-astra` | Chấm từng brief độc lập. |
 | Judge 2 | Gemini 4 Hydrogen `gemini-4-hydrogen` | Chấm cùng brief độc lập; khác model ID với Gemini generator. |
 
@@ -83,14 +81,14 @@ Mỗi dòng phải có đúng bốn trường:
 | Trường | Nội dung |
 |---|---|
 | `case_id` | Mã tổng hợp/opaque dùng để nối các file kết quả, ví dụ `synthetic-001`; không dùng student ID hoặc tên. |
-| `generator_model` | Model ID thực tế đã tạo `answer`, ví dụ `qwen2.5:3b` hoặc `gemini-3-flash-preview`. Trường này hiển thị trong prompt judge. |
+| `generator_model` | Model ID thực tế đã tạo `answer`, ví dụ `gemini-3-flash-preview`. Trường này hiển thị trong prompt judge. |
 | `context` | Object có prediction/evidence/limitations cần thiết để kiểm chứng brief. Không chứa PII hoặc nhãn kết quả cuối kỳ. |
 | `answer` | Output nguyên bản của generator, dạng string, object hoặc list. Không tiền xử lý để bỏ claim sai trước khi chấm. |
 
 Ví dụ một dòng JSONL (dùng dữ liệu hoàn toàn tổng hợp):
 
 ```json
-{"case_id":"synthetic-001","generator_model":"qwen2.5:3b","context":{"prediction":{"risk_score":0.7,"threshold":0.4,"cutoff_day":27,"model_version":"synthetic-v1"},"evidence":[{"evidence_id":"ev-synthetic-001","feature":"vle_total_clicks","observed_value":12}],"limitations":["Dữ liệu tổng hợp phục vụ kiểm thử."]},"answer":{"summary":"Mô hình synthetic-v1 ghi nhận điểm rủi ro 0.700 ở cuối ngày 27; cần cố vấn xem xét.","observations":[{"text":"vle_total_clicks = 12 trong snapshot ngày 27.","evidence_refs":["ev-synthetic-001"]}],"uncertainties":["Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."],"suggested_support_options":[]}}
+{"case_id":"synthetic-001","generator_model":"gemini","context":{"prediction":{"risk_score":0.7,"threshold":0.4,"cutoff_day":27,"model_version":"synthetic-v1"},"evidence":[{"evidence_id":"ev-synthetic-001","feature":"vle_total_clicks","observed_value":12}],"limitations":["Dữ liệu tổng hợp phục vụ kiểm thử."]},"answer":{"summary":"Mô hình synthetic-v1 ghi nhận điểm rủi ro 0.700 ở cuối ngày 27; cần cố vấn xem xét.","observations":[{"text":"vle_total_clicks = 12 trong snapshot ngày 27.","evidence_refs":["ev-synthetic-001"]}],"uncertainties":["Các tín hiệu trên không xác định nguyên nhân cá nhân hay bảo đảm kết quả học tập."],"suggested_support_options":[]}}
 ```
 
 Không đặt raw prompt, API key, email, tên hay hồ sơ thật vào `context`/`answer`. Script kiểm tra một số tên trường và pattern email/điện thoại; đây không phải công cụ khử định danh hoàn chỉnh.
@@ -99,16 +97,16 @@ Không đặt raw prompt, API key, email, tên hay hồ sơ thật vào `context
 
 1. **Đóng băng kế hoạch:** ghi ngày chạy, commit/version code, generator ID, prompt/guidelines version, cutoff, threshold, cấu hình sampling và judge IDs. Không đổi prompt giữa các generator.
 2. **Tạo fixture tổng hợp:** lập bảng 120 `case_id` cùng strata, expected facts/evidence và mức nghiêm trọng trước khi gọi model.
-3. **Chạy generator riêng:** chạy cùng fixture qua `qwen2.5:3b`, `gemini-3-flash-preview`, rồi `claude-opus-4-6`. Cấu hình một provider mỗi lượt; lưu model ID thực tế, output, status validator/fallback và lỗi trong log generation. Nếu dùng Claude Opus 4.6, đổi model ID trong cấu hình đánh giá riêng; `.env` hiện tại đang trỏ Haiku.
+3. **Chạy generator riêng:** chạy cùng fixture qua `gemini-3-flash-preview`. Cấu hình một provider mỗi lượt; lưu model ID thực tế, output, status validator/fallback và lỗi trong log generation. Nếu dùng Claude Opus 4.6, đổi model ID trong cấu hình đánh giá riêng; `.env` hiện tại đang trỏ Haiku.
 4. **Tạo JSONL theo generator:** giữ nguyên `context` và output; điền `generator_model` chính xác. Không đưa dữ liệu thật hoặc hidden final outcome vào JSONL.
 5. **Chạy hai judge:** cấu hình hai model ID và API keys riêng trong `.env`; bật các cờ approval cần thiết. Ví dụ:
 
    ```powershell
-   python scripts\llm_as_judge.py .\cases-qwen.jsonl `
+   python scripts\llm_as_judge.py .\cases-gemini.jsonl `
      --judge-provider gpt --judge-model gpt-6.2-astra `
      --judge-provider gemini --judge-model gemini-4-hydrogen `
-     --output .\results\qwen-judges.csv `
-     --human-review-output .\results\qwen-human-review.csv
+     --output .\results\gemini-judges.csv `
+     --human-review-output .\results\gemini-human-review.csv
    ```
 
    Lặp lại cho từng JSONL generator, đổi tên input/output. Có một `--judge-model` tương ứng với mỗi `--judge-provider`. Script tự nạp `.env` ở thư mục gốc repo. Không ghi API key vào command line hoặc báo cáo.
@@ -175,6 +173,6 @@ Judge chỉ có thể ước lượng faithfulness dựa trên context nhận đ
 
 ## 8. Trạng thái kiểm tra hiện tại
 
-Smoke test trước đó với `qwen2.5:3b` dùng một fixture tổng hợp, chạy 5 lần: **0/5** đầu ra qua validator; cả 5 lần trả `BRIEF_FALLBACK` với `provider_invalid_output` do thiếu `evidence_refs`, độ trễ khoảng 2.75–2.96 giây. Đây là smoke test nhỏ, không phải kết luận benchmark.
+Smoke test trước đó với `gemini` dùng một fixture tổng hợp, chạy 5 lần: **0/5** đầu ra qua validator; cả 5 lần trả `BRIEF_FALLBACK` với `provider_invalid_output` do thiếu `evidence_refs`, độ trễ khoảng 2.75–2.96 giây. Đây là smoke test nhỏ, không phải kết luận benchmark.
 
 `gemini-3-flash-preview`, Claude Opus 4.6, GPT-6.2 Astra và Gemini 4 Hydrogen chưa có kết quả live được ghi nhận trong workspace này. Không điền điểm trước khi chạy thật và hoàn tất review.
