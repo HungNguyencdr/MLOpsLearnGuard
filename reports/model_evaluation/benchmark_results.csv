@@ -1,0 +1,5 @@
+model,artifact,threshold,threshold_source,n_samples,pr_auc,roc_auc,accuracy,precision,recall,f1,tn,fp,fn,tp,alert_rate,false_positive_rate
+Logistic Regression,lr_pipeline.joblib,0.459909,"notebook v32 export-cell output (cell 13 benchmark table, 6 decimals)",1000,0.6630793962845669,0.7127556818181818,0.651,0.5856873822975518,0.7068181818181818,0.6405767250257467,340,220,129,311,0.531,0.39285714285714285
+Random Forest,rf_pipeline.joblib,0.354556,"notebook v32 export-cell output (cell 13 benchmark table, 6 decimals)",1000,0.7069472145691535,0.7606655844155844,0.612,0.5351351351351351,0.9,0.6711864406779661,216,344,44,396,0.74,0.6142857142857143
+XGBoost,xgb_pipeline.joblib,0.387698,"notebook v32 export-cell output (cell 13 benchmark table, 6 decimals)",1000,0.7154969262711532,0.7604667207792208,0.661,0.5808,0.825,0.6816901408450704,298,262,77,363,0.625,0.46785714285714286
+LightGBM,lgb_pipeline.joblib,0.393305,"notebook v32 export-cell output (cell 13 benchmark table, 6 decimals)",1000,0.7128272467163523,0.7600405844155844,0.659,0.5774647887323944,0.8386363636363636,0.6839666357738647,290,270,71,369,0.639,0.48214285714285715
