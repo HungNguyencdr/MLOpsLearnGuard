@@ -175,13 +175,13 @@ Quy trình huấn luyện và đánh giá thực nghiệm theo dòng thời gian
 - Tìm ngưỡng cảnh báo tối ưu (trên dữ liệu 2013): Tách riêng 15% dữ liệu năm 2013 để thử nghiệm và chọn ra mức ngưỡng xác suất mang lại sự cân bằng tốt nhất giữa độ phủ và độ chính xác (tối đa hóa chỉ số F1-Score), đảm bảo không làm lộ thông tin từ tập kiểm thử năm 2014.
 - Huấn luyện chính thức và kiểm thử (2013 -> 2014): Huấn luyện lại mô hình trên toàn bộ dữ liệu năm 2013 để tận dụng tối đa thông tin quá khứ, sau đó áp dụng mức ngưỡng vừa tìm được để đánh giá hiệu năng dự báo thực tế trên dữ liệu sinh viên năm 2014.
 
-Bảng dưới đây trình bày lại kết quả của việc huấn luyện trên.
+Bảng dưới đây trình bày lại kết quả của việc huấn luyện trên (Lưu ý: kết quả đo độ trễ suy luận của mô hình ở đây là trung vị cho mỗi lô 1000 mẫu - batch inference)
 | Mô hình | PR-AUC | ROC-AUC | Precision | Recall | F1 | Alert_Rate | Độ trễ suy luận (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Logistic Regression | 0.663592 | 0.716457 | 0.574427 | 0.739451 | 0.646576 | 0.566126 | [xx] |
-| Random Forest | 0.703617 | 0.744601 | 0.516621 | **0.900578** | 0.656587 | 0.766635 | [xx] |
-| XGBoost | 0.709697 | 0.748422 | 0.557796 | 0.823555 | 0.665111 | 0.649317 | [xx] |
-| **LightGBM** | **0.707931** | **0.748081** | **0.558493** | **0.833382** | **0.668793** | **0.656244** | **[xx]** |
+| Logistic Regression | 0.663592 | 0.716457 | 0.574427 | 0.739451 | 0.646576 | 0.566126 | 3,96 |
+| Random Forest | 0.703617 | 0.744601 | 0.516621 | **0.900578** | 0.656587 | 0.766635 | 90,06 |
+| XGBoost | 0.709697 | 0.748422 | 0.557796 | 0.823555 | 0.665111 | 0.649317 | 22,03 |
+| **LightGBM** | **0.707931** | **0.748081** | **0.558493** | **0.833382** | **0.668793** | **0.656244** | **7,65** |
 
 Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và lập ma trận nhầm lẫn cho cả 4 mô hình:
 
