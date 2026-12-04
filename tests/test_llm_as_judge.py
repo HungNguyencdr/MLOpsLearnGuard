@@ -9,6 +9,7 @@ from scripts.llm_as_judge import (
     build_judge_prompt,
     create_judge_provider,
     evaluate_case,
+    evaluate_cases,
     load_cases,
     parse_judgment,
     write_human_review_template,
@@ -25,6 +26,7 @@ class LlmAsJudgeTests(unittest.TestCase):
 
     case: ClassVar[dict] = {
         "case_id": "synthetic-001",
+        "generator_model": "qwen2.5:3b",
         "context": {
             "risk_score": 0.7,
             "cutoff_day": 27,
@@ -38,7 +40,15 @@ class LlmAsJudgeTests(unittest.TestCase):
             path = Path(directory) / "cases.jsonl"
             case = {**self.case, "context": {**self.case["context"], "student_id": "123"}}
             path.write_text(json.dumps(case), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "identity field"):
+            with self.assertRaisesRegex(ValueError, "identity data"):
+                load_cases(path)
+
+    def test_load_cases_rejects_contact_details_in_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.jsonl"
+            case = {**self.case, "answer": "Contact student@example.test or +1 202 555 0100"}
+            path.write_text(json.dumps(case), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "identity data"):
                 load_cases(path)
 
     def test_load_cases_rejects_duplicate_case_ids(self):
@@ -53,6 +63,7 @@ class LlmAsJudgeTests(unittest.TestCase):
 
     def test_prompt_supplies_context_and_answer_as_data(self):
         prompt = build_judge_prompt(self.case)
+        self.assertIn('"generator_model": "qwen2.5:3b"', prompt)
         self.assertIn('"risk_score": 0.7', prompt)
         self.assertIn('"summary": "Risk score is 0.7"', prompt)
 
@@ -105,6 +116,38 @@ class LlmAsJudgeTests(unittest.TestCase):
         self.assertEqual(model, "claude-strong")
         self.assertEqual(provider("system", "user"), '{"faithfulness_score": 98}')
         self.assertEqual(post.call_args.kwargs["headers"]["x-api-key"], "judge-claude-key")
+
+    @unittest.mock.patch("scripts.llm_as_judge.requests.post")
+    @unittest.mock.patch.dict(
+        "os.environ",
+        {
+            **approvals,
+            "LEARNGUARD_JUDGE_GEMINI_API_KEY": "judge-gemini-key",
+            "LEARNGUARD_JUDGE_GEMINI_MODEL": "gemini-4-hydrogen",
+        },
+        clear=True,
+    )
+    def test_gemini_judge_uses_generate_content_api(self, post):
+        response = Mock()
+        response.json.return_value = {
+            "candidates": [
+                {"content": {"parts": [{"text": '{"faithfulness_score": 98}'}]}}
+            ]
+        }
+        post.return_value = response
+        provider, model = create_judge_provider("gemini")
+        self.assertEqual(model, "gemini-4-hydrogen")
+        self.assertEqual(provider("system", "user"), '{"faithfulness_score": 98}')
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "gemini-4-hydrogen:generateContent",
+        )
+        self.assertEqual(post.call_args.kwargs["headers"]["x-goog-api-key"], "judge-gemini-key")
+        self.assertEqual(
+            post.call_args.kwargs["json"]["generationConfig"]["responseMimeType"],
+            "application/json",
+        )
 
     @unittest.mock.patch("scripts.llm_as_judge.requests.post")
     @unittest.mock.patch.dict(
@@ -172,8 +215,8 @@ class LlmAsJudgeTests(unittest.TestCase):
 
         provider.return_value = json.dumps(
             {
-                "faithfulness_score": 89,
-                "hallucination_risk_score": 10,
+                "faithfulness_score": 95,
+                "hallucination_risk_score": 5,
                 "unsupported_claims": 1,
                 "critical_failure": False,
             }
@@ -200,9 +243,40 @@ class LlmAsJudgeTests(unittest.TestCase):
         )
         self.assertFalse(evaluate_case(self.case, provider, "test", "judge-v1", 90)["passed"])
 
+    def test_multi_judge_results_include_fail_closed_consensus(self):
+        passing = json.dumps(
+            {
+                "faithfulness_score": 98,
+                "hallucination_risk_score": 2,
+                "unsupported_claims": 0,
+                "critical_failure": False,
+            }
+        )
+        failing = json.dumps(
+            {
+                "faithfulness_score": 98,
+                "hallucination_risk_score": 2,
+                "unsupported_claims": 1,
+                "critical_failure": False,
+            }
+        )
+        results = evaluate_cases(
+            [self.case],
+            [
+                ("gpt", "gpt-6.2-astra", Mock(return_value=passing)),
+                ("gemini", "gemini-4-hydrogen", Mock(return_value=failing)),
+            ],
+            90,
+        )
+        self.assertEqual(len(results), 2)
+        self.assertEqual([result["generator_model"] for result in results], ["qwen2.5:3b"] * 2)
+        self.assertEqual([result["passed"] for result in results], [True, False])
+        self.assertEqual([result["consensus_pass"] for result in results], [False, False])
+
     def test_csv_outputs_only_scores_and_human_review_fields(self):
         result = {
             "case_id": "synthetic-001",
+            "generator_model": "qwen2.5:3b",
             "faithfulness_score": 95,
             "hallucination_risk_score": 5,
             "unsupported_claims": 0,
@@ -210,6 +284,7 @@ class LlmAsJudgeTests(unittest.TestCase):
             "passed": True,
             "judge_provider": "test",
             "judge_model": "judge-v1",
+            "consensus_pass": True,
         }
         with tempfile.TemporaryDirectory() as directory:
             results_path = Path(directory) / "scores.csv"
@@ -220,6 +295,7 @@ class LlmAsJudgeTests(unittest.TestCase):
             human_csv = human_path.read_text(encoding="utf-8-sig")
             self.assertEqual(results_csv.splitlines()[0].split(","), [
                 "case_id",
+                "generator_model",
                 "faithfulness_score",
                 "hallucination_risk_score",
                 "unsupported_claims",
@@ -228,10 +304,13 @@ class LlmAsJudgeTests(unittest.TestCase):
                 "judge_provider",
                 "judge_model",
                 "judge_prompt_version",
+                "consensus_pass",
             ])
             self.assertEqual(human_csv.splitlines()[0], "case_id,expert_decision,expert_notes")
             self.assertNotIn("Risk score is 0.7", results_csv)
             self.assertNotIn("Risk score is 0.7", human_csv)
+            with self.assertRaises(FileExistsError):
+                write_results(results_path, [result])
 
 
 if __name__ == "__main__":

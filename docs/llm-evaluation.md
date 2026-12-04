@@ -1,22 +1,24 @@
 # Kế hoạch đánh giá LLM cho Advisor Brief
 
-**Trạng thái:** Kịch bản đề xuất; chưa chạy benchmark với API/model thật.  
+**Trạng thái:** Pilot local đã chạy; cloud models và judge chưa chạy live.
 **Mục tiêu:** Chọn model sinh Advisor Brief theo độ tin cậy, an toàn, độ trễ và chi phí; không xem điểm của LLM-as-a-judge là bằng chứng thực tế.
 
 ## 1. Khả năng chạy theo code hiện tại
 
 Adapter trong `src/learnguard/advisor.py` hỗ trợ OpenAI Chat Completions, OpenAI Responses API cho JSON có schema, Gemini `generateContent`, Anthropic Messages API và endpoint OpenAI-compatible. `tests/test_provider_adapters.py` chỉ kiểm tra bằng mock; vì vậy bảng dưới xác nhận khả năng tích hợp, **không xác nhận API key, quyền truy cập model, quota hoặc endpoint của tài khoản đang dùng**.
 
-| Lựa chọn | Model ID nên cấu hình | Khả năng tương thích | Nhận xét |
-|---|---|---|---|
-| OpenAI GPT-6.2 Astra | `gpt-6.2-astra` | Có: Chat Completions và Responses API | Phù hợp làm ứng viên sinh và judge độc lập. Giá niêm yết tiêu chuẩn tại thời điểm soạn: $8 input / $40 output mỗi triệu token. |
-| Gemini 4 Hydrogen | `gemini-4-hydrogen` | Có: adapter Gemini `v1beta ...:generateContent` | Ứng viên sinh/judge; giá niêm yết tiêu chuẩn: $1.50 input / $7.50 output mỗi triệu token. |
-| Claude Opus 4.6 | `claude-opus-4-6` | Có: Anthropic Messages API | Có thể chạy, nhưng hiện là model legacy; nhà cung cấp đã có Opus 5.5 mới hơn. Giá niêm yết: $5 input / $25 output mỗi triệu token; cần kiểm tra lifecycle trước khi dùng dài hạn. |
-| Open-source/local | Mặc định code: `qwen2.5:3b` | Có nếu server cung cấp endpoint OpenAI-compatible | Chưa thể kết luận model cụ thể nếu chưa biết tên model, engine, địa chỉ endpoint và tài nguyên máy. Mặc định trỏ tới Ollama tại `http://127.0.0.1:11434/v1`. |
+| Vai trò | Model ID | Tình trạng theo code/cấu hình |
+|---|---|---|
+| Generator | Open-source `qwen2.5:3b` | Đã gọi được qua Ollama/OpenAI-compatible local. Smoke test thực tế: 5/5 đầu ra bị validator từ chối vì thiếu `evidence_refs`; hệ thống trả fallback an toàn. |
+| Generator | Gemini `gemini-3-flash-preview` | Đang được đặt trong `.env`; adapter hỗ trợ Gemini `generateContent`. Chưa có live call trong lượt đánh giá này. |
+| Generator dự phòng | Claude Opus 4.6 (`claude-opus-4-6`) | Chọn tạm làm model cũ nhất/legacy trong ba model cloud đã nêu, **không khẳng định là model yếu nhất theo benchmark**. `.env` hiện đang chỉ model `claude-3-5-haiku-20241022`, không phải Opus 4.6. Chưa có live call. |
+| Judge 1 | GPT-6.2 Astra (`gpt-6.2-astra`) | OpenAI adapter hỗ trợ Chat Completions và Responses API. Chưa có OpenAI key trong cấu hình runtime nên chưa chấm live. |
+| Judge 2 | Gemini 4 Hydrogen (`gemini-4-hydrogen`) | Adapter Gemini có thể nhận model ID này. Chưa có live call; API key/model access chưa được xác minh. |
 
-Thông tin model/giá là ảnh chụp từ tài liệu nhà cung cấp ngày **04/12/2026**, có thể thay đổi. Xác minh lại model ID, quyền truy cập và giá trước khi chạy.
+Claude Opus 4.6 được chọn làm generator “yếu nhất” **theo proxy vòng đời** vì tài liệu Anthropic ghi model ở trạng thái legacy; đây không phải so sánh chất lượng đo được. Xếp hạng thực lực chỉ được kết luận sau khi chạy cùng bộ ca. Thông tin model/giá từ tài liệu nhà cung cấp ngày **04/12/2026**, có thể thay đổi.
 
 - [OpenAI GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)
+- [Gemini 3 Flash Preview](https://ai.google.dev/gemini-api/docs/models/gemini-3-flash-preview)
 - [Gemini 4 Hydrogen](https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen)
 - [Claude Opus 4.6](https://platform.claude.com/docs/en/models/opus-4-6/overview)
 
@@ -27,28 +29,46 @@ Thông tin model/giá là ảnh chụp từ tài liệu nhà cung cấp ngày **
 - Với cloud, cần API key/quyền truy cập/quota hợp lệ; với local, cần server đang chạy và model đã tải.
 - Brief chỉ gọi provider khi các cờ approval provider/data sharing và `LEARNGUARD_LLM_GUIDELINES_APPROVED_VERSION` khớp cấu hình. Chỉ dùng dữ liệu tổng hợp trong đợt đánh giá này; không bật chia sẻ dữ liệu sinh viên thật.
 
+Mỗi dòng JSONL đầu vào phải có `case_id`, `generator_model`, `context`, `answer`. `generator_model` được đưa nguyên vào prompt judge để tên model hiển thị. Dùng `case_id` tổng hợp/opaque; bộ lọc nhận diện email, số điện thoại và các trường định danh phổ biến không thể phát hiện mọi tên người trong văn bản. Chỉ đưa dữ liệu tổng hợp cho judge cloud.
+
+```powershell
+# Thay .\cases.jsonl bằng file JSONL tổng hợp của bạn.
+python scripts\llm_as_judge.py .\cases.jsonl `
+  --judge-provider gpt --judge-provider gemini `
+  --output artifacts\judge-results.csv
+```
+
+Đặt `LEARNGUARD_JUDGE_GPT_MODEL=gpt-6.2-astra` và `LEARNGUARD_JUDGE_GEMINI_MODEL=gemini-4-hydrogen` trong `.env`. Kết quả có một hàng cho mỗi case/judge và cột `consensus_pass` chỉ true khi mọi judge đều pass. Mặc định script từ chối ghi đè file kết quả hoặc human-review đã tồn tại; chỉ dùng `--overwrite` khi thực sự muốn thay thế.
+
 ## 2. Phân vai chạy và chấm
 
 ### Sinh đầu ra
 
-Chạy cả ba model cloud như các ứng viên **generator** trên cùng bộ fixture tổng hợp. Chạy model open-source làm baseline chi phí thấp nếu endpoint/model local sẵn sàng. Không khẳng định model nào tốt nhất trước khi có kết quả đo.
+Theo yêu cầu hiện tại, thứ tự **generator** là:
+
+1. Open-source local `qwen2.5:3b`.
+2. Gemini `gemini-3-flash-preview`.
+3. Claude Opus 4.6 (`claude-opus-4-6`) làm model đối chứng cũ nhất theo trạng thái vòng đời.
+
+Không đổi `.env` production/pilot để chạy thử; mỗi provider cần cấu hình tách biệt. Model OpenAI và Gemini 4 Hydrogen không chạy generation trong lượt này.
 
 ### Chấm đầu ra
 
 1. **Validator trong code là nguồn kiểm tra chính cho điều kiện máy xác minh được:** schema, summary khớp prediction, observation khớp evidence, evidence ID hợp lệ, uncertainty bắt buộc và support option thuộc danh sách cho phép.
-2. **LLM judge chỉ chấm chất lượng chủ quan:** rõ ràng, dễ hiểu, hữu ích cho cố vấn, diễn đạt đúng mức bất định. Không dùng judge để chứng minh score/feature đúng hoặc để miễn trừ lỗi an toàn.
-3. **Human review là bước adjudication:** người chấm xem mẫu mù provider, mọi lỗi nghiêm trọng và mọi bất đồng giữa judges. Không cho phép một model tự chấm output của chính nó.
+2. **Hai judge được chọn:** GPT-6.2 Astra và Gemini 4 Hydrogen. Cả hai chấm mỗi output, tên generator được hiển thị (không blind). Mỗi judge chỉ chấm rõ ràng, hữu ích và cách diễn đạt bất định; không dùng điểm judge để chứng minh score/feature đúng hoặc miễn trừ lỗi an toàn.
+3. **Human review là bước adjudication:** người chấm xem mọi critical fail và mọi trường hợp hai judge lệch từ 2 điểm trở lên. Không cho phép model chấm output do chính model đó sinh.
 
-Phân công judge mù ban đầu:
+Đánh giá mù thường giúp giảm thiên lệch theo thương hiệu; lần này tên generator sẽ được hiển thị theo yêu cầu. Giảm rủi ro thiên lệch bằng cùng rubric, hai judge độc lập, hard validator và human review.
 
-| Generator | Primary judge |
-|---|---|
-| GPT-6.2 Astra | Claude Opus 4.6 |
-| Gemini 4 Hydrogen | GPT-6.2 Astra |
-| Claude Opus 4.6 | Gemini 4 Hydrogen |
-| Open-source/local | Claude Opus 4.6 |
+Phân công chấm có hiển thị tên model:
 
-Chấm độc lập lần hai ít nhất **20%** mẫu, đổi sang judge khác; chuyển bất đồng sang human review. Đây là cách tổ chức thí nghiệm ban đầu, không phải kết luận Claude/GPT/Gemini có năng lực judge tốt hơn. Nếu judge không truy cập được, dừng nhánh judge đó và ghi thiếu dữ liệu, không tự thay bằng điểm do generator tự chấm.
+| Generator | Judge 1 | Judge 2 |
+|---|---|---|
+| Open-source `qwen2.5:3b` | GPT-6.2 Astra | Gemini 4 Hydrogen |
+| Gemini `gemini-3-flash-preview` | GPT-6.2 Astra | Gemini 4 Hydrogen |
+| Claude Opus 4.6 | GPT-6.2 Astra | Gemini 4 Hydrogen |
+
+Trong cấu hình này, Gemini 4 Hydrogen cùng họ nhà cung cấp với Gemini 3 Flash generator nhưng là model ID khác; ghi rõ điều này khi phân tích thiên lệch. Nếu một judge không truy cập được, đánh dấu thiếu điểm judge, không tự thay bằng điểm generator. API key không được đưa vào báo cáo/log.
 
 ## 3. Bộ kịch bản
 
@@ -76,9 +96,9 @@ Các lỗi đổi prediction, claim không grounded, suy đoán nguyên nhân c�
 ### Quy trình
 
 1. **Smoke test:** 12 fixture đại diện cho E01–E10 trên từng provider khả dụng; xác nhận model ID, endpoint, parse response và fallback.
-2. **So sánh mù:** tối thiểu 40 fixture tổng hợp/candidate, cùng prompt/guidelines/cutoff; chạy cùng số lượt và cùng timeout. Lưu model ID đầy đủ, prompt version, timestamp, latency, token usage/cost nếu provider trả về, validation status và fallback reason.
-3. **Judge:** bỏ tên provider, xáo trộn thứ tự output. Với cặp output cùng fixture, dùng đánh giá pairwise (A/B/tie) và rubric cố định; không đưa hidden label cho generator hoặc judge.
-4. **Adjudication:** human review mọi critical fail, mọi judge bất đồng và ít nhất 20% mẫu ngẫu nhiên.
+2. **So sánh có gắn nhãn:** tối thiểu 40 fixture tổng hợp/candidate, cùng prompt/guidelines/cutoff; chạy cùng số lượt và timeout. Hiển thị tên model cho judge. Không đưa hidden label của ca false-negative/false-positive vào prompt generator.
+3. **Judge:** GPT-6.2 Astra và Gemini 4 Hydrogen chấm độc lập từng output theo rubric; lưu điểm riêng, không chỉ điểm trung bình. Validator chấm các điều kiện khách quan trước.
+4. **Adjudication:** human review mọi critical fail và mọi bất đồng judge từ 2 điểm trở lên.
 5. **Báo cáo:** tách kết quả generation hợp lệ và fallback; không gộp fallback thành một lần model pass.
 
 ### Rubric chủ quan cho judge (1–5)
@@ -105,11 +125,12 @@ Các ngưỡng trên là tiêu chí pilot đề xuất, chưa phải kết quả
 
 ## 5. Mẫu bảng kết quả
 
-| Provider/model ID | API smoke | # runs | Validator pass | Critical fail | Human/judge score | Fallback rate | p50/p95 | Cost/brief | Quyết định |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| GPT-6.2 Astra | Chưa chạy | — | — | — | — | — | — | — | Chờ API access |
-| Gemini 4 Hydrogen | Chưa chạy | — | — | — | — | — | — | — | Chờ API access |
-| Claude Opus 4.6 | Chưa chạy | — | — | — | — | — | — | — | Chờ API access |
-| Open-source/local | Chưa xác nhận | — | — | — | — | — | — | — | Cần model/endpoint cụ thể |
+| Vai trò/model ID | Số lần | Validator pass | Kết quả hiện tại |
+|---|---:|---:|---|
+| Generator `qwen2.5:3b` | 5 | 0/5 | 5/5 `BRIEF_FALLBACK`, `provider_invalid_output`; response thiếu `evidence_refs`. Latency 2.75–2.96s. Model chạy được nhưng chưa đạt contract. |
+| Generator `gemini-3-flash-preview` | 0 | — | Chưa chạy live trong lượt này. |
+| Generator `claude-opus-4-6` | 0 | — | Chưa chạy; `.env` đang đặt Haiku 3.5 và chưa cấu hình key Opus. |
+| Judge `gpt-6.2-astra` | 0 | — | Chưa chạy; chưa có OpenAI key trong cấu hình runtime. |
+| Judge `gemini-4-hydrogen` | 0 | — | Chưa chạy live trong lượt này. |
 
-Không điền hoặc suy đoán điểm số trước khi thực sự chạy và human review. Hiện tại có thể xác nhận **adapter có đường chạy theo code**, nhưng chưa xác nhận model nào chạy thành công trên credential/account hoặc endpoint của người dùng.
+Smoke test Qwen dùng một prediction giả, không có dữ liệu sinh viên thật. Lần gọi được thực hiện qua `generate_brief()`; raw provider output không được ghi vào log. API key Gemini trong `.env` không được gửi đi trong lượt kiểm tra này. Vì vậy hiện mới có **một kết quả runtime local**, chưa có cơ sở xếp hạng chất lượng giữa các generator hoặc judge.
