@@ -1,16 +1,15 @@
-# BÁO CÁO DỰ ÁN: MLOPSLEARNGUARD
-> **Nhóm thực hiện:** Group 03  
-> **Giảng viên hướng dẫn:** [Điền tên Giảng viên]  
-> **Ngày hoàn thành:** Tháng 11/2026  
-> **Đường dẫn tới dự án:** (... link ...)
----
+# BÁO CÁO DỰ ÁN: LEARNGUARD
+> **Nhóm thực hiện:** Group 03    
+> **Ngày hoàn thành:** Tháng 12/2026  
+> **Đường dẫn Github tới dự án:** [(link)](https://github.com/HungNguyencdr/MLOpsLearnGuard)
 
-## Tóm tắt điều hành (Executive Summary)
-<!-- AI_PROMPT: Viết 1 đoạn văn ngắn (tối đa 120 từ) tóm tắt bài toán cốt lõi của MLOpsLearnGuard, kiến trúc kết hợp ML + LLM, kết quả thực nghiệm nổi bật nhất và trạng thái triển khai. Không dùng từ ngữ quảng cáo sáo rỗng. -->
-
-[CẦN DUYỆT] *Nội dung tóm tắt dự án sẽ được điền tại đây...*
-
----
+## Thông tin thành viên & đóng góp
+| Họ và tên | MSSV | Phân công công việc | Đóng góp |
+| :--- | :--- | :--- | :---: |
+| Nguyễn Thế Hùng | 23021568 | Xây dựng pipeline ML, xử lý dữ liệu OULAD | 25% |
+| Trần Thị B | 2021xxxx | Phát triển Backend (Flask Core API, System DB, Audit Log) | 25% |
+| Nguyễn Bích Đạt | 23021520 | Xây dựng mô-đun LLM Advisor, cơ chế Fallback | 25% |
+| Phạm Thị D | 2021xxxx | Phát triển Giao diện (Next.js/BFF), Docker Compose | 25% |
 
 ## 1. Problem & Requirements
 
@@ -46,17 +45,17 @@ Tiêu chí nghiệm thu sản phẩm:
 
 ### 1.3. Yêu cầu hệ thống
 
-| Mã YC | Mô tả yêu cầu | Chỉ tiêu đo lường (Target) |
-| :--- | :--- | :--- |
-| FR&#8209;01 | Tiếp nhận dữ liệu OULAD, tích hợp đa bảng và trích xuất đặc trưng tại mốc thời gian xác định. | [...] |
-| FR-02 | Data pipeline phải kiểm soát thời điểm xuất hiện của features và ngăn dữ liệu tương lai hoặc thông tin nhãn lọt vào input của mô hình. | [...] |
-| FR-03 | Sử dụng mô hình ML tự huấn luyện để dự báo nguy cơ, cung cấp risk score và thông tin phiên bản mô hình. | [...] |
-| FR-04 | Cung cấp Dashboard hiển thị danh sách sinh viên, kết quả dự báo, các chỉ số học tập quan trọng và hỗ trợ ưu tiên trường hợp cần xem xét. | [...] |
-| FR-05 | Hiển thị những tín hiệu liên quan đến dự đoán và mức độ không chắc chắn phù hợp; không trình bày dự đoán như kết luận chắc chắn về sinh viên. | [...] |
-| FR-06 | Sử dụng LLM để tạo Advisor Brief dựa trên dữ liệu học tập và hướng dẫn hỗ trợ, có khả năng đối chiếu các nhận định với dữ liệu nguồn. | [...] |
-| FR-07 | Cố vấn có thể xem, chỉnh sửa, chấp nhận hoặc từ chối Advisor Brief/đề xuất hỗ trợ; hệ thống ghi nhận quyết định và phản hồi. | [...] |
-| FR-08 | Xử lý các tình huống dữ liệu không đủ, dự báo không đáng tin cậy hoặc LLM/API không khả dụng mà không tự đưa ra kết luận hay hành động bất lợi cho sinh viên. | [...] |
-| FR-09 | Ghi nhận dữ liệu/phiên bản model/cấu hình liên quan, kết quả dự báo, các thao tác của cố vấn và trạng thái lỗi để phục vụ kiểm thử, truy vết và giám sát; có cơ chế kiểm soát truy cập. | [...] |
+| Mã YC | Mô tả yêu cầu |
+| :--- | :--- |
+| FR&#8209;01 | Tiếp nhận dữ liệu OULAD, tích hợp đa bảng và trích xuất đặc trưng tại mốc thời gian xác định. |
+| FR-02 | Data pipeline phải kiểm soát thời điểm xuất hiện của features và ngăn dữ liệu tương lai hoặc thông tin nhãn lọt vào input của mô hình. |
+| FR-03 | Sử dụng mô hình ML tự huấn luyện để dự báo nguy cơ, cung cấp risk score và thông tin phiên bản mô hình. |
+| FR-04 | Cung cấp Dashboard hiển thị danh sách sinh viên, kết quả dự báo, các chỉ số học tập quan trọng và hỗ trợ ưu tiên trường hợp cần xem xét. |
+| FR-05 | Hiển thị những tín hiệu liên quan đến dự đoán và mức độ không chắc chắn phù hợp; không trình bày dự đoán như kết luận chắc chắn về sinh viên. |
+| FR-06 | Sử dụng LLM để tạo Advisor Brief dựa trên dữ liệu học tập và hướng dẫn hỗ trợ, có khả năng đối chiếu các nhận định với dữ liệu nguồn. |
+| FR-07 | Cố vấn có thể xem, chỉnh sửa, chấp nhận hoặc từ chối Advisor Brief/đề xuất hỗ trợ; hệ thống ghi nhận quyết định và phản hồi. |
+| FR-08 | Xử lý các tình huống dữ liệu không đủ, dự báo không đáng tin cậy hoặc LLM/API không khả dụng mà không tự đưa ra kết luận hay hành động bất lợi cho sinh viên. |
+| FR-09 | Ghi nhận dữ liệu/phiên bản model/cấu hình liên quan, kết quả dự báo, các thao tác của cố vấn và trạng thái lỗi để phục vụ kiểm thử, truy vết và giám sát; có cơ chế kiểm soát truy cập. |
 
 Để đảm bảo tính an toàn và độ tin cậy của hệ thống trong thực tế, nhóm đã thiết kế kiến trúc xoay quanh hai ràng buộc vận hành cốt lõi: xây dựng cơ chế kiểm soát đầu vào nhằm chặn đứng 100% các trường hợp rò rỉ dữ liệu tương lai hoặc biến mục tiêu (target leakage), đồng thời thiết lập luồng phê duyệt bắt buộc (human-in-the-loop) để 100% đề xuất can thiệp đều phải thông qua cố vấn học tập trước khi gửi tới sinh viên.
 
@@ -78,20 +77,20 @@ Quan sát sơ đồ trên, luồng xử lý của hệ thống bắt đầu từ
 - **Giao diện Next.js & Core Layer (Phân tách ranh giới trách nhiệm):** Next.js đảm nhiệm hiển thị điểm rủi ro, bằng chứng và bản tóm tắt (*brief*), đồng thời chuyển tiếp các thao tác duyệt hồ sơ, quyết định ca và theo dõi can thiệp (*intervention/follow-up*) thông qua lớp BFF. Tiếp nhận yêu cầu từ BFF, Flask thực hiện xác thực phân quyền (*role*), đọc/ghi System DB, điều phối sinh *brief* và ghi nhận nhật ký truy vết (*audit log*). Điểm rủi ro gốc được bảo toàn tuyệt đối và không bị thay đổi bởi LLM hay quá trình duyệt của cố vấn.
 - **LLM Advisor Module (Luồng xử lý theo yêu cầu – On-demand):** Khi có yêu cầu sinh tóm tắt, *Context Builder* tổng hợp điểm dự đoán và bằng chứng đã lưu, kết hợp cùng bộ hướng dẫn từ *Prompt Engine*. Hệ thống chỉ gửi yêu cầu tới nhà cung cấp LLM bên ngoài (*external provider*) khi thỏa mãn đầy đủ điều kiện cấu hình và phê duyệt; nếu API gặp sự cố hoặc đầu ra không hợp lệ, luồng xử lý sẽ tự động chuyển sang mẫu câu theo luật (*rule-based template*) có gắn nhãn cảnh báo rõ ràng. Trong mọi trường hợp, cố vấn học tập vẫn là người đưa ra quyết định hành động cuối cùng.
 
-- Về mặt hạ tầng đóng gói, hệ thống được triển khai qua Docker Compose theo chuỗi phụ thuộc gồm 4 service độc lập: `postgres` $\rightarrow$ `migrate` $\rightarrow$ `backend` $\rightarrow$ `web` (lưu ý đây là 4 dịch vụ hạ tầng vật lý, tách biệt với 4 khối thành phần chức năng trên sơ đồ kiến trúc logic). Cơ sở dữ liệu SQLite chỉ được sử dụng cho mục đích phát triển và kiểm thử cục bộ.
+- Về mặt hạ tầng đóng gói, hệ thống được triển khai qua Docker Compose theo chuỗi phụ thuộc gồm 4 service độc lập: `postgres` -> `migrate` -> `backend` -> `web` (lưu ý đây là 4 dịch vụ hạ tầng vật lý, tách biệt với 4 khối thành phần chức năng trên sơ đồ kiến trúc logic). Cơ sở dữ liệu SQLite chỉ được sử dụng cho mục đích phát triển và kiểm thử cục bộ.
 
 ### 2.3. Các quyết định thiết kế quan trọng
-| Quyết định | Cách triển khai hiện tại | Hệ quả/đánh đổi |
-| :--- | :--- | :--- |
-| Next.js làm BFF | Trình duyệt gọi trang và API route của Next.js; server Next.js gọi Flask. | UI có thể tổ chức nhiều màn hình/route; cần duy trì contract web–API và hoàn thiện ranh giới xác thực BFF. |
-| Snapshot ngày 27 và batch artifact | CLI chạy chuỗi OULAD -> cutoff -> feature -> LightGBM -> SHAP và lưu kết quả trước; Flask đọc DB thay vì gọi ML khi mở hồ sơ. | Truy vết được dataset/model/snapshot, độ trễ đọc hồ sơ tách khỏi inference; dữ liệu/model mới cần batch lại. Thời điểm công bố điểm assessment vẫn chưa xác minh. |
-| PostgreSQL/SQLite | PostgreSQL là System DB trong Compose; SQLite là lựa chọn local/dev. | Migration, role và audit trên PostgreSQL; cần integration test để kiểm tra khác biệt với SQLite. |
-| Review và fallback | Cố vấn duyệt brief, quyết định ca; trợ lý trả trạng thái và fallback có nhãn khi provider/output không hợp lệ. | LLM không tự can thiệp; buffer/validate làm tăng độ trễ và reviewer vẫn phải kiểm nội dung. Hiện intervention chưa yêu cầu brief review làm tiền điều kiện. |
-| Ranh giới danh tính | Core kiểm tra actor/role trước khi đọc hoặc ghi System DB; BFF là lớp chuyển request. | Backend có token/OIDC mode, nhưng BFF hiện còn token local mặc định và chưa thực thi same-origin gate; chưa có scope advisor theo cohort. |
+Trong quá trình xây dựng hệ thống, nhóm đã đưa ra năm quyết định kiến trúc cốt lõi nhằm cân bằng giữa hiệu năng vận hành, tính truy vết dữ liệu và kiểm soát rủi ro AI, đi kèm các đánh đổi kỹ thuật tương ứng:
 
-Phân quyền theo sinh viên/cohort, BFF session/origin, kiểm chứng LLM provider và vận hành nhiều worker là các khoảng cách còn mở.
+| Quyết định thiết kế | Cách triển khai hiện tại | Lợi ích | Đánh đổi kỹ thuật |
+| :--- | :--- | :--- | :--- |
+| **Sử dụng Next.js làm lớp BFF** | Trình duyệt giao tiếp thông qua các route của Next.js; máy chủ Next.js đóng vai trò trung gian gọi xuống Flask API. | Tách biệt giao diện khỏi logic lõi, dễ tổ chức nhiều màn hình. | Cần duy trì đồng bộ giao ước dữ liệu (*API contract*) giữa hai tầng và hoàn thiện cơ chế xác thực tại lớp BFF. |
+| **Chốt dữ liệu ngày 27 & Tính toán theo lô (*Batch*)** | Pipeline CLI chạy ngoại tuyến toàn bộ chuỗi xử lý (*OULAD -> Cắt ngày 27 -> Đặc trưng -> LightGBM -> SHAP*) và lưu sẵn vào DB; Flask chỉ đọc kết quả đã lưu. | Đảm bảo khả năng truy vết phiên bản mô hình/dữ liệu và tách biệt hoàn toàn độ trễ truy xuất hồ sơ khỏi thời gian suy luận ML. | Phải chạy lại toàn bộ lô khi cập nhật dữ liệu mới; mốc thời gian công bố điểm bài tập thực tế cần tiếp tục xác minh. |
+| **Tách biệt CSDL vận hành & phát triển** | Sử dụng PostgreSQL làm cơ sở dữ liệu chính trong Docker Compose, trong khi SQLite chỉ phục vụ môi trường phát triển cục bộ (*local/dev*). | Tận dụng đầy đủ cơ chế migration, phân quyền và ghi vết trên PostgreSQL. | Cần bổ sung kiểm thử tích hợp (*integration test*) để ngăn ngừa sai khác hành vi giữa hai hệ quản trị CSDL. |
+| **Cơ chế kiểm duyệt & Dự phòng (*Fallback*)** | Cố vấn trực tiếp duyệt tóm tắt và quyết định ca; hệ thống tự động chuyển sang mẫu quy tắc có gắn nhãn khi LLM lỗi hoặc sai định dạng. | Ngăn chặn tuyệt đối việc AI tự ý ra quyết định can thiệp. | Cơ chế đệm và kiểm tra đầu ra làm tăng độ trễ phản hồi; hiện chưa khóa cứng điều kiện phải duyệt tóm tắt trước khi tạo can thiệp. |
+| **Phân tách ranh giới xác thực** | Lớp Core kiểm tra danh tính và vai trò trước mọi thao tác đọc/ghi DB; lớp BFF chịu trách nhiệm chuyển tiếp yêu cầu. | Bảo vệ lõi dữ liệu tập trung. | Dù Backend đã hỗ trợ xác thực token/OIDC, lớp BFF hiện vẫn dùng token cục bộ mặc định, chưa áp dụng kiểm soát nguồn gốc (*same-origin*) và chưa phân quyền chi tiết theo từng lớp (*cohort*). |
 
----
+Từ các đánh đổi trên, bốn hạng mục ưu tiên cho giai đoạn phát triển tiếp theo bao gồm: hoàn thiện phân quyền chi tiết theo từng cố vấn/lớp học, nâng cấp bảo mật phiên trên BFF, kiểm định chất lượng với nhà cung cấp LLM thực tế và kiểm thử vận hành đa tiến trình (*multi-worker*).
 
 ## 3. Implementation
 
@@ -171,9 +170,9 @@ Việc làm rõ các ranh giới này giúp đánh giá khách quan mức độ 
 
 ### 4.1. Kết quả thực nghiệm mô hình ML
 Quy trình huấn luyện và đánh giá thực nghiệm theo dòng thời gian (từ khóa 2013 dự báo cho khóa 2014) được thực hiện đồng bộ cho cả 4 mô hình qua 3 bước:
-- Tinh chỉnh siêu tham số (Grid Search trên dữ liệu 2013): Sử dụng phương pháp tìm kiếm lưới kết hợp kiểm định chéo theo nhóm sinh viên (GroupKFold, $k=3$) hoàn toàn trên dữ liệu năm 2013 để tìm ra bộ cấu hình tối ưu nhất cho từng mô hình mà không gây rò rỉ dữ liệu.
+- Tinh chỉnh siêu tham số (Grid Search trên dữ liệu 2013): Sử dụng phương pháp tìm kiếm lưới kết hợp kiểm định chéo theo nhóm sinh viên (GroupKFold, k=3) hoàn toàn trên dữ liệu năm 2013 để tìm ra bộ cấu hình tối ưu nhất cho từng mô hình mà không gây rò rỉ dữ liệu.
 - Tìm ngưỡng cảnh báo tối ưu (trên dữ liệu 2013): Tách riêng 15% dữ liệu năm 2013 để thử nghiệm và chọn ra mức ngưỡng xác suất mang lại sự cân bằng tốt nhất giữa độ phủ và độ chính xác (tối đa hóa chỉ số F1-Score), đảm bảo không làm lộ thông tin từ tập kiểm thử năm 2014.
-- Huấn luyện chính thức và kiểm thử (2013 $\rightarrow$ 2014): Huấn luyện lại mô hình trên toàn bộ dữ liệu năm 2013 để tận dụng tối đa thông tin quá khứ, sau đó áp dụng mức ngưỡng vừa tìm được để đánh giá hiệu năng dự báo thực tế trên dữ liệu sinh viên năm 2014.
+- Huấn luyện chính thức và kiểm thử (2013 -> 2014): Huấn luyện lại mô hình trên toàn bộ dữ liệu năm 2013 để tận dụng tối đa thông tin quá khứ, sau đó áp dụng mức ngưỡng vừa tìm được để đánh giá hiệu năng dự báo thực tế trên dữ liệu sinh viên năm 2014.
 
 Bảng dưới đây trình bày lại kết quả của việc huấn luyện trên.
 | Mô hình | PR-AUC | ROC-AUC | Precision | Recall | F1 | Alert_Rate | Độ trễ suy luận (ms) |
@@ -186,12 +185,12 @@ Bảng dưới đây trình bày lại kết quả của việc huấn luyện t
 Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và lập ma trận nhầm lẫn cho cả 4 mô hình:
 
 <p align="center">
-  <img src="./confusion_matrices_2014.png" alt="Ma trận nhầm lẫn" width="85%"><br>
+  <img src="./confusion_matrices_2014.png" alt="Ma trận nhầm lẫn" width="75%"><br>
   <em>Hình 3: Ma trận nhầm lẫn trên tập kiểm thử.</em>
 </p>
 
 Để đánh giá năng lực xếp hạng rủi ro một cách toàn diện mà không bị phụ thuộc vào một ngưỡng quyết định cố định, nghiên cứu sử dụng hai chỉ số diện tích dưới đường cong:
-- ROC-AUC: Đo lường khả năng phân tách tổng quát giữa hai nhóm sinh viên An toàn và Rủi ro trên toàn bộ các ngưỡng xác suất (giá trị càng gần $1.0$ cho thấy năng lực phân loại tổng thể càng tốt).
+- ROC-AUC: Đo lường khả năng phân tách tổng quát giữa hai nhóm sinh viên An toàn và Rủi ro trên toàn bộ các ngưỡng xác suất (giá trị càng gần 1.0 cho thấy năng lực phân loại tổng thể càng tốt).
 - PR-AUC (Chỉ số ưu tiên): Đo lường sự đánh đổi giữa độ chính xác cảnh báo (Precision) và tỷ lệ phát hiện đúng sinh viên gặp khó khăn (Recall). Chỉ số này được đặt làm thước đo cốt lõi vì tập trung trực tiếp vào lớp thiểu số mang rủi ro học tập, phản ánh sát thực tế bài toán cảnh báo sớm hơn so với ROC-AUC vốn dễ bị lạc quan hóa bởi lượng lớn sinh viên học tập bình thường.
 <p align="center">
   <img src="./pr_roc_curves_2014.png" alt="Đường cong PR và ROC" width="85%"><br>
