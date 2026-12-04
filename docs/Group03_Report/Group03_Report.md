@@ -68,7 +68,7 @@ Bên cạnh việc tích hợp các cơ chế đảm bảo tính toàn vẹn h�
 Hệ thống được thiết kế theo kiến trúc phân tầng và module hóa xoay quanh lớp điều phối trung tâm và cơ sở dữ liệu dùng chung, tách biệt rõ ràng giữa luồng tính toán ngoại tuyến theo lô và luồng tương tác thời gian thực theo yêu cầu. Trong sơ đồ kiến trúc dưới đây, 4 màu sắc khác nhau được sử dụng để phân biệt 4 thành phần cốt lõi cùng các module con trực thuộc, trong khi các mũi tên biểu thị hướng di chuyển của luồng dữ liệu và tương tác giữa các khối.
 
 <p align="center">
-  <img src="/docs/Group03_Report/learnguard_architecture_01.png" alt="learnguard_architecture" width="85%"><br>
+  <img src="./learnguard_architecture_01.png" alt="Kiến trúc tổng thể LearnGuard" width="85%"><br>
   <em>Hình 1: Kiến trúc tổng thể và luồng xử lý dữ liệu của LearnGuard.</em>
 </p>
 
@@ -126,7 +126,9 @@ Sau khi hoàn tất quy trình xử lý trên, tập dữ liệu thu được c�
 
 Trong tổng số 33 đặc trưng sau bước tiền xử lý, nhóm nghiên cứu tập trung khảo sát sâu 3 đặc trưng đại diện cho các chiều cạnh hành vi học tập sớm của sinh viên trong 28 ngày đầu tiên, bao gồm: `vle_total_clicks` (phản ánh tổng cường độ tương tác trên hệ thống LMS), `vle_active_days` (đo lường tính chuyên cần và mức độ duy trì nhịp độ học tập), và `assess_cma_avg_score` (đánh giá năng lực tiếp thu thực tế thông qua điểm trung bình các bài kiểm tra chấm tự động). Đây là các tín hiệu động phản ánh trực tiếp nỗ lực và kết quả học tập hiện thời của người học, mang giá trị phân loại cao hơn so với các thuộc tính nhân khẩu học tĩnh.
 
-![Phân phối đặc trưng hành vi trọng yếu](/docs/Group03_Report/feature_distributions.png)
+<p align="center">
+  <img src="./feature_distributions.png" alt="Phân phối đặc trưng hành vi trọng yếu" width="85%">
+</p>
 *Hình 2: Phân phối xác suất của 3 đặc trưng hành vi trọng yếu xét theo nhãn mục tiêu (hàng trên) và theo niên khóa 2013–2014 (hàng dưới).*
 
 Kết quả trực quan hóa trên Hình X cung cấp hai luận cứ thực nghiệm quan trọng cho việc thiết kế mô hình:
@@ -153,7 +155,7 @@ Khi provider không khả dụng hoặc output không đạt, hệ thống dùng
 Phần này trình bày cơ chế tích hợp và luồng tương tác đồng bộ giữa các thành phần hệ thống trong suốt chu trình làm việc của cố vấn học tập từ lúc truy xuất hồ sơ rủi ro, kích hoạt sinh tóm tắt AI có kiểm soát cho đến khi ghi nhận quyết định can thiệp cuối cùng. Trong Sequence Diagram dưới đây, trục ngang liệt kê các tác nhân và dịch vụ tham gia giao tiếp theo thứ tự từ ngoài vào trong, trục dọc biểu thị trình tự thời gian từ trên xuống dưới, trong đó mũi tên nét liền đại diện cho yêu cầu gọi (request/command), mũi tên nét đứt thể hiện dữ liệu phản hồi (response), và khung opt biểu thị nhánh gọi dịch vụ LLM có điều kiện kèm cơ chế dự phòng.
 
 <p align="center">
-  <img src="/docs/Group03_Report/system_adapt.png" alt="system_adapt" width="85%"><br>
+  <img src="./system_adapt.png" alt="Biểu đồ tuần tự xử lý yêu cầu" width="85%"><br>
   <em>Hình 3: Luồng đọc hồ sơ và tạo brief; prediction được tạo trước đó bằng batch CLI.</em>
 </p>
 
@@ -192,7 +194,7 @@ Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và l�
 - ROC-AUC: Đo lường khả năng phân tách tổng quát giữa hai nhóm sinh viên An toàn và Rủi ro trên toàn bộ các ngưỡng xác suất (giá trị càng gần $1.0$ cho thấy năng lực phân loại tổng thể càng tốt).
 - PR-AUC (Chỉ số ưu tiên): Đo lường sự đánh đổi giữa độ chính xác cảnh báo (Precision) và tỷ lệ phát hiện đúng sinh viên gặp khó khăn (Recall). Chỉ số này được đặt làm thước đo cốt lõi vì tập trung trực tiếp vào lớp thiểu số mang rủi ro học tập, phản ánh sát thực tế bài toán cảnh báo sớm hơn so với ROC-AUC vốn dễ bị lạc quan hóa bởi lượng lớn sinh viên học tập bình thường.
 <p align="center">
-  <img src="/docs/Group03_Report/pr_roc_curves_2014.png" alt="Đường cong PR và ROC" width="85%"><br>
+  <img src="./pr_roc_curves_2014.png" alt="Đường cong PR và ROC" width="85%"><br>
   <em>Hình 4: Đường cong PR và ROC trên tập kiểm thử 2014.</em>
 </p>
 
