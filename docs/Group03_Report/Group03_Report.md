@@ -128,6 +128,7 @@ Trong tổng số 33 đặc trưng sau bước tiền xử lý, nhóm nghiên c�
 <p align="center">
   <img src="./feature_distributions.png" alt="Phân phối đặc trưng hành vi trọng yếu" width="85%">
 </p>
+
 *Hình 2: Phân phối xác suất của 3 đặc trưng hành vi trọng yếu xét theo nhãn mục tiêu (hàng trên) và theo niên khóa 2013–2014 (hàng dưới).*
 
 Kết quả trực quan hóa trên Hình 2 cung cấp hai luận cứ thực nghiệm quan trọng cho việc thiết kế mô hình:
