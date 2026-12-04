@@ -11,3 +11,7 @@ img {
   max-width: 80%;
   height: auto;
 }
+
+code {
+  color: #1a1a1a !important;
+}
