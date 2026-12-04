@@ -130,7 +130,7 @@ Trong tổng số 33 đặc trưng sau bước tiền xử lý, nhóm nghiên c�
 </p>
 *Hình 2: Phân phối xác suất của 3 đặc trưng hành vi trọng yếu xét theo nhãn mục tiêu (hàng trên) và theo niên khóa 2013–2014 (hàng dưới).*
 
-Kết quả trực quan hóa trên Hình X cung cấp hai luận cứ thực nghiệm quan trọng cho việc thiết kế mô hình:
+Kết quả trực quan hóa trên Hình 2 cung cấp hai luận cứ thực nghiệm quan trọng cho việc thiết kế mô hình:
 - Khả năng phân tách theo nhãn mục tiêu (Hàng trên): Phân phối giữa nhóm An toàn (0) và nhóm Rủi ro (1) thể hiện sự tách biệt rõ rệt ngay từ tuần thứ 4. Sinh viên thuộc nhóm rủi ro tập trung dày đặc ở vùng giá trị thấp (số ngày hoạt động ít, lượt tương tác thấp và điểm bài kiểm tra sớm bằng 0 hoặc thấp), khẳng định bộ dữ liệu sở hữu tín hiệu dự báo mạnh mẽ trước thời điểm chốt chặn.
 - Hiện tượng dịch chuyển phân phối theo thời gian (Hàng dưới): Khi đối chiếu giữa khóa 2013 và khóa 2014, hình dạng phân phối của các đặc trưng hành vi có sự thay đổi đáng kể giữa hai niên khóa (hiện tượng Data Drift). Sự biến động này là cơ sở thực nghiệm giải thích cho mức độ suy giảm nhẹ của hiệu năng dự báo trong kịch bản kiểm thử theo thời gian (Temporal Split), đồng thời chứng minh tính cấp thiết của module giám sát độ trôi dữ liệu (PSI) khi đưa mô hình vào vận hành thực tế.
 
@@ -186,7 +186,7 @@ Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và l�
 
 <p align="center">
   <img src="./confusion_matrices_2014.png" alt="Ma trận nhầm lẫn" width="75%"><br>
-  <em>Hình 3: Ma trận nhầm lẫn trên tập kiểm thử.</em>
+  <em>Hình 4: Ma trận nhầm lẫn trên tập kiểm thử.</em>
 </p>
 
 Để đánh giá năng lực xếp hạng rủi ro một cách toàn diện mà không bị phụ thuộc vào một ngưỡng quyết định cố định, nghiên cứu sử dụng hai chỉ số diện tích dưới đường cong:
@@ -194,7 +194,7 @@ Tập dữ liệu kiểm thử năm 2014 được dùng để đánh giá và l�
 - PR-AUC (Chỉ số ưu tiên): Đo lường sự đánh đổi giữa độ chính xác cảnh báo (Precision) và tỷ lệ phát hiện đúng sinh viên gặp khó khăn (Recall). Chỉ số này được đặt làm thước đo cốt lõi vì tập trung trực tiếp vào lớp thiểu số mang rủi ro học tập, phản ánh sát thực tế bài toán cảnh báo sớm hơn so với ROC-AUC vốn dễ bị lạc quan hóa bởi lượng lớn sinh viên học tập bình thường.
 <p align="center">
   <img src="./pr_roc_curves_2014.png" alt="Đường cong PR và ROC" width="85%"><br>
-  <em>Hình 4: Đường cong PR và ROC trên tập kiểm thử 2014.</em>
+  <em>Hình 5: Đường cong PR và ROC trên tập kiểm thử 2014.</em>
 </p>
 
 Từ các kết quả thực nghiệm kết hợp với yêu cầu vận hành thực tế, nhóm thống nhất lựa chọn LightGBM làm mô hình lõi nhờ tốc độ suy luận nhanh chóng cùng các chỉ số đánh giá cân bằng. Dù Random Forest cũng là một ứng viên đáng chú ý với tỷ lệ phát hiện rủi ro (Recall) đạt mức cao nhất (~0.90), mô hình này không được ưu tiên triển khai do tốc độ phản hồi chậm hơn LightGBM và tỷ lệ gắn cờ (Alert Rate) quá cao, dễ gây quá tải thông tin cho giảng viên khi sử dụng hệ thống.
