@@ -1,0 +1,5 @@
+model,artifact,artifact_size_bytes,rows,measurement,batch_repeats_after_warmup,batch_median_ms,batch_min_ms,batch_max_ms,batch_amortized_ms_per_row,throughput_rows_per_second,single_row_repeats,single_row_p50_ms,single_row_p95_ms,artifact_load_ms
+Logistic Regression,joblib/lr_pipeline.joblib,8826,1000,predict_proba including pipeline preprocessing,10,3.9613,3.6535,4.4849,0.003961,252442,90,2.9809,3.7713,572.2337
+Random Forest,joblib/rf_pipeline.joblib,72393131,1000,predict_proba including pipeline preprocessing,10,90.0567,82.1972,93.4074,0.090057,11104,90,59.4393,63.8222,138.7809
+XGBoost,joblib/xgb_pipeline.joblib,1513369,1000,predict_proba including pipeline preprocessing,10,22.0337,11.1668,36.9453,0.022034,45385,90,14.4877,19.2132,33.2620
+LightGBM,joblib/lgb_pipeline.joblib,728367,1000,predict_proba including pipeline preprocessing,10,7.6494,6.7902,10.5118,0.007649,130729,90,3.6252,4.2578,36.0707
