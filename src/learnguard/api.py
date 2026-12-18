@@ -1407,7 +1407,12 @@ def create_app(config: dict | None = None) -> Flask:
             if not assistant_context.assistant_prompt_within_budget(system_prompt, user_prompt):
                 return None
             return _clean_tag_stream(stream_provider(system_prompt, user_prompt), raw_sink=raw_sink)
-        except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError) as exc:
+            # Keep provider failures visible without logging request details or keys.
+            app.logger.warning(
+                "assistant stream provider unavailable; using buffered path (%s)",
+                type(exc).__name__,
+            )
             return None
 
     def _stream_validation_status(context, text: str) -> str:
@@ -1458,6 +1463,13 @@ def create_app(config: dict | None = None) -> Flask:
             def persist(status: str) -> None:
                 nonlocal saved
                 saved = True
+                app.logger.info(
+                    "assistant reply request_id=%s method=%s model=%s validation=%s",
+                    request_id,
+                    generation_method,
+                    provider_model,
+                    status,
+                )
                 _persist_assistant_reply(
                     message_id=message_id,
                     thread_id=thread_id,
@@ -1675,7 +1687,11 @@ def create_app(config: dict | None = None) -> Flask:
                     model_name or "learnguard-assistant-rules",
                     result.get("validation_status", "passed"),
                 )
-            except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+            except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError) as exc:
+                app.logger.warning(
+                    "assistant provider failed; using grounded fallback (%s)",
+                    type(exc).__name__,
+                )
                 pass
 
         if pred_data:
@@ -2041,6 +2057,14 @@ def create_app(config: dict | None = None) -> Flask:
             provider_model, val_status = "learnguard-assistant-rules", "generation_failed"
         latency_ms = max(1, round((time.perf_counter() - started) * 1000))
         citations_json = json.dumps(citations, ensure_ascii=False)
+        app.logger.info(
+            "assistant reply request_id=%s method=%s model=%s validation=%s latency_ms=%s",
+            req_id,
+            gen_method,
+            provider_model,
+            val_status,
+            latency_ms,
+        )
 
         # Phase B: fill the reserved row and audit it atomically. If either write
         # fails the phase rolls back as a whole; phase A stays committed by design.
