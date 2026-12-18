@@ -1463,7 +1463,7 @@ def create_app(config: dict | None = None) -> Flask:
             def persist(status: str) -> None:
                 nonlocal saved
                 saved = True
-                app.logger.info(
+                app.logger.warning(
                     "assistant reply request_id=%s method=%s model=%s validation=%s",
                     request_id,
                     generation_method,
@@ -2057,7 +2057,7 @@ def create_app(config: dict | None = None) -> Flask:
             provider_model, val_status = "learnguard-assistant-rules", "generation_failed"
         latency_ms = max(1, round((time.perf_counter() - started) * 1000))
         citations_json = json.dumps(citations, ensure_ascii=False)
-        app.logger.info(
+        app.logger.warning(
             "assistant reply request_id=%s method=%s model=%s validation=%s latency_ms=%s",
             req_id,
             gen_method,
